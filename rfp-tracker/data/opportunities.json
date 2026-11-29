@@ -760,6 +760,79 @@
   "value_usd": 2000000000.0
  },
  {
+  "also": [],
+  "approach": {
+   "notes": [
+    "Heads-up: the EPC tender usually follows a FEED award by 9 to 15 months. Put it on the forward plan."
+   ],
+   "targets": [
+    {
+     "kind": "winner",
+     "links": [
+      {
+       "role": "Project Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Engineers%20India%20Limited%22%20Project%20Manager%20UAE"
+      },
+      {
+       "role": "Engineering Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Engineers%20India%20Limited%22%20Engineering%20Manager%20UAE"
+      },
+      {
+       "role": "Resourcing Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Engineers%20India%20Limited%22%20Resourcing%20Manager%20UAE"
+      }
+     ],
+     "offer": "Offer specialist sub-consultancy and seconded engineers for the study phase.",
+     "org": "Engineers India Limited",
+     "roles": [
+      "Project Manager",
+      "Engineering Manager",
+      "Resourcing Manager"
+     ],
+     "urgency": 2,
+     "why": "Won the FEED package for ADNOC Refining naphtha-to-jet fuel project."
+    }
+   ]
+  },
+  "client": "ADNOC Refining",
+  "contract_type": "FEED",
+  "deadline": "",
+  "filed": true,
+  "first_found": "2026-11-29",
+  "first_published": "2026-11-29",
+  "headline": "ADNOC Refining naphtha-to-jet fuel project: FEED awarded, EPC tender to follow",
+  "id": "p-adnoc-refining-naphtha-to-jet-fuel-project",
+  "last_found": "2026-11-29",
+  "last_published": "2026-11-29",
+  "name": "ADNOC Refining naphtha-to-jet fuel project",
+  "notes": [
+   "Research 29 Nov: MEED reports, citing sources, that state-owned Engineers India Limited won the FEED. The article's date is not visible in what was read; it sits between late 2025 and early 2026."
+  ],
+  "outlook": false,
+  "parties": {
+   "Engineers India Limited": {
+    "evidence": [
+     "m-ce0e6be0240f"
+    ],
+    "first_seen": "2026-11-29",
+    "last_seen": "2026-11-29",
+    "role": "winner",
+    "type": "consultant"
+   }
+  },
+  "priority": "High",
+  "score": 152,
+  "sectors": [
+   "refining_petchem"
+  ],
+  "signal_ids": [
+   "m-ce0e6be0240f"
+  ],
+  "stage": "awarded",
+  "status": "active",
+  "value_usd": null
+ },
+ {
   "also": [
    {
     "date": "2026-11-04",
@@ -897,6 +970,43 @@
    "m-f3930a8f85b8"
   ],
   "stage": "awarded",
+  "status": "active",
+  "value_usd": null
+ },
+ {
+  "also": [],
+  "approach": {
+   "notes": [
+    "Bidders are not named in public sources yet. Finding the bidders list is the next step."
+   ],
+   "targets": []
+  },
+  "client": "ADNOC Refining",
+  "contract_type": "EPC",
+  "deadline": "",
+  "filed": true,
+  "first_found": "2026-11-29",
+  "first_published": "2026-11-29",
+  "headline": "ADNOC Refining naphtha upgrade project: EPC bids in commercial negotiation, no award reported",
+  "id": "p-adnoc-refining-naphtha-upgrade-project",
+  "last_found": "2026-11-29",
+  "last_published": "2026-11-29",
+  "name": "ADNOC Refining naphtha upgrade project",
+  "notes": [
+   "Research 29 Nov: the last public report is MEED, 2 Feb 2026: ADNOC Refining had been in commercial negotiations with bidders since January, with no front-runner. No award has been reported since, so the current status is unconfirmed. Estimated at $500m to $700m; bids came in above budget and an earlier FEED-to-EPC contest was cancelled. Scope: naphtha hydrotreaters, isomerisation and two reformer units at Ruwais, on Axens technology. Kalpataru was disqualified; the remaining bidders are not named in free sources."
+  ],
+  "outlook": false,
+  "parties": {},
+  "priority": "High",
+  "score": 148,
+  "sectors": [
+   "brownfield",
+   "refining_petchem"
+  ],
+  "signal_ids": [
+   "m-03ed0997153f"
+  ],
+  "stage": "bid_evaluation",
   "status": "active",
   "value_usd": null
  },

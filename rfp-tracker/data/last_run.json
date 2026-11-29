@@ -1,51 +1,56 @@
 {
- "date": "2026-11-28",
- "digest": "digests/2026-11-28.md",
- "new_opportunities": [],
- "newly_named_firms": [
+ "date": "2026-11-29",
+ "digest": "digests/2026-11-29.md",
+ "new_opportunities": [
   {
-   "added": [
-    "Robt Stone"
-   ],
-   "id": "p-bab-and-north-east-bab-oil-well-tie-ins"
+   "filed": true,
+   "id": "p-adnoc-refining-naphtha-to-jet-fuel-project",
+   "name": "ADNOC Refining naphtha-to-jet fuel project",
+   "stage": "awarded"
+  },
+  {
+   "filed": true,
+   "id": "p-adnoc-refining-naphtha-upgrade-project",
+   "name": "ADNOC Refining naphtha upgrade project",
+   "stage": "bid_evaluation"
   }
  ],
- "opportunities_active": 25,
- "signals_new": 6,
- "signals_total": 133,
+ "newly_named_firms": [],
+ "opportunities_active": 27,
+ "signals_new": 4,
+ "signals_total": 137,
  "source_health": {
   "bing-news": {
-   "errors": [],
-   "items": 68,
+   "errors": [
+    "ADNOC Onshore contract: not well-formed (invalid token): line 1, column 41"
+   ],
+   "items": 58,
    "kept": 0,
-   "ok": 8,
+   "ok": 7,
    "requests": 8
   },
   "google-news": {
    "errors": [],
-   "items": 106,
+   "items": 70,
    "kept": 0,
    "ok": 18,
    "requests": 18
   },
   "inbox": {
    "errors": [],
-   "items": 4,
-   "kept": 4,
+   "items": 2,
+   "kept": 2,
    "ok": 1,
    "requests": 1
   },
   "linkedin-jobs": {
-   "adverts_listed": 87,
-   "adverts_read": 16,
-   "errors": [
-    "4 adverts left for the next run: the daily limit on adverts or minutes was reached"
-   ],
-   "items": 3,
-   "kept": 3,
-   "left_for_next_run": 4,
-   "ok": 28,
-   "requests": 28
+   "adverts_listed": 88,
+   "adverts_read": 12,
+   "errors": [],
+   "items": 2,
+   "kept": 2,
+   "ok": 24,
+   "requests": 24
   }
  },
  "stage_changes": []

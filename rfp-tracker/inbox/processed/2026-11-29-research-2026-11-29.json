@@ -1,0 +1,27 @@
+[
+ {
+  "kind": "research",
+  "title": "ADNOC Refining naphtha upgrade project: EPC bids in commercial negotiation, no award reported",
+  "project": "ADNOC Refining naphtha upgrade project",
+  "client": "ADNOC Refining",
+  "stage": "bid_evaluation",
+  "contract_type": "EPC",
+  "publisher": "MEED (read from search summaries)",
+  "url": "https://guest.meed.com/adnoc-refining-in-negotiations-with-naphtha-upgrade-project-bidders/",
+  "published": "2026-11-29",
+  "note": "Research 29 Nov: the last public report is MEED, 2 Feb 2026: ADNOC Refining had been in commercial negotiations with bidders since January, with no front-runner. No award has been reported since, so the current status is unconfirmed. Estimated at $500m to $700m; bids came in above budget and an earlier FEED-to-EPC contest was cancelled. Scope: naphtha hydrotreaters, isomerisation and two reformer units at Ruwais, on Axens technology. Kalpataru was disqualified; the remaining bidders are not named in free sources."
+ },
+ {
+  "kind": "research",
+  "title": "ADNOC Refining naphtha-to-jet fuel project: FEED awarded, EPC tender to follow",
+  "project": "ADNOC Refining naphtha-to-jet fuel project",
+  "client": "ADNOC Refining",
+  "stage": "awarded",
+  "contract_type": "FEED",
+  "winner": "Engineers India Limited",
+  "publisher": "MEED (read from search summaries)",
+  "url": "https://guest.meed.com/adnoc-refining-awards-engineering-for-naphtha-to-jet-fuel-project/",
+  "published": "2026-11-29",
+  "note": "Research 29 Nov: MEED reports, citing sources, that state-owned Engineers India Limited won the FEED. The article's date is not visible in what was read; it sits between late 2025 and early 2026."
+ }
+]

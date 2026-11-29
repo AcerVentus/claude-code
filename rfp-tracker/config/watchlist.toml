@@ -102,6 +102,16 @@ generic = true
 
 # List a specific package above its parent project: the first match wins.
 [[project]]
+name = "ADNOC Refining naphtha-to-jet fuel project"
+client = "ADNOC Refining"
+aliases = ["naphtha-to-jet", "naphtha to jet"]
+
+[[project]]
+name = "ADNOC Refining naphtha upgrade project"
+client = "ADNOC Refining"
+aliases = ["naphtha upgrade", "re:naphtha (project|output)"]
+
+[[project]]
 name = "Habshan to Al-Nouf gas pipeline (Ewec Mirfa relocation and AI data centre)"
 client = "ADNOC Gas"
 aliases = ["Ewec sales pipeline", "re:Habshan to Al.Nouf", "re:56-inch, 127km"]
@@ -504,6 +514,11 @@ aliases = ["Seatrium"]
 name = "Altrad / Sparrows"
 type = "vendor"
 aliases = ["Altrad"]
+
+[[contractor]]
+name = "Engineers India Limited"
+type = "consultant"
+aliases = ["Engineers India", "cs:EIL"]
 
 [[contractor]]
 name = "Worley"

@@ -1,12 +1,12 @@
-# ADNOC enquiry watch — Sat 28 Nov 2026
+# ADNOC enquiry watch — Sun 29 Nov 2026
 
-**Today:** 0 new opportunities · 0 stage changes · 3 new news/lead signals · 3 new hiring signals. **Register:** 25 active opportunities.
+**Today:** 2 new opportunities · 0 stage changes · 2 new news/lead signals · 2 new hiring signals. **Register:** 27 active opportunities.
 
 ## 1. Who to approach
 
 | When | Who | Opportunity | Why | What to offer | Find the people |
 |---|---|---|---|---|---|
-| Next 2 weeks | **Robt Stone** | 🆕 Bab and North East Bab oil well tie-ins | Won Bab and North East Bab oil well tie-ins. | Offer detailed-engineering capacity, specialist studies (HAZOP, SIL, flow assurance, stress) and seconded engineers while they mobilise. | [Project Director](https://www.linkedin.com/search/results/people/?keywords=%22Robt%20Stone%22%20Project%20Director%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Robt%20Stone%22%20Engineering%20Manager%20UAE) · [Subcontracts Manager](https://www.linkedin.com/search/results/people/?keywords=%22Robt%20Stone%22%20Subcontracts%20Manager%20UAE) |
+| Next 2 weeks | **Engineers India Limited** | 🆕 ADNOC Refining naphtha-to-jet fuel project | Won the FEED package for ADNOC Refining naphtha-to-jet fuel project. | Offer specialist sub-consultancy and seconded engineers for the study phase. | [Project Manager](https://www.linkedin.com/search/results/people/?keywords=%22Engineers%20India%20Limited%22%20Project%20Manager%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Engineers%20India%20Limited%22%20Engineering%20Manager%20UAE) · [Resourcing Manager](https://www.linkedin.com/search/results/people/?keywords=%22Engineers%20India%20Limited%22%20Resourcing%20Manager%20UAE) |
 | Next 2 weeks | **Larsen & Toubro** | Bab Gas Cap development | Bid submitted for Bab Gas Cap development; award pending. | Get your detailed-engineering offer in before award so you are the named engineering partner. | [Proposals Manager](https://www.linkedin.com/search/results/people/?keywords=%22Larsen%20%26%20Toubro%22%20Proposals%20Manager%20UAE) · [Tendering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Larsen%20%26%20Toubro%22%20Tendering%20Manager%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Larsen%20%26%20Toubro%22%20Engineering%20Manager%20UAE) |
 | Next 2 weeks | **Petrofac** | Bab Gas Cap development | Bid submitted for Bab Gas Cap development; award pending. | Get your detailed-engineering offer in before award so you are the named engineering partner. | [Proposals Manager](https://www.linkedin.com/search/results/people/?keywords=%22Petrofac%22%20Proposals%20Manager%20UAE) · [Tendering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Petrofac%22%20Tendering%20Manager%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Petrofac%22%20Engineering%20Manager%20UAE) |
 | Next 2 weeks | **Technip Energies** | Bab Gas Cap development | Bid submitted for Bab Gas Cap development; award pending. | Get your detailed-engineering offer in before award so you are the named engineering partner. | [Proposals Manager](https://www.linkedin.com/search/results/people/?keywords=%22Technip%20Energies%22%20Proposals%20Manager%20UAE) · [Tendering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Technip%20Energies%22%20Tendering%20Manager%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Technip%20Energies%22%20Engineering%20Manager%20UAE) |
@@ -14,26 +14,41 @@
 | Next 2 weeks | **Sinopec Engineering** | Bab Gas Cap development | Bid submitted for Bab Gas Cap development; award pending. | Get your detailed-engineering offer in before award so you are the named engineering partner. | [Proposals Manager](https://www.linkedin.com/search/results/people/?keywords=%22Sinopec%20Engineering%22%20Proposals%20Manager%20UAE) · [Tendering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Sinopec%20Engineering%22%20Tendering%20Manager%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Sinopec%20Engineering%22%20Engineering%20Manager%20UAE) |
 | Next 2 weeks | **Maire Tecnimont** | Bab Gas Cap development | Bid submitted for Bab Gas Cap development; award pending. | Get your detailed-engineering offer in before award so you are the named engineering partner. | [Proposals Manager](https://www.linkedin.com/search/results/people/?keywords=%22Maire%20Tecnimont%22%20Proposals%20Manager%20UAE) · [Tendering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Maire%20Tecnimont%22%20Tendering%20Manager%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Maire%20Tecnimont%22%20Engineering%20Manager%20UAE) |
 | Next 2 weeks | **CPECC** | Bab Gas Cap development | Bid submitted for Bab Gas Cap development; award pending. | Get your detailed-engineering offer in before award so you are the named engineering partner. | [Proposals Manager](https://www.linkedin.com/search/results/people/?keywords=%22CPECC%22%20Proposals%20Manager%20UAE) · [Tendering Manager](https://www.linkedin.com/search/results/people/?keywords=%22CPECC%22%20Tendering%20Manager%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22CPECC%22%20Engineering%20Manager%20UAE) |
+| Next 2 weeks | **Robt Stone** | Bab and North East Bab oil well tie-ins | Won Bab and North East Bab oil well tie-ins. | Offer detailed-engineering capacity, specialist studies (HAZOP, SIL, flow assurance, stress) and seconded engineers while they mobilise. | [Project Director](https://www.linkedin.com/search/results/people/?keywords=%22Robt%20Stone%22%20Project%20Director%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Robt%20Stone%22%20Engineering%20Manager%20UAE) · [Subcontracts Manager](https://www.linkedin.com/search/results/people/?keywords=%22Robt%20Stone%22%20Subcontracts%20Manager%20UAE) |
 | Next 2 weeks | **Mannesmann Energy** | North East Bab (NEB) facilities upgrade | Won North East Bab (NEB) facilities upgrade. | Offer detailed-engineering capacity, specialist studies (HAZOP, SIL, flow assurance, stress) and seconded engineers while they mobilise. | [Project Director](https://www.linkedin.com/search/results/people/?keywords=%22Mannesmann%20Energy%22%20Project%20Director%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Mannesmann%20Energy%22%20Engineering%20Manager%20UAE) · [Subcontracts Manager](https://www.linkedin.com/search/results/people/?keywords=%22Mannesmann%20Energy%22%20Subcontracts%20Manager%20UAE) |
 | Next 2 weeks | **Jereh** | Bu Hasa field development | Won Bu Hasa field development. | Offer detailed-engineering capacity, specialist studies (HAZOP, SIL, flow assurance, stress) and seconded engineers while they mobilise. | [Project Director](https://www.linkedin.com/search/results/people/?keywords=%22Jereh%22%20Project%20Director%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Jereh%22%20Engineering%20Manager%20UAE) · [Subcontracts Manager](https://www.linkedin.com/search/results/people/?keywords=%22Jereh%22%20Subcontracts%20Manager%20UAE) |
 | Next 2 weeks | **Jereh** | Ruwais Diyab unconventional gas development | Won Ruwais Diyab unconventional gas development. | Offer detailed-engineering capacity, specialist studies (HAZOP, SIL, flow assurance, stress) and seconded engineers while they mobilise. | [Project Director](https://www.linkedin.com/search/results/people/?keywords=%22Jereh%22%20Project%20Director%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Jereh%22%20Engineering%20Manager%20UAE) · [Subcontracts Manager](https://www.linkedin.com/search/results/people/?keywords=%22Jereh%22%20Subcontracts%20Manager%20UAE) |
 | Next 2 weeks | **Confidential-Oil & Gas** | Hiring for Borouge work | Advertising 1 role naming Borouge: Mechanical Proposal Engineer. | Proposal roles mean a live bid: offer bid-phase engineering and a detailed-engineering price they can carry. | [Proposals Manager](https://www.linkedin.com/search/results/people/?keywords=%22Confidential-Oil%20%26%20Gas%22%20Proposals%20Manager%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Confidential-Oil%20%26%20Gas%22%20Engineering%20Manager%20UAE) |
 | Next 2 weeks | **IMCO Engineering & Construction Co . W.L.L.** | Hiring for ADNOC (Group) work | Advertising 1 role naming ADNOC (Group): Estimation Engineer. | Proposal roles mean a live bid: offer bid-phase engineering and a detailed-engineering price they can carry. | [Proposals Manager](https://www.linkedin.com/search/results/people/?keywords=%22IMCO%20Engineering%20%26%20Construction%20Co%20.%20W.L.L.%22%20Proposals%20Manager%20UAE) · [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22IMCO%20Engineering%20%26%20Construction%20Co%20.%20W.L.L.%22%20Engineering%20Manager%20UAE) |
-| This month | **Wood** | 🆕 Hiring for ADNOC (Group), ADNOC Offshore work | Advertising 9 roles naming ADNOC (Group), ADNOC Offshore: PMC Lead Piping Engineer (Early MP); PMC Lead Weight Control Engineer (SPB); PMC Engineering Manager Offshore (Gas Cap) (+6 more). | They are short of engineers for ADNOC work: offer seconded engineers or a work package instead of hires. | [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Wood%22%20Engineering%20Manager%20UAE) · [Resourcing Manager](https://www.linkedin.com/search/results/people/?keywords=%22Wood%22%20Resourcing%20Manager%20UAE) |
-| This month | **Euro Mechanical** | 🆕 Hiring for ADNOC (Group) work | Advertising 2 roles naming ADNOC (Group): Senior Design Engineer - Remote; Design Engineer - Remote. | They are short of engineers for ADNOC work: offer seconded engineers or a work package instead of hires. | [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Euro%20Mechanical%22%20Engineering%20Manager%20UAE) · [Resourcing Manager](https://www.linkedin.com/search/results/people/?keywords=%22Euro%20Mechanical%22%20Resourcing%20Manager%20UAE) |
+| This month | **Petropipe Oil and Gas** | 🆕 Hiring for ADNOC (Group) work | Advertising 1 role naming ADNOC (Group): Project Engineer. | They are short of engineers for ADNOC work: offer seconded engineers or a work package instead of hires. | [Engineering Manager](https://www.linkedin.com/search/results/people/?keywords=%22Petropipe%20Oil%20and%20Gas%22%20Engineering%20Manager%20UAE) · [Resourcing Manager](https://www.linkedin.com/search/results/people/?keywords=%22Petropipe%20Oil%20and%20Gas%22%20Resourcing%20Manager%20UAE) |
 
 🆕 = new or changed today. The people links open a LinkedIn search in your own browser; the tracker never reads profiles.
 
 ## 2. New today
 
-No new opportunities today.
+### ADNOC Refining naphtha-to-jet fuel project
+
+ADNOC Refining · Awarded · FEED · High priority (score 152)
+
+- **Firms named:** Engineers India Limited (winner)
+- **Approach Engineers India Limited** (next 2 weeks): Won the FEED package for ADNOC Refining naphtha-to-jet fuel project. Offer specialist sub-consultancy and seconded engineers for the study phase.
+- Heads-up: the EPC tender usually follows a FEED award by 9 to 15 months. Put it on the forward plan.
+- Research 29 Nov: MEED reports, citing sources, that state-owned Engineers India Limited won the FEED. The article's date is not visible in what was read; it sits between late 2025 and early 2026.
+- **Evidence:**
+  - [ADNOC Refining naphtha-to-jet fuel project: FEED awarded, EPC tender to follow](https://guest.meed.com/adnoc-refining-awards-engineering-for-naphtha-to-jet-fuel-project/) — MEED (read from search summaries), 2026-11-29
+
+### ADNOC Refining naphtha upgrade project
+
+ADNOC Refining · Bids in / evaluation · EPC · High priority (score 148)
+
+- Bidders are not named in public sources yet. Finding the bidders list is the next step.
+- Research 29 Nov: the last public report is MEED, 2 Feb 2026: ADNOC Refining had been in commercial negotiations with bidders since January, with no front-runner. No award has been reported since, so the current status is unconfirmed. Estimated at $500m to $700m; bids came in above budget and an earlier FEED-to-EPC contest was cancelled. Scope: naphtha hydrotreaters, isomerisation and two reformer units at Ruwais, on Axens technology. Kalpataru was disqualified; the remaining bidders are not named in free sources.
+- **Evidence:**
+  - [ADNOC Refining naphtha upgrade project: EPC bids in commercial negotiation, no award reported](https://guest.meed.com/adnoc-refining-in-negotiations-with-naphtha-upgrade-project-bidders/) — MEED (read from search summaries), 2026-11-29
 
 ## 3. Movement on tracked opportunities
 
-- **Bab and North East Bab oil well tie-ins**: newly named — Robt Stone (winner).
-- **Bab and North East Bab oil well tie-ins**: [Bab and North East Bab oil well tie-ins: Robt Stone selected for EPC works](https://guest.meed.com/?p=18405) (2026-10-27)
-- **Habshan to Al-Nouf gas pipeline (Ewec Mirfa relocation and AI data centre)**: [Habshan to Al-Nouf gas pipeline for Ewec: EPC prices submitted in August, main contract reported awarded](https://guest.meed.com/contractors-submit-prices-to-adnoc-gas-for-ewec-sales-pipeline/) (2026-11-28)
-- **Adnoc prepares new wave of oil and gas tenders for 2027: types listed**: [Adnoc prepares new wave of oil and gas tenders for 2027: types listed](https://thenationalnews.com/business/energy/2026/10/25/adnoc-prepares-new-wave-of-oil-and-gas-tenders-for-2027) (2026-10-25)
+No movement today.
 
 ## 4. Hiring signals
 
@@ -41,9 +56,8 @@ Firms advertising roles that name ADNOC work. *Bidding* roles point to a live te
 
 | Employer | Role | Signal | ADNOC company / project named | Posted |
 |---|---|---|---|---|
-| **Wood** | [Lead Planning and Cost Engineer](https://www.linkedin.com/jobs/view/4461754966) | engineering | ADNOC Offshore | 2026-11-27 |
-| **Euro Mechanical** | [Senior Design Engineer - Remote](https://www.linkedin.com/jobs/view/4493861630) | engineering | ADNOC (Group) | 2026-11-27 |
-| **Euro Mechanical** | [Design Engineer - Remote](https://www.linkedin.com/jobs/view/4493870423) | engineering | ADNOC (Group) | 2026-11-27 |
+| **Petropipe Oil and Gas** | [Project Engineer](https://www.linkedin.com/jobs/view/4493864785) | engineering | ADNOC (Group) | 2026-11-27 |
+| **Penspen** | [Specialist- Project](https://www.linkedin.com/jobs/view/4421925725) | other | ADNOC (Group) | 2026-11-28 |
 
 ## 5. Forward look
 
@@ -75,6 +89,7 @@ Advance notice: plans, approvals and tender programmes that come before an enqui
 | Bab Gas Cap development | ADNOC Gas | EPC | $8bn | CPECC (bidder), JGC (bidder), Larsen & Toubro (bidder), Maire Tecnimont (bidder), Petrofac (bidder), Sinopec Engineering (bidder), Technip E | 2026-11-26 | High |
 | Bab Gas Cap well tie-ins | ADNOC Onshore | EPC | $800m |  | 2026-11-24 | High |
 | Bu Hasa enhanced oil recovery (EOR) | ADNOC Onshore | EPC | $2bn |  | 2026-11-11 | High |
+| ADNOC Refining naphtha upgrade project | ADNOC Refining | EPC |  |  | 2026-11-29 | High |
 
 **Awarded**
 
@@ -83,6 +98,7 @@ Advance notice: plans, approvals and tender programmes that come before an enqui
 | Bab and North East Bab oil well tie-ins | ADNOC Onshore | EPC | $1.2bn | Robt Stone (winner) | 2026-10-27 | High |
 | North East Bab (NEB) facilities upgrade | ADNOC Onshore | EPC |  | Mannesmann Energy (winner) | 2026-11-25 | High |
 | Bu Hasa field development | ADNOC Onshore | EPC | $392m | Jereh (winner) | 2026-11-13 | High |
+| ADNOC Refining naphtha-to-jet fuel project | ADNOC Refining | FEED |  | Engineers India Limited (winner) | 2026-11-29 | High |
 | Ruwais Diyab unconventional gas development | ADNOC Onshore |  | $2.7bn | Jereh (winner) | 2026-11-15 | High |
 | Habshan to Al-Nouf gas pipeline (Ewec Mirfa relocation and AI data centre) | ADNOC Gas | EPC |  |  | 2026-11-28 | High |
 
@@ -116,9 +132,9 @@ Stories the tracker could not tie to a project in `config/watchlist.toml`. Add a
 
 | Source | Requests | Succeeded | Signals kept | Problems |
 |---|---|---|---|---|
-| bing-news | 8 | 8 | 0 | none |
+| bing-news | 8 | 7 | 0 | ADNOC Onshore contract: not well-formed (invalid token): line 1, column 41 |
 | google-news | 18 | 18 | 0 | none |
-| inbox | 1 | 1 | 4 | none |
-| linkedin-jobs | 28 | 28 | 3 (16 adverts read of 87 listed) | 4 adverts left for the next run: the daily limit on adverts or minutes was reached |
+| inbox | 1 | 1 | 2 | none |
+| linkedin-jobs | 24 | 24 | 2 (12 adverts read of 88 listed) | none |
 
 *Built for Our consultancy from public sources. Headlines and adverts are leads, not confirmation: check the source before you act. ADNOC's own tender portal is not public, so invitations issued only there will not appear here.*
