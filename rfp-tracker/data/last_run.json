@@ -1,56 +1,56 @@
 {
- "date": "2026-11-29",
- "digest": "digests/2026-11-29.md",
+ "date": "2026-11-30",
+ "digest": "digests/2026-11-30.md",
  "new_opportunities": [
   {
-   "filed": true,
-   "id": "p-adnoc-refining-naphtha-to-jet-fuel-project",
-   "name": "ADNOC Refining naphtha-to-jet fuel project",
+   "filed": false,
+   "id": "s-3a223957c995",
+   "name": "Wison Engineering Secures $4 Billion EPC Contract for ADNOC Gas Natural Gas Processing Project",
    "stage": "awarded"
-  },
-  {
-   "filed": true,
-   "id": "p-adnoc-refining-naphtha-upgrade-project",
-   "name": "ADNOC Refining naphtha upgrade project",
-   "stage": "bid_evaluation"
   }
  ],
  "newly_named_firms": [],
  "opportunities_active": 27,
- "signals_new": 4,
- "signals_total": 137,
+ "signals_new": 6,
+ "signals_total": 143,
  "source_health": {
   "bing-news": {
    "errors": [
-    "ADNOC Onshore contract: not well-formed (invalid token): line 1, column 41"
+    "ADNOC bids submitted contractors: not well-formed (invalid token): line 1, column 41",
+    "ADNOC FEED contract award: not well-formed (invalid token): line 1, column 41",
+    "ADNOC Gas contract: not well-formed (invalid token): line 1, column 41",
+    "ADNOC PMC OR \"engineering services\" contract: not well-formed (invalid token): line 1, column 41"
    ],
-   "items": 58,
-   "kept": 0,
-   "ok": 7,
+   "items": 32,
+   "kept": 1,
+   "ok": 4,
    "requests": 8
   },
   "google-news": {
    "errors": [],
-   "items": 70,
-   "kept": 0,
+   "items": 36,
+   "kept": 1,
    "ok": 18,
    "requests": 18
   },
   "inbox": {
    "errors": [],
-   "items": 2,
-   "kept": 2,
+   "items": 4,
+   "kept": 4,
    "ok": 1,
    "requests": 1
   },
   "linkedin-jobs": {
-   "adverts_listed": 88,
-   "adverts_read": 12,
-   "errors": [],
-   "items": 2,
-   "kept": 2,
-   "ok": 24,
-   "requests": 24
+   "adverts_listed": 83,
+   "adverts_read": 5,
+   "errors": [
+    "5 adverts left for the next run: the daily limit on adverts or minutes was reached"
+   ],
+   "items": 1,
+   "kept": 1,
+   "left_for_next_run": 5,
+   "ok": 17,
+   "requests": 17
   }
  },
  "stage_changes": []

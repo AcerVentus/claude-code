@@ -1,0 +1,50 @@
+[
+ {
+  "kind": "research",
+  "title": "Bu Hasa EOR: bids were due 10 November and are now under evaluation",
+  "project": "Bu Hasa enhanced oil recovery (EOR)",
+  "client": "ADNOC Onshore",
+  "stage": "bid_evaluation",
+  "contract_type": "EPC",
+  "publisher": "MEED / Construction Review (read from search summaries)",
+  "url": "https://www.meed.com/adnoc-onshore-seeks-bids-for-bu-hasa-field-eor-project",
+  "published": "2026-11-10",
+  "note": "Research 30 Nov (weekly check): MEED gives the tender notice as 12 Oct with bids due 10 Nov; contractors have submitted and the package is in evaluation. It is open to single contractors and consortiums. Award value undisclosed; no award date; no bidders named in free sources."
+ },
+ {
+  "kind": "research",
+  "title": "Rumaitha and Shanayel field facilities: no reported movement since the November extension",
+  "project": "Rumaitha & Shanayel (RUMS) field facilities",
+  "client": "ADNOC Onshore",
+  "stage": "tender",
+  "contract_type": "EPC",
+  "publisher": "MEED (read from search summaries)",
+  "url": "https://guest.meed.com/contractors-prepare-prices-for-adnoc-onshore-field-facilities-project/",
+  "published": "2026-11-18",
+  "note": "Research 30 Nov (weekly check): nothing newer than the 17-18 Nov deadline extension. No report yet that commercial bids are in. MEED's 20 Oct piece adds that the scope includes crude-gathering, water-injection and gas-export pipelines. Bidders still not named."
+ },
+ {
+  "kind": "research",
+  "title": "Borouge EU2 cracker expansion: no EPC tender notice seen yet",
+  "project": "Borouge ethane cracker expansion (EU2 / EU3)",
+  "client": "Borouge",
+  "stage": "tender",
+  "contract_type": "EPC",
+  "publisher": "Zawya / SaudiGulf Projects (read from search summaries)",
+  "url": "https://www.zawya.com/en/projects/industry/uaes-borouge-to-award-epc-contract-for-eu2-ethane-cracker-expansion-in-2026-jwcu2m61",
+  "published": "2026-11-15",
+  "note": "Research 30 Nov (weekly check): no tender notice or bidder list found. Borouge has said it aims to award the EU2 EPC contract in 2026; the FEED went to the original licensor in April 2025 and is complete, with early engineering under way. The expansion adds 230,000 t/y, with completion targeted for Q4 2028."
+ },
+ {
+  "kind": "research",
+  "title": "Bab Gas Cap main plant: no commercial bid date published",
+  "project": "Bab Gas Cap development",
+  "client": "ADNOC Gas",
+  "stage": "bid_evaluation",
+  "contract_type": "EPC",
+  "publisher": "MEED (read from search summaries)",
+  "url": "https://www.meed.com/contractors-submit-technical-bids-for-bab-gas-cap-project",
+  "published": "2026-11-17",
+  "note": "Research 30 Nov (weekly check): the tender was issued on 25 June 2026, with technical bids first due 17 July and finally submitted 16 Nov. No date for commercial bids or award is published, and ADNOC Gas has declined to comment on commercial talks. The wider development is still subject to a final investment decision."
+ }
+]

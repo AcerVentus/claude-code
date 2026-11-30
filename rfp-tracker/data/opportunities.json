@@ -196,10 +196,11 @@
   "first_published": "2026-11-17",
   "headline": "Bab Gas Cap main plant: three bidding teams named",
   "id": "p-bab-gas-cap-development",
-  "last_found": "2026-11-26",
+  "last_found": "2026-11-30",
   "last_published": "2026-11-26",
   "name": "Bab Gas Cap development",
   "notes": [
+   "Research 30 Nov (weekly check): the tender was issued on 25 June 2026, with technical bids first due 17 July and finally submitted 16 Nov. No date for commercial bids or award is published, and ADNOC Gas has declined to comment on commercial talks. The wider development is still subject to a final investment decision.",
    "Research 23 Nov: the bid deadline was extended four months to 16 Nov 2026. Package 1 is the largest of four EPC packages. Construction Review reports four consortiums bidding but the names are not in free sources; MEED reported a Tecnimont and CPECC team forming earlier (unconfirmed for this package). The named list is in MEED's paid article.",
    "Research 24 Nov: per MEED, Worley was awarded the FEED for the Bab gas cap plant in the December before the EPC expressions of interest went out (10 Feb 2026). Worley is the FEED contractor, not a bidder. Bidder names still not in free sources.",
    "Research 26 Nov: Construction Review lists three EPC bidding teams for package 1: (1) L&T Energy Hydrocarbon with Petrofac Emirates; (2) Technip Energies, JGC and Sinopec; (3) Tecnimont with CPECC. MEED also reported the Tecnimont and CPECC team in April. The same article speaks of four consortiums; the fourth is not named. This is secondary reporting: it is unconfirmed which teams submitted technical bids on 16 Nov."
@@ -277,6 +278,7 @@
    "onshore"
   ],
   "signal_ids": [
+   "m-31792515139e",
    "m-66a78399a5f4",
    "n-435d2ef1bf22",
    "n-eb848404879b",
@@ -305,22 +307,24 @@
   "first_published": "2026-11-17",
   "headline": "Rumaitha and Shanayel field facilities: about $1.2bn EPC, contractors preparing commercial bids",
   "id": "p-rumaitha-shanayel-rums-field-facilities",
-  "last_found": "2026-11-23",
+  "last_found": "2026-11-30",
   "last_published": "2026-11-18",
   "name": "Rumaitha & Shanayel (RUMS) field facilities",
   "notes": [
-   "Research 23 Nov: main EPC tender issued 19 June 2026, technical bids in August, commercial bids being prepared since October and extended again in November. Scope is on-plot and off-plot facilities to hold output at 45,000 b/d. Bidders are not named in free sources."
+   "Research 23 Nov: main EPC tender issued 19 June 2026, technical bids in August, commercial bids being prepared since October and extended again in November. Scope is on-plot and off-plot facilities to hold output at 45,000 b/d. Bidders are not named in free sources.",
+   "Research 30 Nov (weekly check): nothing newer than the 17-18 Nov deadline extension. No report yet that commercial bids are in. MEED's 20 Oct piece adds that the scope includes crude-gathering, water-injection and gas-export pipelines. Bidders still not named."
   ],
   "outlook": false,
   "parties": {},
   "priority": "High",
-  "score": 164,
+  "score": 166,
   "sectors": [
    "onshore"
   ],
   "signal_ids": [
    "n-92a2e496ede3",
    "m-076534b9db82",
+   "m-ce9f86b4bb78",
    "n-04ac65af68db"
   ],
   "stage": "tender",
@@ -502,11 +506,12 @@
   "first_published": "2026-11-06",
   "headline": "Borouge EU2 cracker expansion: FEED by Linde complete, EPC tender being prepared; EU3 at pre-FEED",
   "id": "p-borouge-ethane-cracker-expansion-eu2-eu3",
-  "last_found": "2026-11-23",
+  "last_found": "2026-11-30",
   "last_published": "2026-11-15",
   "name": "Borouge ethane cracker expansion (EU2 / EU3)",
   "notes": [
-   "Research 23 Nov: Linde did the EU2 FEED and holds a letter of award for EU3 pre-FEED, so an EU3 FEED enquiry should follow. No EPC bidders named yet. For reference, Borouge's shelved butene-1 EPC tender drew Descon, Galfar and Target Engineering."
+   "Research 23 Nov: Linde did the EU2 FEED and holds a letter of award for EU3 pre-FEED, so an EU3 FEED enquiry should follow. No EPC bidders named yet. For reference, Borouge's shelved butene-1 EPC tender drew Descon, Galfar and Target Engineering.",
+   "Research 30 Nov (weekly check): no tender notice or bidder list found. Borouge has said it aims to award the EU2 EPC contract in 2026; the FEED went to the original licensor in April 2025 and is complete, with early engineering under way. The expansion adds 230,000 t/y, with completion targeted for Q4 2028."
   ],
   "outlook": true,
   "parties": {
@@ -522,7 +527,7 @@
    }
   },
   "priority": "High",
-  "score": 159,
+  "score": 161,
   "sectors": [
    "brownfield",
    "gas",
@@ -532,6 +537,7 @@
    "n-df6574bec535",
    "m-d43c254355f9",
    "n-8689a2edb4d3",
+   "m-4b9a82a97422",
    "n-61cefbc3a530"
   ],
   "stage": "tender",
@@ -639,6 +645,56 @@
   "value_usd": null
  },
  {
+  "also": [
+   {
+    "date": "2026-11-04",
+    "headline": "$2bn+ Bu Hasa EOR Project Opens Bidding as ADNOC Onshore Targets 70 Percent Output Rise",
+    "stage": "tender",
+    "url": "https://news.google.com/rss/articles/CBMiwAFBVV95cUxNa0FZRmtydy00aXB5c2Zzd19GbXRLX1ltazVwRHV0M2ZxV0w4WHRhLWdKb0l5VzgtMG9zMmtCeV9TSkZIcTlZb2Vtd2Y1SkJnQ25zTlE1WF80ZHltMnlkSnljRGhHeVBRSGNUZnk5bXVxc24xZmRRb1RTd1pSQTc5X21SNjVvbmNrTW1SajNwY3hIQndvYUZRV2daVGZBV0VCREpKejJNUndhT3ViTS04RWVNNWtTMVZ5dzkydzlNYmk?oc=5"
+   }
+  ],
+  "approach": {
+   "notes": [
+    "Bidders are not named in public sources yet. Finding the bidders list is the next step. Contractors most often seen on ADNOC Onshore work: Mannesmann Energy, Jereh, Robt Stone.",
+    "Another package is live (tender, 2026-11-04): $2bn+ Bu Hasa EOR Project Opens Bidding as ADNOC Onshore Targets 70 Percent Output Rise"
+   ],
+   "targets": []
+  },
+  "client": "ADNOC Onshore",
+  "contract_type": "EPC",
+  "deadline": "",
+  "filed": true,
+  "first_found": "2026-11-23",
+  "first_published": "2026-11-03",
+  "headline": "Bu Hasa-Shuaiba EOR unit 1: hybrid lump-sum EPC tender, technical bids reported submitted",
+  "id": "p-bu-hasa-enhanced-oil-recovery-eor",
+  "last_found": "2026-11-30",
+  "last_published": "2026-11-11",
+  "name": "Bu Hasa enhanced oil recovery (EOR)",
+  "notes": [
+   "Research 30 Nov (weekly check): MEED gives the tender notice as 12 Oct with bids due 10 Nov; contractors have submitted and the package is in evaluation. It is open to single contractors and consortiums. Award value undisclosed; no award date; no bidders named in free sources.",
+   "Research 23 Nov: MEED confirms the tender (October 2026). Technical-bid status comes from one secondary source. Scope includes a turnkey pipeline package (East Hub) plus call-off water-alternating-gas work. No bidders named in free sources. Separate from Jereh's $392m Bu Hasa facilities award."
+  ],
+  "outlook": false,
+  "parties": {},
+  "priority": "High",
+  "score": 156,
+  "sectors": [
+   "onshore",
+   "pipelines"
+  ],
+  "signal_ids": [
+   "n-37341d5d3e6a",
+   "n-1eb56bae4341",
+   "m-5fa348c080ea",
+   "m-227447a80081",
+   "n-db8ef9ee0aca"
+  ],
+  "stage": "bid_evaluation",
+  "status": "active",
+  "value_usd": 2000000000.0
+ },
+ {
   "also": [],
   "approach": {
    "notes": [],
@@ -710,54 +766,6 @@
   "stage": "awarded",
   "status": "active",
   "value_usd": 392000000.0
- },
- {
-  "also": [
-   {
-    "date": "2026-11-04",
-    "headline": "$2bn+ Bu Hasa EOR Project Opens Bidding as ADNOC Onshore Targets 70 Percent Output Rise",
-    "stage": "tender",
-    "url": "https://news.google.com/rss/articles/CBMiwAFBVV95cUxNa0FZRmtydy00aXB5c2Zzd19GbXRLX1ltazVwRHV0M2ZxV0w4WHRhLWdKb0l5VzgtMG9zMmtCeV9TSkZIcTlZb2Vtd2Y1SkJnQ25zTlE1WF80ZHltMnlkSnljRGhHeVBRSGNUZnk5bXVxc24xZmRRb1RTd1pSQTc5X21SNjVvbmNrTW1SajNwY3hIQndvYUZRV2daVGZBV0VCREpKejJNUndhT3ViTS04RWVNNWtTMVZ5dzkydzlNYmk?oc=5"
-   }
-  ],
-  "approach": {
-   "notes": [
-    "Bidders are not named in public sources yet. Finding the bidders list is the next step. Contractors most often seen on ADNOC Onshore work: Mannesmann Energy, Jereh, Robt Stone.",
-    "Another package is live (tender, 2026-11-04): $2bn+ Bu Hasa EOR Project Opens Bidding as ADNOC Onshore Targets 70 Percent Output Rise"
-   ],
-   "targets": []
-  },
-  "client": "ADNOC Onshore",
-  "contract_type": "EPC",
-  "deadline": "",
-  "filed": true,
-  "first_found": "2026-11-23",
-  "first_published": "2026-11-03",
-  "headline": "Bu Hasa-Shuaiba EOR unit 1: hybrid lump-sum EPC tender, technical bids reported submitted",
-  "id": "p-bu-hasa-enhanced-oil-recovery-eor",
-  "last_found": "2026-11-23",
-  "last_published": "2026-11-11",
-  "name": "Bu Hasa enhanced oil recovery (EOR)",
-  "notes": [
-   "Research 23 Nov: MEED confirms the tender (October 2026). Technical-bid status comes from one secondary source. Scope includes a turnkey pipeline package (East Hub) plus call-off water-alternating-gas work. No bidders named in free sources. Separate from Jereh's $392m Bu Hasa facilities award."
-  ],
-  "outlook": false,
-  "parties": {},
-  "priority": "High",
-  "score": 154,
-  "sectors": [
-   "onshore",
-   "pipelines"
-  ],
-  "signal_ids": [
-   "n-37341d5d3e6a",
-   "n-1eb56bae4341",
-   "m-227447a80081",
-   "n-db8ef9ee0aca"
-  ],
-  "stage": "bid_evaluation",
-  "status": "active",
-  "value_usd": 2000000000.0
  },
  {
   "also": [],
@@ -1558,6 +1566,75 @@
   "stage": "execution",
   "status": "active",
   "value_usd": 3900000000.0
+ },
+ {
+  "also": [],
+  "approach": {
+   "notes": [],
+   "targets": [
+    {
+     "kind": "winner",
+     "links": [
+      {
+       "role": "Project Director",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Project%20Director%20UAE"
+      },
+      {
+       "role": "Engineering Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Engineering%20Manager%20UAE"
+      },
+      {
+       "role": "Subcontracts Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Subcontracts%20Manager%20UAE"
+      }
+     ],
+     "offer": "Offer detailed-engineering capacity, specialist studies (HAZOP, SIL, flow assurance, stress) and seconded engineers while they mobilise.",
+     "org": "Wison Engineering",
+     "roles": [
+      "Project Director",
+      "Engineering Manager",
+      "Subcontracts Manager"
+     ],
+     "urgency": 2,
+     "why": "Won Wison Engineering Secures $4 Billion EPC Contract for ADNOC Gas Natural Gas Processing Project."
+    }
+   ]
+  },
+  "client": "ADNOC Gas",
+  "contract_type": "EPC",
+  "deadline": "",
+  "filed": false,
+  "first_found": "2026-11-30",
+  "first_published": "2026-08-14",
+  "headline": "Wison Engineering Secures $4 Billion EPC Contract for ADNOC Gas Natural Gas Processing Project",
+  "id": "s-3a223957c995",
+  "last_found": "2026-11-30",
+  "last_published": "2026-08-14",
+  "name": "Wison Engineering Secures $4 Billion EPC Contract for ADNOC Gas Natural Gas Processing Project",
+  "notes": [],
+  "outlook": false,
+  "parties": {
+   "Wison Engineering": {
+    "evidence": [
+     "n-07dd5cc97294"
+    ],
+    "first_seen": "2026-08-14",
+    "last_seen": "2026-08-14",
+    "role": "winner",
+    "type": "epc"
+   }
+  },
+  "priority": "High",
+  "score": 102,
+  "sectors": [
+   "gas"
+  ],
+  "signal_ids": [
+   "n-07dd5cc97294"
+  ],
+  "stage": "awarded",
+  "status": "dormant",
+  "value_usd": 4000000000.0
  },
  {
   "also": [],

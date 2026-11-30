@@ -85,7 +85,7 @@ weight = -25
 [[client]]
 name = "XRG"
 aliases = ["cs:XRG"]
-weight = -10
+weight = -30
 
 # Matched last: any other mention of the group.
 [[client]]
