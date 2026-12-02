@@ -22,9 +22,20 @@ jobs:
         include:
           - os: windows-latest
             name: Windows
-          - os: macos-latest
+            upload: true
+          # The Mac installers work on both Apple-silicon and Intel Macs
+          # whichever machine builds them. GitHub's Apple-silicon machines are
+          # often unavailable, so the installers come from the Intel one and the
+          # Apple-silicon one, when there is one free, repeats the build and
+          # checks purely as a test.
+          - os: macos-15-intel
             name: macOS
+            upload: true
+          - os: macos-latest
+            name: macOS, Apple-silicon check
+            upload: false
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ !matrix.upload }}
     timeout-minutes: 45
     defaults:
       run:
@@ -75,8 +86,8 @@ jobs:
         run: |
           sudo installer -pkg dist/client/Parlor.pkg -target /
           sudo installer -pkg dist/server/Parlor-Server.pkg -target /
-          codesign --verify --deep --strict "/Applications/Parlor.app"
-          codesign --verify --deep --strict "/Applications/Parlor Server.app"
+          codesign --verify --deep --strict --all-architectures "/Applications/Parlor.app"
+          codesign --verify --deep --strict --all-architectures "/Applications/Parlor Server.app"
           lipo -archs "/Applications/Parlor.app/Contents/MacOS/Parlor"
           node scripts/smoke.js \
             --server "/Applications/Parlor Server.app/Contents/MacOS/Parlor Server" \
@@ -84,7 +95,7 @@ jobs:
             --public
 
       - name: Upload the Windows installers
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Parlor-Windows
@@ -95,7 +106,7 @@ jobs:
           compression-level: 0
 
       - name: Upload the macOS installers
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Parlor-macOS
@@ -167,15 +178,28 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-34;google_apis;x86_64"
-          (yes || true) | "$sdk/sdkmanager" --install "$image" emulator platform-tools > /dev/null
-          echo no | "$sdk/avdmanager" create avd --force --name parlor --package "$image"
+          ls -l /dev/kvm
+          echo "Downloading the system image…"
+          (yes || true) | timeout 600 "$sdk/sdkmanager" --install "$image" emulator platform-tools > /dev/null
+          echo "Creating the virtual phone…"
+          echo no | timeout 120 "$sdk/avdmanager" create avd --force --name parlor --package "$image"
+          echo "Starting it…"
           nohup emulator -avd parlor -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -camera-front emulated -camera-back emulated \
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          adb wait-for-device
-          timeout 480 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 3; done'
+          booted() { [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; }
+          for i in $(seq 1 120); do
+            if booted; then break; fi
+            if ! pgrep -f "avd parlor" > /dev/null; then echo "The emulator exited."; break; fi
+            sleep 5
+          done
+          if ! booted; then
+            echo "The emulator did not boot. Its log:"
+            tail -n 80 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          fi
           adb shell input keyevent 82
-          adb shell getprop ro.build.version.release
+          echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r') is up"
 
       - name: Use the app on the emulator
         working-directory: parlor
