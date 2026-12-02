@@ -229,6 +229,9 @@ main().then(
     console.error(err);
     try {
       console.error(`app process: ${adb('shell', `pidof ${PKG} || true`).trim() || 'not running'}`);
+      console.error(adb('shell', 'dumpsys', 'activity', 'exit-info', PKG).split('\n').slice(0, 45).join('\n'));
+      console.error(adb('shell', 'cat', '/proc/meminfo').split('\n').slice(0, 3).join('\n'));
+      console.error(adb('logcat', '-d').split('\n').filter((line) => /Killing|lowmemorykiller|lmkd|Fatal signal|FATAL|has died|RenderProcess|render process/i.test(line)).slice(-30).join('\n'));
       console.error(adb('logcat', '-b', 'crash', '-d').split('\n').slice(-60).join('\n'));
       console.error(adb('logcat', '-d', '*:W').split('\n').filter((line) => /parlor|AndroidRuntime|chromium/i.test(line)).slice(-40).join('\n'));
     } catch {

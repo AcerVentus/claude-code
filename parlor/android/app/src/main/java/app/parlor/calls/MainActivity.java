@@ -16,10 +16,12 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -58,6 +60,8 @@ public class MainActivity extends Activity {
     private String serverUrl;
     private boolean resumed;
     private PermissionRequest pendingRequest;
+    private long firstPageLoss;
+    private int pageLosses;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -70,26 +74,34 @@ public class MainActivity extends Activity {
             WebView.setWebContentsDebuggingEnabled(true);
         }
 
-        web = new WebView(this);
-        web.setBackgroundColor(getColor(R.color.window));
+        web = createWebView();
         setContentView(web);
-
-        WebSettings settings = web.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        // Lets the ringtone and the other person's audio play without a tap first.
-        settings.setMediaPlaybackRequiresUserGesture(false);
-        CookieManager.getInstance().setAcceptCookie(true);
-
-        web.addJavascriptInterface(new Shell(), "parlorShell");
-        web.setWebViewClient(new Client());
-        web.setWebChromeClient(new Chrome());
 
         if (serverUrl == null || ACTION_CHANGE_SERVER.equals(getIntent().getAction())) {
             showConnect(null);
         } else {
             openServer();
         }
+    }
+
+    private WebView createWebView() {
+        WebView view = new WebView(this);
+        view.setBackgroundColor(getColor(R.color.window));
+
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        // Lets the ringtone and the other person's audio play without a tap first.
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        CookieManager.getInstance().setAcceptCookie(true);
+        // Keep the page's process as important as the app itself, also while
+        // Parlor is in the background waiting for a call.
+        view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+
+        view.addJavascriptInterface(new Shell(), "parlorShell");
+        view.setWebViewClient(new Client());
+        view.setWebChromeClient(new Chrome());
+        return view;
     }
 
     @Override
@@ -233,6 +245,35 @@ public class MainActivity extends Activity {
         @Override
         public void onPageFinished(WebView view, String url) {
             CookieManager.getInstance().flush();
+        }
+
+        /**
+         * The page runs in its own process, which Android may end to free memory
+         * (or which may crash). Unless the app handles that, Android closes the
+         * whole app; instead, start a fresh page and carry on.
+         */
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (view != web) return true;
+            long now = SystemClock.elapsedRealtime();
+            if (now - firstPageLoss > 60_000) {
+                firstPageLoss = now;
+                pageLosses = 0;
+            }
+            pageLosses += 1;
+            pendingRequest = null;
+            onCallState("idle", "", false);
+            web = createWebView();
+            setContentView(web);
+            view.destroy();
+            if (pageLosses > 3) {
+                finish(); // it keeps dying; do not loop forever
+            } else if (serverUrl == null) {
+                showConnect(null);
+            } else {
+                web.loadUrl(serverUrl + "/");
+            }
+            return true;
         }
 
         private void unreachable(Uri uri) {

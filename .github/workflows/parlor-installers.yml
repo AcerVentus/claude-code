@@ -188,7 +188,7 @@ jobs:
           echo "Creating the virtual phone…"
           echo no | timeout 120 "$sdk/avdmanager" create avd --force --name parlor --package "$image"
           echo "Starting it…"
-          nohup emulator -avd parlor -no-window -no-audio -no-boot-anim -no-snapshot \
+          nohup emulator -avd parlor -memory 4096 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -camera-front emulated -camera-back emulated \
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
           booted() { [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; }
@@ -203,6 +203,7 @@ jobs:
             exit 1
           fi
           adb shell input keyevent 82
+          sleep 30 # a freshly booted phone is busy for a while; let it settle
           echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r') is up"
 
       - name: Use the app on the emulator
