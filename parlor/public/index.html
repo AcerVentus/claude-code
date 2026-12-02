@@ -36,6 +36,17 @@
       <h1>Parlor</h1>
       <p class="lede">Video calls with the people in your contacts.</p>
 
+      <div id="roomEntry" class="room-entry" hidden>
+        <button id="btnRoomAuth" class="btn primary wide with-icon" type="button"><svg class="icon"><use href="#i-video"/></svg> Join the room</button>
+        <p class="auth-note center">One click and you are talking with everyone who is in it. No account, nothing to set up.</p>
+        <label class="field" id="fieldRoomCode" hidden>
+          <span>Invite code</span>
+          <input id="roomCode" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="From the person who invited you">
+        </label>
+        <p id="roomError" class="form-error" role="alert" hidden></p>
+        <p class="or"><span>or use an account</span></p>
+      </div>
+
       <div class="tabs" role="tablist">
         <button id="tabJoin" role="tab" aria-selected="false" type="button" hidden>Quick join</button>
         <button id="tabLogin" role="tab" aria-selected="true" type="button">Sign in</button>
@@ -121,6 +132,14 @@
           <button id="btnInstall" class="btn" type="button" hidden>Install app</button>
           <button id="btnNotify" class="btn primary" type="button">Turn on</button>
         </div>
+      </section>
+
+      <section class="card notify">
+        <div>
+          <h2>The room</h2>
+          <p>One shared call for everyone on this server. Join and you see and hear whoever else is in it.</p>
+        </div>
+        <button id="btnRoomHome" class="btn primary with-icon" type="button"><svg class="icon"><use href="#i-video"/></svg> Join the room</button>
       </section>
 
       <section class="card">
@@ -264,6 +283,21 @@
         <button id="btnAccept" class="round big accept" type="button" aria-label="Accept"><svg class="icon"><use href="#i-phone"/></svg></button>
         <span>Accept</span>
       </div>
+    </div>
+  </section>
+
+  <!-- The room: everyone who joins, in a grid -->
+  <section id="room" class="room" hidden>
+    <header class="room-top">
+      <div class="room-title"><strong>Room</strong> <span id="roomCount"></span></div>
+      <input id="roomName" aria-label="Your name" maxlength="40" placeholder="Your name" hidden>
+    </header>
+    <div id="roomGrid" class="room-grid"></div>
+    <p id="roomAlone" class="room-alone" hidden>You are the only one here so far. Others get in from the same link, with one click.</p>
+    <div class="room-controls">
+      <button id="btnRoomMic" class="round" type="button" aria-label="Mute microphone" aria-pressed="false"><svg class="icon"><use href="#i-mic"/></svg></button>
+      <button id="btnRoomCam" class="round" type="button" aria-label="Turn camera off" aria-pressed="false"><svg class="icon"><use href="#i-video"/></svg></button>
+      <button id="btnRoomLeave" class="round danger" type="button" aria-label="Leave the room"><svg class="icon"><use href="#i-hangup"/></svg></button>
     </div>
   </section>
 

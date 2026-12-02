@@ -81,6 +81,12 @@ function client(base) {
   };
 }
 
+async function pair2(base, inviteCode) {
+  const ana = client(base);
+  await ana.call('/api/register', { username: 'ana', password: 'password-one', inviteCode });
+  return { ana };
+}
+
 async function pair(base) {
   const ana = client(base);
   const ben = client(base);
@@ -740,9 +746,114 @@ test('administrator: there is none until a password is set on the server', async
   }
 });
 
+test('room: in with the invite code and no account; everyone hears of everyone', async () => {
+  const s = await start({ inviteCode: 'k7m2-x9pq', roomMax: 3 });
+  try {
+    assert.equal((await client(s.base).call('/api/config')).body.roomMax, 3);
+
+    // No account: the invite code is the only thing asked for.
+    const gia = client(s.base);
+    assert.equal((await gia.call('/api/room/join', { inviteCode: 'wrong' })).status, 403);
+    const joined = await gia.call('/api/room/join', { inviteCode: 'K7M2 X9PQ' });
+    assert.equal(joined.status, 200);
+    assert.equal(joined.body.roomGuest, true);
+    assert.match(joined.body.user.displayName, /^Guest \d{3}$/);
+    assert.equal((await gia.call('/api/contacts/request', { username: 'ana' })).status, 403, 'a room guest can do nothing else');
+
+    const hal = client(s.base);
+    await hal.call('/api/room/join', { inviteCode: 'k7m2-x9pq', name: 'Hal' });
+    const ana = client(s.base);
+    const anaId = (await ana.call('/api/register', { username: 'ana', password: 'password-one', inviteCode: 'k7m2-x9pq' })).body.user.id;
+    assert.equal((await ana.call('/api/room/join', {})).status, 200, 'someone signed in needs no code');
+
+    const g = gia.socket();
+    await g.opened;
+    g.say({ type: 'room-join', media: { audio: true, video: true } });
+    const first = await g.next('room');
+    assert.deepEqual(first.peers, []);
+    assert.equal(first.max, 3);
+
+    const h = hal.socket();
+    await h.opened;
+    h.say({ type: 'room-join', media: { audio: true, video: false } });
+    const second = await h.next('room');
+    assert.deepEqual(second.peers.map((p) => [p.name, p.guest, p.media.video]), [[joined.body.user.displayName, true, true]]);
+    const arrived = await g.next('room-peer-joined');
+    assert.deepEqual([arrived.peer.name, arrived.peer.media.video], ['Hal', false]);
+
+    // Connection messages go to the one person they are addressed to.
+    h.say({ type: 'room-signal', to: first.you, data: { description: { type: 'offer', sdp: 'x' } } });
+    const signal = await g.next('room-signal');
+    assert.deepEqual([signal.from, signal.data.description.type], [second.you, 'offer']);
+
+    // Camera on, and a guest giving themselves a name, reach the others.
+    h.say({ type: 'room-state', media: { audio: true, video: true }, name: 'Hal 9000' });
+    const changed = await g.next('room-peer-state');
+    assert.deepEqual([changed.peer.name, changed.peer.media.video], ['Hal 9000', true]);
+
+    const a = ana.socket();
+    await a.opened;
+    a.say({ type: 'room-join' });
+    assert.equal((await a.next('room')).peers.length, 2);
+    await g.next('room-peer-joined');
+
+    // Full at three here; a fourth is told so.
+    const ivy = client(s.base);
+    await ivy.call('/api/room/join', { inviteCode: 'k7m2-x9pq' });
+    const i = ivy.socket();
+    await i.opened;
+    i.say({ type: 'room-join' });
+    assert.deepEqual(await i.next('room-refused'), { type: 'room-refused', reason: 'full', max: 3 });
+    i.say({ type: 'room-signal', to: first.you, data: { sneaky: true } }); // not in the room: goes nowhere
+
+    // Someone in the room is busy for ordinary calls.
+    const ben = client(s.base);
+    const benId = (await ben.call('/api/register', { username: 'ben', password: 'password-two', inviteCode: 'k7m2-x9pq' })).body.user.id;
+    await ben.call('/api/contacts/request', { username: 'ana' });
+    await ana.call('/api/contacts/respond', { userId: benId, accept: true });
+    const b = ben.socket();
+    await b.opened;
+    b.say({ type: 'call', callId: 'call-room-0001', to: anaId, video: true });
+    assert.equal((await b.next('ended')).reason, 'busy');
+
+    // Leaving, by saying so or by vanishing, is told to the rest, and logged.
+    h.say({ type: 'room-leave' });
+    assert.equal((await g.next('room-peer-left')).id, second.you);
+    a.terminate();
+    assert.equal((await g.next('room-peer-left')).id, anaId);
+    i.say({ type: 'room-join' });
+    assert.equal((await i.next('room')).peers.length, 1, 'there is space again');
+    const log = s.app.store.data.calls.filter((entry) => entry.room);
+    assert.deepEqual(log.map((entry) => entry.fromName), ['Hal 9000', 'ana']);
+    g.close();
+    i.close();
+    b.close();
+  } finally {
+    await s.stop();
+  }
+});
+
+test('room: a guest who only holds a personal call link cannot get in', async () => {
+  const s = await start({ inviteCode: 'k7m2-x9pq' });
+  try {
+    const { ana } = await pair2(s.base, 'k7m2-x9pq');
+    const token = (await ana.call('/api/link', { action: 'create' })).body.link;
+    const guest = client(s.base);
+    await guest.call(`/api/join/${token}`, { name: 'Sam' });
+    const g = guest.socket();
+    await g.opened;
+    g.say({ type: 'room-join' });
+    assert.equal((await g.next('room-refused')).reason, 'not-allowed');
+    assert.equal((await guest.call('/api/room/join', {})).status, 403, 'not without the invite code');
+    g.close();
+  } finally {
+    await s.stop();
+  }
+});
+
 test('one version number everywhere', async () => {
   const { VERSION } = require('../server');
-  assert.equal(VERSION, '1.1');
+  assert.equal(VERSION, '1.2');
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.equal(JSON.parse(read('package.json')).version, `${VERSION}.0`);
   assert.equal(JSON.parse(read('desktop/package.json')).version, `${VERSION}.0`);

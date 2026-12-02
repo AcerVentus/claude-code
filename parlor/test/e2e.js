@@ -444,6 +444,85 @@ async function main() {
     await third.click('#authSubmit');
     await third.waitForSelector('#home:not([hidden])');
 
+    // The room: one click from the front page, no account, and everyone in it
+    // sees and hears everyone else.
+    const inRoom = (page, count) => page.waitForFunction((n) => document.querySelectorAll('#roomGrid .tile').length === n, count);
+    const othersPlaying = (page, count) =>
+      page.waitForFunction(
+        (n) => {
+          const videos = [...document.querySelectorAll('#roomGrid .tile:not([data-peer="me"]).has-video video')];
+          return videos.length === n && videos.every((v) => v.videoWidth > 0 && !v.paused && v.currentTime > 0.3);
+        },
+        count,
+        { timeout: 30000 },
+      );
+    const gus = await open({ width: 1100, height: 720 });
+    await gus.goto(base);
+    await gus.waitForSelector('#auth:not([hidden])');
+    await shot(gus, '11-front-page-with-room');
+    await gus.click('#btnRoomAuth');
+    await gus.waitForSelector('#room:not([hidden])');
+    await gus.waitForSelector('#roomAlone:not([hidden])');
+    assert.equal(await gus.textContent('#roomCount'), 'just you');
+
+    const hal = await open({ width: 390, height: 780 });
+    await hal.goto(base);
+    await hal.click('#btnRoomAuth');
+    await hal.waitForSelector('#room:not([hidden])');
+    await ana.click('#btnRoomHome'); // someone with an account joins the same room
+    await ana.waitForSelector('#room:not([hidden])');
+
+    for (const page of [gus, hal, ana]) {
+      await inRoom(page, 3);
+      await othersPlaying(page, 2);
+    }
+    assert.equal(await gus.textContent('#roomCount'), '3 people');
+    assert.match(await gus.textContent('#roomGrid'), /Ana Ruiz/);
+    assert.match(await ana.textContent('#roomGrid'), /Guest \d{3}/);
+    assert.equal(await gus.evaluate(() => getComputedStyle(document.querySelector('#roomGrid .tile video')).objectFit), 'contain');
+    assert.equal(await gus.evaluate(() => getComputedStyle(document.querySelector('#roomGrid')).gridTemplateColumns.split(' ').length), 2, 'three people: a two-column grid');
+    await shot(gus, '12-room-three-people');
+    await shot(hal, '12-room-on-a-phone');
+
+    // Muting, switching the camera off and giving yourself a name show up for the others.
+    await hal.click('#btnRoomMic');
+    await gus.waitForFunction(() => document.querySelectorAll('#roomGrid .tile.muted').length === 1);
+    await hal.click('#btnRoomCam');
+    await othersPlaying(gus, 1);
+    await hal.click('#btnRoomCam');
+    await othersPlaying(gus, 2);
+    await gus.fill('#roomName', 'Gus');
+    await gus.press('#roomName', 'Enter');
+    await gus.locator('#roomName').blur();
+    await ana.waitForFunction(() => [...document.querySelectorAll('#roomGrid .tile-name span')].some((n) => n.textContent === 'Gus'));
+
+    // A fourth and a fifth: the grid grows.
+    await third.click('#btnRoomHome');
+    await third.waitForSelector('#room:not([hidden])');
+    await inRoom(gus, 4);
+    await othersPlaying(third, 3);
+    await othersPlaying(gus, 3);
+    await shot(gus, '13-room-four-people');
+
+    // Someone in the room is busy for ordinary calls.
+    await admin.click('#contacts .row[data-user="ana"] button[aria-label^="Voice call"]');
+    await admin.waitForFunction(() => [...document.querySelectorAll('.toast span')].some((n) => /on another call/.test(n.textContent)));
+
+    // Leaving: the others see the block go, the guest is back on the front
+    // page, and one click gets them in again.
+    await hal.click('#btnRoomLeave');
+    await hal.waitForSelector('#auth:not([hidden])');
+    await inRoom(gus, 3);
+    await hal.click('#btnRoomAuth');
+    await inRoom(gus, 4);
+    await othersPlaying(hal, 3);
+    await ana.click('#btnRoomLeave');
+    await ana.waitForSelector('#home:not([hidden])');
+    await third.click('#btnRoomLeave');
+    await hal.context().close(); // closing the tab leaves too
+    await inRoom(gus, 1);
+    await gus.click('#btnRoomLeave');
+
     assert.deepEqual(errors.filter((line) => !/status of 401/.test(line)), [], 'no errors in any browser console');
     console.log('e2e: all checks passed');
   } finally {

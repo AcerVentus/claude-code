@@ -17,7 +17,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode((System.getenv('PARLOR_VERSION_CODE') ?: '1') as int)
-        versionName '1.1'
+        versionName '1.2'
     }
 
     // The "enter your server link" page is shared with the desktop app.

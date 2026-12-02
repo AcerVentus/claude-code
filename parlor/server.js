@@ -20,7 +20,10 @@ const scrypt = promisify(crypto.scrypt);
 
 // The version people see. The package files and the Android build carry the
 // same number; a test keeps them in step.
-const VERSION = '1.1';
+const VERSION = '1.2';
+// Everyone in the room connects to everyone else directly, so its size is
+// bounded by what the participants' devices and uplinks can carry.
+const ROOM_MAX = 8;
 const ADMIN_USERNAME = 'admin';
 const CALL_LOG_LIMIT = 2000;
 
@@ -267,6 +270,7 @@ function createApp(opts = {}) {
   const getPublicUrl = opts.getPublicUrl || (() => process.env.PUBLIC_URL || '');
   const ringTimeoutMs = opts.ringTimeoutMs || RING_TIMEOUT_MS;
   const graceMs = opts.graceMs || GRACE_MS;
+  const roomMax = opts.roomMax || Number(process.env.ROOM_MAX) || ROOM_MAX;
 
   const store = new Store(dataDir);
   const db = store.data;
@@ -331,6 +335,7 @@ function createApp(opts = {}) {
       link: user.guest ? null : linkOf(user.id),
       publicUrl: getPublicUrl(),
       host: user.guest && db.users[user.host] ? publicUser(db.users[user.host]) : null,
+      roomGuest: Boolean(user.guest && user.room),
     };
   }
 
@@ -497,8 +502,8 @@ function createApp(opts = {}) {
     const from = ws.userId;
     const target = own(db.users, msg.to);
     if (!target || !areContacts(from, target.id)) return fail('unavailable');
-    if (userCall.has(from)) return fail('busy-self');
-    if (userCall.has(target.id)) return fail('busy');
+    if (userCall.has(from) || room.has(from)) return fail('busy-self');
+    if (userCall.has(target.id) || room.has(target.id)) return fail('busy');
 
     const online = isOnline(target.id);
     const pushable = Boolean(push) && (db.push[target.id] || []).length > 0;
@@ -602,6 +607,109 @@ function createApp(opts = {}) {
       }
 
       default:
+        if (typeof msg.type === 'string' && msg.type.startsWith('room-')) onRoomMessage(ws, msg);
+    }
+  }
+
+  // ------------------------------------------------------------------ room
+  //
+  // One shared room. Anyone who gets in (an account, or a guest who came with
+  // the invite code) sees and hears everyone else in it. The server only keeps
+  // the list of who is in and passes connection messages between them; the
+  // audio and video go directly from each device to each of the others.
+
+  const room = new Map(); // userId -> { ws, joinedAt, media }
+
+  const roomPeer = (id) => {
+    const user = db.users[id];
+    const member = room.get(id);
+    return {
+      id,
+      name: user ? user.displayName : 'Guest',
+      guest: Boolean(user && user.guest),
+      media: member ? member.media : { audio: false, video: false },
+    };
+  };
+
+  function roomSay(msg, exceptId) {
+    for (const [id, member] of room) {
+      if (id !== exceptId) sendSock(member.ws, msg);
+    }
+  }
+
+  function leaveRoom(id, ws) {
+    const member = room.get(id);
+    if (!member || (ws && member.ws !== ws)) return;
+    room.delete(id);
+    roomSay({ type: 'room-peer-left', id });
+    const user = db.users[id];
+    db.calls.push({
+      id: `room-${newId()}`,
+      room: true,
+      from: id,
+      to: '',
+      fromName: user ? user.displayName : '',
+      fromUser: user ? user.username : '',
+      toName: 'The room',
+      toUser: '',
+      guest: Boolean(user && user.guest),
+      video: true,
+      at: member.joinedAt,
+      answeredAt: member.joinedAt,
+      endedAt: Date.now(),
+      outcome: 'room',
+    });
+    if (db.calls.length > CALL_LOG_LIMIT) db.calls.splice(0, db.calls.length - CALL_LOG_LIMIT);
+    store.save();
+  }
+
+  function onRoomMessage(ws, msg) {
+    const me = ws.userId;
+    const user = db.users[me];
+    switch (msg.type) {
+      case 'room-join': {
+        // Accounts, and guests who came in with the invite code. Not guests
+        // who only hold somebody's personal call link.
+        if (!user || (user.guest && !user.room)) return sendSock(ws, { type: 'room-refused', reason: 'not-allowed' });
+        if (userCall.has(me)) return sendSock(ws, { type: 'room-refused', reason: 'on-a-call' });
+        const before = room.get(me);
+        if (before && before.ws !== ws) {
+          // The same person joining from another device or tab moves there.
+          sendSock(before.ws, { type: 'room-refused', reason: 'moved' });
+          leaveRoom(me);
+        }
+        if (!room.has(me) && room.size >= roomMax) return sendSock(ws, { type: 'room-refused', reason: 'full', max: roomMax });
+        const media = { audio: Boolean(msg.media && msg.media.audio), video: Boolean(msg.media && msg.media.video) };
+        room.set(me, { ws, joinedAt: Date.now(), media });
+        sendSock(ws, { type: 'room', you: me, max: roomMax, peers: [...room.keys()].filter((id) => id !== me).map(roomPeer) });
+        roomSay({ type: 'room-peer-joined', peer: roomPeer(me) }, me);
+        return;
+      }
+
+      case 'room-leave':
+        return leaveRoom(me, ws);
+
+      case 'room-signal': {
+        const mine = room.get(me);
+        const theirs = typeof msg.to === 'string' ? room.get(msg.to) : null;
+        if (mine && mine.ws === ws && theirs) sendSock(theirs.ws, { type: 'room-signal', from: me, data: msg.data });
+        return;
+      }
+
+      // Microphone or camera switched, or a guest gave themselves a name.
+      case 'room-state': {
+        const mine = room.get(me);
+        if (!mine || mine.ws !== ws) return;
+        if (msg.media) mine.media = { audio: Boolean(msg.media.audio), video: Boolean(msg.media.video) };
+        if (user.guest && typeof msg.name === 'string') {
+          const name = cleanName(msg.name, '');
+          if (name) user.displayName = name;
+        }
+        roomSay({ type: 'room-peer-state', peer: roomPeer(me) }, me);
+        return;
+      }
+
+      default:
     }
   }
 
@@ -640,6 +748,7 @@ function createApp(opts = {}) {
         touch(id);
       }
     }
+    leaveRoom(id, ws);
     const call = calls.get(userCall.get(id));
     if (!call) return;
     const side = call.fromSock === ws ? 'from' : call.toSock === ws ? 'to' : null;
@@ -724,7 +833,7 @@ function createApp(opts = {}) {
   }
 
   const routes = {
-    'GET /api/config': async ({ user }) => ({ inviteRequired: Boolean(inviteCode), signedIn: Boolean(user), version: VERSION }),
+    'GET /api/config': async ({ user }) => ({ inviteRequired: Boolean(inviteCode), signedIn: Boolean(user), version: VERSION, roomMax }),
 
     // Join with a name and the invite code, nothing else. The person gets a
     // real identity that lasts on this device; they can add a password later
@@ -934,6 +1043,8 @@ function createApp(opts = {}) {
           at: call.at,
         })),
         guests: Object.values(db.users).filter((u) => u.guest).length,
+        room: [...room.keys()].map(roomPeer),
+        roomMax,
       };
     },
 
@@ -971,6 +1082,31 @@ function createApp(opts = {}) {
       store.save();
       sendUser(target.id, { type: 'contacts-changed' });
       return stateFor(user);
+    },
+
+    // The room needs no account. Someone who is not signed in gets a temporary
+    // guest identity, provided they have the invite code (it rides in the link).
+    'POST /api/room/join': async ({ req, res, user, body }) => {
+      if (user && (!user.guest || user.room)) return stateFor(user);
+      const ip = clientIp(req);
+      if (guestJoins.count(ip) >= 30) throw new HttpError(429, 'Too many tries from this network. Wait a while and try again.');
+      checkInvite(body.inviteCode);
+      if (user) removeGuest(user.id); // a call-link guest becoming a room guest
+      if (Object.values(db.users).filter((u) => u.guest).length >= 200) {
+        throw new HttpError(503, 'Too many guests right now. Try again in a little while.');
+      }
+      guestJoins.add(ip);
+      const guest = {
+        id: newId(),
+        username: `guest-${crypto.randomBytes(3).toString('hex')}`,
+        displayName: cleanName(body.name, '') || `Guest ${100 + crypto.randomInt(900)}`,
+        guest: true,
+        room: true,
+        at: Date.now(),
+      };
+      db.users[guest.id] = guest;
+      startSession(req, res, guest);
+      return stateFor(guest);
     },
 
     // Create, replace or turn off the caller's own call link.
@@ -1115,6 +1251,7 @@ function createApp(opts = {}) {
     'POST /api/logout',
     'GET /api/join/:token',
     'POST /api/join/:token',
+    'POST /api/room/join',
   ]);
   // Everything else is off limits to guests.
   const GUEST_ROUTES = new Set([...PUBLIC_ROUTES, 'GET /api/me']);

@@ -8,16 +8,19 @@
   const shell = window.parlorShell || null;
   let shellState = 'idle';
 
-  function tellShell(c) {
-    const next = !c ? 'idle' : c.phase === 'incoming' ? 'incoming' : 'active';
+  function setShell(next, name, video) {
     if (!shell || next === shellState) return;
     shellState = next;
     try {
-      const name = c ? `${c.peer.displayName}${c.peer.guest ? ' (guest)' : ''}` : '';
-      shell.callState(next, name, Boolean(c && c.video));
+      shell.callState(next, name, Boolean(video));
     } catch {
       /* an older app build without this hook */
     }
+  }
+
+  function tellShell(c) {
+    const next = !c ? 'idle' : c.phase === 'incoming' ? 'incoming' : 'active';
+    setShell(next, c ? `${c.peer.displayName}${c.peer.guest ? ' (guest)' : ''}` : '', c && c.video);
   }
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -121,6 +124,7 @@
     state.vapidPublicKey = data.vapidPublicKey;
     state.link = data.link;
     state.hasPassword = data.hasPassword !== false;
+    state.roomGuest = Boolean(data.roomGuest);
     state.admin = Boolean(data.admin);
     state.relayOnly = Boolean(data.relayOnly);
     state.publicUrl = data.publicUrl;
@@ -135,7 +139,7 @@
       return true;
     } catch (err) {
       if (err.status === 401) {
-        if (joinToken || (state.me && state.me.guest)) {
+        if (joinToken || (state.me && state.me.guest && !state.roomGuest)) {
           state.me = null; // a guest visit that has expired
           showJoin();
         } else {
@@ -190,6 +194,9 @@
     $('home').hidden = true;
     $('join').hidden = true;
     $('auth').hidden = false;
+    $('roomEntry').hidden = !state.roomMax;
+    $('fieldRoomCode').hidden = !state.inviteRequired || Boolean(inviteFromLink);
+    $('roomError').hidden = true;
     $('shellBar').hidden = !shell;
     $('shellHost').textContent = location.host;
     setAuthMode(mode);
@@ -432,7 +439,8 @@
 
   function renderAdmin(data) {
     const online = data.accounts.filter((u) => u.online).length;
-    $('adminSummary').textContent = `${data.accounts.length} accounts, ${online} online. ${data.inProgress.length} call${data.inProgress.length === 1 ? '' : 's'} in progress. ${data.guests} guest${data.guests === 1 ? '' : 's'} from call links right now.`;
+    const inRoom = data.room && data.room.length ? `In the room: ${data.room.map((p) => p.name).join(', ')}.` : 'Nobody is in the room.';
+    $('adminSummary').textContent = `${data.accounts.length} accounts, ${online} online. ${data.inProgress.length} call${data.inProgress.length === 1 ? '' : 's'} in progress. ${inRoom} ${data.guests} guest${data.guests === 1 ? '' : 's'} right now.`;
 
     $('adminAccounts').replaceChildren(
       ...data.accounts.map((u) => {
@@ -479,12 +487,14 @@
     $('adminNoCalls').hidden = data.calls.length > 0;
     $('adminCalls').replaceChildren(
       ...data.calls.map((call) => {
-        const facts = [call.video ? 'Video' : 'Voice', OUTCOMES[call.outcome] || call.outcome, lasted(call), when(call.at)];
-        if (call.guest) facts.push('caller was a call-link guest');
+        const facts = call.room
+          ? ['In the room', lasted(call), when(call.at)]
+          : [call.video ? 'Video' : 'Voice', OUTCOMES[call.outcome] || call.outcome, lasted(call), when(call.at)];
+        if (call.guest) facts.push(call.room ? 'guest' : 'caller was a call-link guest');
         return el(
           'li',
           {},
-          el('div', { class: 'row-name', text: `${call.fromName || call.fromUser} → ${call.toName || call.toUser}` }),
+          el('div', { class: 'row-name', text: call.room ? `${call.fromName || 'Guest'} → the room` : `${call.fromName || call.fromUser} → ${call.toName || call.toUser}` }),
           el('div', { class: 'row-sub', text: facts.filter(Boolean).join(' · ') }),
         );
       }),
@@ -724,6 +734,7 @@
       $('offlineBanner').hidden = true;
       send({ type: 'visibility', visible: document.visibilityState === 'visible' });
       while (unsentEnds.length) send({ type: 'end', callId: unsentEnds.shift() });
+      if (room && room.joined) rejoinRoom();
       const c = state.call;
       // A call that is under way has to be reclaimed on the new connection
       // before anything more can be sent for it.
@@ -778,6 +789,7 @@
   // Closing the tab or the app mid-call hangs up, so the other person is not left waiting.
   window.addEventListener('pagehide', () => {
     if (state.call) hangUp();
+    if (room) leaveRoom();
   });
 
   window.addEventListener('online', () => {
@@ -831,6 +843,7 @@
         if (c && c.id === msg.callId) queueSignal(c, msg.data);
         break;
       default:
+        if (typeof msg.type === 'string' && msg.type.startsWith('room')) onRoomMessage(msg);
     }
   }
 
@@ -1125,7 +1138,7 @@
   }
 
   async function startCall(peer, video) {
-    if (state.call) return;
+    if (state.call || room) return;
     if (!window.isSecureContext) return toast('Calls need HTTPS. Open Parlor through its public link.');
     if (!wsOpen()) return toast('Still connecting to the server — try again in a moment.');
     const c = newCall({ id: newCallId(), peer, video, role: 'caller', phase: 'outgoing' });
@@ -1142,6 +1155,7 @@
   }
 
   function onIncoming(info) {
+    if (room) return; // in the room: the server already told the caller we are busy
     const mine = state.call;
     let callBack = false;
     if (mine) {
@@ -1772,6 +1786,379 @@
     wakeLock = null;
   }
 
+  // ----------------------------------------------------------------- room
+  //
+  // One shared call. Everyone in it connects directly to everyone else, so the
+  // server carries none of the audio or video. That is also why the room has a
+  // size limit: each device sends its picture separately to every other one.
+
+  let room = null;
+
+  // How much video each person sends to each other person, by how many are in
+  // the room: [up to this many people, bits per second, shrink the picture by].
+  const ROOM_QUALITY = [
+    [2, 1200000, 1],
+    [4, 500000, 1.5],
+    [6, 280000, 2],
+    [Infinity, 160000, 3],
+  ];
+
+  async function enterRoom() {
+    if (room || state.call) return;
+    const fail = (message) => {
+      if ($('home').hidden) {
+        $('roomError').textContent = message;
+        $('roomError').hidden = false;
+      } else {
+        toast(message);
+      }
+    };
+    if (!window.isSecureContext) return fail('Calls need HTTPS. Open Parlor through its public link.');
+    for (const button of [$('btnRoomAuth'), $('btnRoomHome')]) button.disabled = true;
+    try {
+      if (!state.me) {
+        // No account needed: the invite code (it rides in the link) is enough.
+        try {
+          applyState(await api('/api/room/join', { inviteCode: $('roomCode').value || $('inviteCode').value || inviteFromLink }));
+        } catch (err) {
+          if (err.status === 403) $('fieldRoomCode').hidden = false;
+          return fail(err.message);
+        }
+      }
+      connect();
+      if (!(await socketReady())) return fail("Couldn't reach the server. Check your connection and try again.");
+
+      room = { peers: new Map(), stream: new MediaStream(), micOn: false, camOn: false, joined: false, tiles: new Map() };
+      const mine = room;
+      $('auth').hidden = true;
+      $('home').hidden = true;
+      $('room').hidden = false;
+      $('roomName').hidden = !state.roomGuest;
+      $('roomName').value = state.roomGuest ? state.me.displayName : '';
+      renderRoom();
+
+      const got = (await getStream({ audio: AUDIO, video: videoConstraints('user') })) || (await getStream({ audio: AUDIO }));
+      if (room !== mine) return stopStream(got);
+      if (got) for (const track of got.getTracks()) room.stream.addTrack(track);
+      else toast("Camera and microphone unavailable. You can still see and hear the others; check this site's permissions.", { sticky: true });
+      room.micOn = room.stream.getAudioTracks().length > 0;
+      room.camOn = room.stream.getVideoTracks().length > 0;
+      renderRoom();
+      send({ type: 'room-join', media: { audio: room.micOn, video: room.camOn } });
+      holdWakeLock();
+      setShell('active', 'The room', true);
+    } finally {
+      for (const button of [$('btnRoomAuth'), $('btnRoomHome')]) button.disabled = false;
+    }
+  }
+
+  function leaveRoom(message) {
+    if (!room) return;
+    const was = room;
+    room = null;
+    send({ type: 'room-leave' });
+    for (const peer of was.peers.values()) peer.pc.close();
+    stopStream(was.stream);
+    $('roomGrid').replaceChildren();
+    $('room').hidden = true;
+    releaseWakeLock();
+    setShell('idle', '', false);
+    // A guest goes back to the front page (their visit stays good for another
+    // go); someone with an account goes back to their contacts.
+    if (state.roomGuest) showAuth();
+    else $('home').hidden = false;
+    if (message) toast(message, { sticky: true });
+  }
+
+  // After the server connection dropped and came back: everyone was told we
+  // left, so start again from a clean slate.
+  function rejoinRoom() {
+    for (const peer of room.peers.values()) peer.pc.close();
+    room.peers.clear();
+    send({ type: 'room-join', media: { audio: room.micOn, video: room.camOn } });
+    renderRoom();
+  }
+
+  function onRoomMessage(msg) {
+    if (!room) return;
+    switch (msg.type) {
+      case 'room':
+        room.joined = true;
+        // The newcomer calls everyone who is already there.
+        for (const info of msg.peers) addRoomPeer(info, true);
+        renderRoom();
+        break;
+      case 'room-peer-joined':
+        addRoomPeer(msg.peer, false);
+        renderRoom();
+        break;
+      case 'room-peer-left': {
+        const peer = room.peers.get(msg.id);
+        if (peer) {
+          peer.pc.close();
+          room.peers.delete(msg.id);
+          renderRoom();
+        }
+        break;
+      }
+      case 'room-peer-state': {
+        const peer = room.peers.get(msg.peer.id);
+        if (peer) {
+          peer.name = msg.peer.name;
+          peer.media = msg.peer.media;
+          renderRoom();
+        }
+        break;
+      }
+      case 'room-signal': {
+        const peer = room.peers.get(msg.from);
+        if (peer) peer.chain = peer.chain.then(() => onRoomSignal(peer, msg.data)).catch((err) => console.error(err));
+        break;
+      }
+      case 'room-refused':
+        leaveRoom(
+          {
+            full: `The room is full (${msg.max} people). Try again when someone has left.`,
+            moved: 'You joined the room on another device, so this one left it.',
+            'on-a-call': 'Finish your call before joining the room.',
+          }[msg.reason] || "You can't join the room from here.",
+        );
+        break;
+      default:
+    }
+  }
+
+  function addRoomPeer(info, weCall) {
+    const old = room.peers.get(info.id);
+    if (old) old.pc.close();
+    const pc = new RTCPeerConnection({
+      iceServers: state.iceServers,
+      iceTransportPolicy: state.relayOnly ? 'relay' : 'all',
+    });
+    const peer = {
+      id: info.id,
+      name: info.name,
+      media: info.media,
+      pc,
+      // If both sides ever offer at once, the one who was already here yields.
+      polite: !weCall,
+      makingOffer: false,
+      ignoreOffer: false,
+      senders: {},
+      stream: new MediaStream(),
+      chain: Promise.resolve(),
+    };
+    room.peers.set(info.id, peer);
+    const signal = (data) => send({ type: 'room-signal', to: peer.id, data });
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate) signal({ candidate });
+    };
+    pc.onnegotiationneeded = async () => {
+      try {
+        peer.makingOffer = true;
+        await pc.setLocalDescription();
+        signal({ description: pc.localDescription });
+      } catch (err) {
+        console.error(err);
+      } finally {
+        peer.makingOffer = false;
+      }
+    };
+    pc.ontrack = ({ track }) => {
+      peer.stream.addTrack(track);
+      renderRoom();
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed') pc.restartIce();
+    };
+    pc.onconnectionstatechange = () => {
+      if (!room || room.peers.get(peer.id) !== peer) return;
+      if (pc.connectionState === 'connected') tuneRoom();
+      renderRoom();
+    };
+    peer.signal = signal;
+
+    if (weCall) {
+      const audio = room.stream.getAudioTracks()[0];
+      const video = room.stream.getVideoTracks()[0];
+      peer.senders.audio = pc.addTransceiver(audio || 'audio', { direction: 'sendrecv' }).sender;
+      peer.senders.video = pc.addTransceiver(video || 'video', { direction: 'sendrecv' }).sender;
+    }
+  }
+
+  async function onRoomSignal(peer, data) {
+    if (!room || room.peers.get(peer.id) !== peer || !data) return;
+    const pc = peer.pc;
+    if (data.description) {
+      const desc = data.description;
+      const collision = desc.type === 'offer' && (peer.makingOffer || pc.signalingState !== 'stable');
+      peer.ignoreOffer = !peer.polite && collision;
+      if (peer.ignoreOffer) return;
+      await pc.setRemoteDescription(desc);
+      if (desc.type === 'offer') {
+        for (const transceiver of pc.getTransceivers()) {
+          const kind = transceiver.receiver.track.kind;
+          peer.senders[kind] = transceiver.sender;
+          transceiver.direction = 'sendrecv';
+          const track = room.stream.getTracks().find((t) => t.kind === kind) || null;
+          if (transceiver.sender.track !== track) await transceiver.sender.replaceTrack(track);
+        }
+        await pc.setLocalDescription();
+        peer.signal({ description: pc.localDescription });
+      }
+    } else if (data.candidate) {
+      try {
+        await pc.addIceCandidate(data.candidate);
+      } catch (err) {
+        if (!peer.ignoreOffer) throw err;
+      }
+    }
+  }
+
+  // The more people, the smaller the picture each one sends to each other one,
+  // so eight people do not need eight times the bandwidth of two.
+  function tuneRoom() {
+    if (!room) return;
+    const people = room.peers.size + 1;
+    const [, maxBitrate, scale] = ROOM_QUALITY.find(([upTo]) => people <= upTo);
+    for (const peer of room.peers.values()) {
+      const sender = peer.senders.video;
+      if (!sender || !sender.track) continue;
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings || !params.encodings.length) continue;
+        params.encodings[0].maxBitrate = maxBitrate;
+        params.encodings[0].scaleResolutionDownBy = scale;
+        sender.setParameters(params).catch(() => {});
+      } catch {
+        /* this browser does not let us tune it */
+      }
+    }
+  }
+
+  function roomTile(id) {
+    let tile = room.tiles.get(id);
+    if (!tile) {
+      const video = el('video', { playsinline: '' });
+      video.autoplay = true;
+      const avatar = el('div', { class: 'avatar xl' });
+      const label = el('span');
+      tile = el('div', { class: 'tile', 'data-peer': id }, video, avatar, el('div', { class: 'tile-name' }, label, icon('mic-off')));
+      Object.assign(tile, { video, avatar, label });
+      room.tiles.set(id, tile);
+    }
+    return tile;
+  }
+
+  function renderRoom() {
+    if (!room) return;
+    const grid = $('roomGrid');
+    const wanted = [];
+
+    const mine = roomTile('me');
+    mine.video.muted = true;
+    if (mine.video.srcObject !== room.stream) mine.video.srcObject = room.stream;
+    mine.label.textContent = `${state.me.displayName} (you)`;
+    paintAvatar(mine.avatar, state.me);
+    mine.classList.toggle('has-video', room.camOn);
+    mine.classList.toggle('mirror', room.camOn);
+    mine.classList.toggle('muted', !room.micOn);
+    wanted.push(mine);
+
+    for (const peer of room.peers.values()) {
+      const tile = roomTile(peer.id);
+      if (tile.video.srcObject !== peer.stream) {
+        tile.video.srcObject = peer.stream;
+        tile.video.play().catch(() => {});
+      }
+      tile.label.textContent = peer.name;
+      paintAvatar(tile.avatar, { username: peer.id, displayName: peer.name || '?' });
+      const live = peer.pc.connectionState === 'connected';
+      tile.classList.toggle('has-video', live && peer.media.video);
+      tile.classList.toggle('muted', !peer.media.audio);
+      tile.classList.toggle('connecting', !live);
+      wanted.push(tile);
+    }
+    for (const [id, tile] of room.tiles) {
+      if (!wanted.includes(tile)) {
+        tile.video.srcObject = null;
+        room.tiles.delete(id);
+      }
+    }
+    // Keep existing blocks in place (moving a playing video restarts it).
+    for (const child of [...grid.children]) if (!wanted.includes(child)) child.remove();
+    for (const tile of wanted) if (tile.parentNode !== grid) grid.append(tile);
+
+    // As close to a square grid as the screen's shape allows.
+    const count = wanted.length;
+    const wide = window.innerWidth >= window.innerHeight;
+    const cols = count <= 1 ? 1 : wide ? (count <= 4 ? 2 : count <= 9 ? 3 : 4) : count <= 3 ? 1 : 2;
+    grid.style.setProperty('--cols', cols);
+
+    $('roomCount').textContent = count === 1 ? 'just you' : `${count} people`;
+    $('roomAlone').hidden = count > 1 || !room.joined;
+
+    const mic = $('btnRoomMic');
+    mic.setAttribute('aria-pressed', String(!room.micOn));
+    mic.setAttribute('aria-label', room.micOn ? 'Mute microphone' : 'Unmute microphone');
+    setIcon(mic, room.micOn ? 'mic' : 'mic-off');
+    const cam = $('btnRoomCam');
+    cam.setAttribute('aria-pressed', String(!room.camOn));
+    cam.setAttribute('aria-label', room.camOn ? 'Turn camera off' : 'Turn camera on');
+    setIcon(cam, room.camOn ? 'video' : 'video-off');
+    tuneRoom();
+  }
+
+  function tellRoom(extra) {
+    send({ type: 'room-state', media: { audio: room.micOn, video: room.camOn }, ...extra });
+    renderRoom();
+  }
+
+  async function toggleRoomTrack(kind) {
+    if (!room || room.busy) return;
+    const mine = room;
+    room.busy = true;
+    try {
+      const on = kind === 'audio' ? room.micOn : room.camOn;
+      let track = room.stream.getTracks().find((t) => t.kind === kind) || null;
+      if (kind === 'audio' && track) {
+        track.enabled = !on; // muting keeps the microphone ready
+      } else if (on) {
+        track.stop(); // turning the camera off turns its light off
+        room.stream.removeTrack(track);
+        track = null;
+      } else {
+        const got = await getStream(kind === 'audio' ? { audio: AUDIO } : { video: videoConstraints('user') });
+        if (room !== mine) return stopStream(got);
+        if (!got) return toast(`Can't use the ${kind === 'audio' ? 'microphone' : 'camera'}. Check this site's permissions.`);
+        [track] = got.getTracks();
+        room.stream.addTrack(track);
+      }
+      if (kind === 'audio') room.micOn = Boolean(track) && track.enabled;
+      else room.camOn = Boolean(track);
+      for (const peer of room.peers.values()) {
+        if (peer.senders[kind] && peer.senders[kind].track !== track) await peer.senders[kind].replaceTrack(track);
+      }
+      tellRoom();
+    } finally {
+      mine.busy = false;
+    }
+  }
+
+  $('btnRoomAuth').addEventListener('click', enterRoom);
+  $('btnRoomHome').addEventListener('click', enterRoom);
+  $('btnRoomMic').addEventListener('click', () => toggleRoomTrack('audio'));
+  $('btnRoomCam').addEventListener('click', () => toggleRoomTrack('video'));
+  $('btnRoomLeave').addEventListener('click', () => leaveRoom());
+  $('roomName').addEventListener('change', () => {
+    const name = $('roomName').value.trim();
+    if (!room || !name) return;
+    state.me.displayName = name;
+    tellRoom({ name });
+  });
+  window.addEventListener('resize', renderRoom);
+
   // ---------------------------------------------------------------- sound
 
   const ring = {
@@ -1952,6 +2339,7 @@
     try {
       const config = await api('/api/config');
       state.inviteRequired = config.inviteRequired;
+      state.roomMax = config.roomMax || 0;
       for (const node of document.querySelectorAll('.version')) node.textContent = config.version ? `Parlor v${config.version}` : '';
       signedIn = config.signedIn;
     } catch {
@@ -1977,7 +2365,10 @@
       }
     }
     if (signedIn && (await refresh())) {
-      if (state.me.guest) showJoin();
+      // Someone who was in the room as a guest comes back to the front page;
+      // one click on "Join the room" picks their visit up again.
+      if (state.roomGuest) showAuth();
+      else if (state.me.guest) showJoin();
       else showHome();
     } else if (!state.me) {
       showAuth();

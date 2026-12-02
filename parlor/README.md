@@ -1,10 +1,12 @@
 # Parlor
 
-Version 1.1
+Version 1.2
 
 Self-hosted video calling. One person runs a small server on their computer;
 everyone else calls each other from a phone, tablet or computer.
 
+- **The room.** One shared call for everyone: open the host's link, press
+  **Join the room**, and you are in with whoever else is there. No account.
 - **Contacts.** People sign up with a username, send each other a request, and
   can call once it is accepted.
 - **Call links.** Create your personal link and send it to anyone. They click
@@ -104,6 +106,51 @@ address in **Settings → Address**:
 - **My own setup:** anything else that forwards HTTPS to this computer's port
   3000 (Tailscale Funnel, ngrok with a reserved domain, a reverse proxy).
 
+## The room
+
+Every server has one room. Anyone who opens the host's link sees **Join the
+room** at the top of the page; one click and they are in a call with everyone
+else who pressed it, each person in their own block of a grid. Nobody needs an
+account or a name: guests are called "Guest 123" until they type a name in the
+box at the top of the room. People with accounts can join the same room from
+their contacts screen.
+
+- The link from the server app carries the invite code, which is what lets a
+  guest in. Someone who types only the address is asked for the code.
+- Mute, camera on/off and **leave** work as in a call. Closing the tab leaves.
+- Someone in the room is "on another call" to anyone ringing them directly.
+- The room is listed for the administrator: who is in it now, and in the call
+  log who was in it and for how long.
+
+### How many people
+
+**Eight at once**, by default. A ninth is told the room is full.
+
+The limit comes from how the room works. There is no media server: every
+device sends its own picture and sound directly to every other device, which
+is what keeps your computer (and Cloudflare) out of the calls. The cost is that
+each device does more work as the room fills. Parlor shrinks the picture each
+person sends as more people join, so the upload each person needs stays around
+1 to 1.5 Mbit/s whatever the size. What grows is the processing each device
+does:
+
+| In the room | What to expect |
+| --- | --- |
+| 2 to 4 | Comfortable on phones and laptops. |
+| 5 to 6 | Fine on laptops and recent phones; older phones get warm and may stutter. |
+| 7 to 8 | Laptops and good connections. Pictures are small. Phones struggle with video; they do better with their camera off. |
+
+`ROOM_MAX` (when running from source) changes the limit. Going past eight with
+video is not something this design does well; a meeting of dozens needs a
+media server that receives everyone's stream once and redistributes it, which
+is a different kind of system from one that runs on a laptop behind a tunnel.
+
+Separately from the room: the server itself is not the bottleneck for ordinary
+calls. Any number of pairs can be on calls at once, because their audio and
+video never pass through it. The free Cloudflare link limits how many people
+can be connected to the server at the same moment (about 200, by Cloudflare's
+published limit for these links); a permanent address does not have that limit.
+
 ## Call links
 
 On your contacts screen, **Create my call link**, then copy or share it.
@@ -172,6 +219,10 @@ security** section that the administrator sees accounts and the call log.
 decrypted on the other (WebRTC's DTLS-SRTP, which cannot be switched off).
 Nobody who merely carries the call, including the server, Cloudflare, a TURN
 relay and the networks in between, can see or hear it.
+
+**The room** is encrypted the same way between every pair of devices in it, but
+its guests are anonymous, so there is nothing to verify them against. Treat it
+like any meeting where you recognise people by seeing and hearing them.
 
 **What takes one step from you.** Encryption does not by itself prove who is on
 the other end: the two devices learn each other's keys through the server, so
@@ -271,6 +322,7 @@ which must be installed. `npm start` runs without a tunnel at
 | `TUNNEL_TOKEN` | none | A Cloudflare tunnel token; `npm run tunnel` then serves that tunnel's fixed address. |
 | `PUBLIC_URL` | none | The address people reach the server on, used to build call links when you browse from the host itself. |
 | `ADMIN_PASSWORD` | none | Creates the **Admin** account (or changes its password) at start. See [The administrator](#the-administrator). |
+| `ROOM_MAX` | `8` | How many people the room holds. See [How many people](#how-many-people). |
 | `DATA_DIR` | `./data` | Where accounts and contacts are stored. Back this folder up; delete it to start over. |
 | `VAPID_SUBJECT` | `mailto:parlor@example.com` | Contact address sent to browser push services. Set it to a real `mailto:` address if notifications don't arrive. |
 

@@ -118,6 +118,30 @@ async function main() {
     assert.equal(await guest.textContent('#joinTitle'), 'Call Kim');
     await shot(guest, '4-call-link');
 
+    // 6. The room: the host's link, one tap, and you are in (here without a
+    //    camera, as on a phone that refuses it), then out again.
+    const roomGuest = await phone();
+    await roomGuest.goto(`${base}/#invite=${CODE}`);
+    await roomGuest.waitForSelector('#btnRoomAuth');
+    assert.equal(await roomGuest.isVisible('#roomCode'), false, 'the code came with the link');
+    await roomGuest.click('#btnRoomAuth');
+    await roomGuest.waitForSelector('#room:not([hidden])');
+    await roomGuest.waitForFunction(() => document.querySelectorAll('#roomGrid .tile').length === 1);
+    assert.match(await roomGuest.textContent('#roomGrid'), /Guest \d{3} \(you\)/);
+    await shot(roomGuest, '5-room');
+    await roomGuest.click('#btnRoomLeave');
+    await roomGuest.waitForSelector('#auth:not([hidden])');
+
+    // Typing only the address: the room asks for the code, and takes it sloppy.
+    const typed = await phone();
+    await typed.goto(base);
+    await typed.click('#btnRoomAuth');
+    await typed.waitForSelector('#roomError:not([hidden])');
+    await typed.fill('#roomCode', 'K7M2 X9PQ');
+    await typed.click('#btnRoomAuth');
+    await typed.waitForSelector('#room:not([hidden])');
+    await typed.click('#btnRoomLeave');
+
     assert.deepEqual(errors, [], 'no errors on any page');
     console.log(`mobile (${ENGINE}): all checks passed`);
   } finally {
