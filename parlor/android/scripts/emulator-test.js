@@ -24,13 +24,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { chromium } = require('playwright');
+const { chromium, _android: android } = require('playwright');
 const { createApp } = require('../../server');
 
 const PKG = 'app.parlor.calls';
 const SHOTS = process.env.SHOTS;
 const PASSWORD = 'correct horse battery';
-const DEVTOOLS_PORT = 9347;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -55,19 +54,26 @@ async function waitFor(what, seconds, check) {
   throw new Error(`Timed out after ${seconds}s waiting for ${what}`);
 }
 
-// Connects to the page inside the app. Android lets a computer inspect the
-// web view of a debug build through a socket named after the app's process.
+// Connects to the page inside the app (possible because it is a debug build).
 async function attachToApp() {
-  const pid = await waitFor('the app to be running', 20, () => adb('shell', 'pidof', PKG).trim());
-  adb('forward', `tcp:${DEVTOOLS_PORT}`, `localabstract:webview_devtools_remote_${pid}`);
-  const connection = await waitFor('the page inside the app', 30, () =>
-    chromium.connectOverCDP(`http://127.0.0.1:${DEVTOOLS_PORT}`),
-  );
-  const page = await waitFor('the page inside the app to appear', 30, () =>
-    connection.contexts().flatMap((context) => context.pages())[0],
-  );
+  const [device] = await android.devices();
+  assert.ok(device, 'adb shows a device');
+  const view = await device.webView({ pkg: PKG }, { timeout: 45000 });
+  const page = await view.page();
   page.setDefaultTimeout(45000);
-  return { connection, page };
+  return { device, page };
+}
+
+// What is on the phone's screen, as text. Printed when something goes wrong.
+function screenText() {
+  try {
+    adb('shell', 'uiautomator', 'dump', '/sdcard/parlor-ui.xml');
+    const xml = adb('shell', 'cat', '/sdcard/parlor-ui.xml');
+    const texts = [...xml.matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((match) => match[1]);
+    return [...new Set(texts)].join(' | ') || '(nothing readable)';
+  } catch (err) {
+    return `(could not read the screen: ${err.message.split('\n')[0]})`;
+  }
 }
 
 async function register(page, username, displayName) {
@@ -119,12 +125,14 @@ async function main() {
     await app2.page.waitForSelector('#url');
     phoneShot('1-connect');
     await app2.page.fill('#url', serverUrl);
-    // Going from the app's own page to the server replaces the page we are
-    // attached to, so reconnect afterwards.
     await app2.page.click('button[type=submit]').catch(() => {});
     await sleep(3000);
-    await app2.connection.close().catch(() => {});
-    app2 = await attachToApp();
+    // Leaving the app's own page for the server can replace the page we are
+    // attached to; if so, attach again.
+    if (app2.page.isClosed()) {
+      await app2.device.close().catch(() => {});
+      app2 = await attachToApp();
+    }
     const ana = app2.page;
     console.log(`    app is showing ${ana.url()}`);
     await register(ana, 'ana', 'Ana Ruiz');
@@ -211,7 +219,7 @@ async function main() {
         /* no device */
       }
     }
-    if (app2) await app2.connection.close().catch(() => {});
+    if (app2) await app2.device.close().catch(() => {});
     if (browser) await browser.close().catch(() => {});
     try {
       adb('reverse', '--remove-all');
@@ -229,6 +237,7 @@ main().then(
     console.error(err);
     try {
       console.error(`app process: ${adb('shell', `pidof ${PKG} || true`).trim() || 'not running'}`);
+      console.error(`on screen: ${screenText()}`);
       console.error(adb('shell', 'dumpsys', 'activity', 'exit-info', PKG).split('\n').slice(0, 45).join('\n'));
       console.error(adb('shell', 'cat', '/proc/meminfo').split('\n').slice(0, 3).join('\n'));
       console.error(adb('logcat', '-d').split('\n').filter((line) => /Killing|lowmemorykiller|lmkd|Fatal signal|FATAL|has died|RenderProcess|render process/i.test(line)).slice(-30).join('\n'));
