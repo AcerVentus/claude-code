@@ -120,6 +120,7 @@
     state.iceServers = data.iceServers;
     state.vapidPublicKey = data.vapidPublicKey;
     state.link = data.link;
+    state.hasPassword = data.hasPassword !== false;
     state.relayOnly = Boolean(data.relayOnly);
     state.publicUrl = data.publicUrl;
     state.host = data.host;
@@ -152,18 +153,33 @@
   const inviteFromLink = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
   if (inviteFromLink) history.replaceState(null, '', location.pathname + location.search);
 
-  let authMode = inviteFromLink ? 'register' : 'login';
+  let authMode = inviteFromLink ? 'join' : 'login';
 
+  // Three ways in:
+  //   join      a name and the invite code, nothing else
+  //   login     username and password
+  //   register  an account with a username and password
   function setAuthMode(mode) {
+    // Joining with just a name is offered where the server has an invite code.
+    if (mode === 'join' && !state.inviteRequired) mode = inviteFromLink ? 'register' : 'login';
     authMode = mode;
+    const join = mode === 'join';
     const register = mode === 'register';
-    $('tabLogin').setAttribute('aria-selected', String(!register));
+    $('tabJoin').hidden = !state.inviteRequired;
+    $('tabJoin').setAttribute('aria-selected', String(join));
+    $('tabLogin').setAttribute('aria-selected', String(mode === 'login'));
     $('tabRegister').setAttribute('aria-selected', String(register));
-    $('fieldDisplayName').hidden = !register;
-    $('fieldInvite').hidden = !(register && state.inviteRequired) || Boolean(inviteFromLink);
-    if (inviteFromLink) $('inviteCode').value = inviteFromLink;
+    $('fieldDisplayName').hidden = !(join || register);
+    $('fieldUsername').hidden = join;
+    $('fieldPassword').hidden = join;
+    // Always shown when it is needed, filled in if the link carried it, so a
+    // wrong or mistyped code can be seen and corrected.
+    $('fieldInvite').hidden = !((join || register) && state.inviteRequired);
+    if (inviteFromLink && !$('inviteCode').value) $('inviteCode').value = inviteFromLink;
+    $('authNote').hidden = !join;
+    $('authNote').textContent = 'No account needed. Enter your name and the invite code, and you are in on this device.';
     $('password').autocomplete = register ? 'new-password' : 'current-password';
-    $('authSubmit').textContent = register ? 'Create account' : 'Sign in';
+    $('authSubmit').textContent = join ? 'Join' : register ? 'Create account' : 'Sign in';
     $('authError').hidden = true;
   }
 
@@ -195,6 +211,7 @@
     }
   });
 
+  $('tabJoin').addEventListener('click', () => setAuthMode('join'));
   $('tabLogin').addEventListener('click', () => setAuthMode('login'));
   $('tabRegister').addEventListener('click', () => setAuthMode('register'));
 
@@ -204,12 +221,17 @@
     button.disabled = true;
     $('authError').hidden = true;
     try {
-      const body = { username: $('username').value, password: $('password').value };
-      if (authMode === 'register') {
-        body.displayName = $('displayName').value;
-        body.inviteCode = $('inviteCode').value;
+      if (authMode === 'join') {
+        applyState(await api('/api/quick-join', { name: $('displayName').value, inviteCode: $('inviteCode').value }));
+        toast(`You're in as @${state.me.username}.`);
+      } else {
+        const body = { username: $('username').value, password: $('password').value };
+        if (authMode === 'register') {
+          body.displayName = $('displayName').value;
+          body.inviteCode = $('inviteCode').value;
+        }
+        applyState(await api(authMode === 'register' ? '/api/register' : '/api/login', body));
       }
-      applyState(await api(authMode === 'register' ? '/api/register' : '/api/login', body));
       $('password').value = '';
       if (joinToken) await connectThroughLink();
       showHome();
@@ -347,10 +369,14 @@
     event.preventDefault();
     const note = $('passwordNote');
     try {
+      const first = !state.hasPassword;
       await api('/api/password', { current: $('currentPassword').value, next: $('newPassword').value });
       $('currentPassword').value = '';
       $('newPassword').value = '';
-      note.textContent = 'Password changed. Your other devices have been signed out.';
+      note.textContent = first
+        ? `Password set. You can now sign in on other devices as @${state.me.username}.`
+        : 'Password changed. Your other devices have been signed out.';
+      await refresh();
     } catch (err) {
       note.textContent = err.message;
     }
@@ -420,6 +446,11 @@
   function renderHome() {
     if (!state.me || state.me.guest) return;
     renderLink();
+    // Someone who joined with only the invite code has no password yet.
+    $('fieldCurrentPassword').hidden = !state.hasPassword;
+    $('btnPassword').textContent = state.hasPassword ? 'Change password' : 'Set a password';
+    $('passwordHelp').hidden = state.hasPassword;
+    $('passwordHelp').textContent = `You joined with the invite code, so you are signed in on this device only. Set a password to sign in elsewhere as @${state.me.username}.`;
     $('meName').textContent = state.me.displayName;
     $('meUsername').textContent = `@${state.me.username}`;
 
@@ -887,7 +918,7 @@
     //   changed   the contact is known, but under different keys
     async function lookup(myId, peerId, key) {
       const known = (await pinsOf(myId))[peerId] || {};
-      if (Object.hasOwn(known, key)) return known[key].verified ? 'verified' : 'seen';
+      if (Object.prototype.hasOwnProperty.call(known, key)) return known[key].verified ? 'verified' : 'seen';
       return Object.keys(known).length ? 'changed' : 'first';
     }
 
@@ -942,6 +973,12 @@
 
   const RING_GIVE_UP_MS = 60000;
 
+  // Older iPhones have no crypto.randomUUID.
+  function newCallId() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
   function newCall(fields) {
     return {
       id: null,
@@ -978,7 +1015,7 @@
     if (state.call) return;
     if (!window.isSecureContext) return toast('Calls need HTTPS. Open Parlor through its public link.');
     if (!wsOpen()) return toast('Still connecting to the server — try again in a moment.');
-    const c = newCall({ id: crypto.randomUUID(), peer, video, role: 'caller', phase: 'outgoing' });
+    const c = newCall({ id: newCallId(), peer, video, role: 'caller', phase: 'outgoing' });
     state.call = c;
     showCall(c);
     if (!(await acquireMedia(c))) return;

@@ -150,7 +150,8 @@ button { cursor: pointer; }
 
 .tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   margin: 28px 0 18px;
   padding: 4px;
   background: var(--line);
@@ -170,6 +171,15 @@ button { cursor: pointer; }
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+}
+
+.tabs button { font-size: 0.92rem; white-space: nowrap; }
+
+.auth-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: left;
+  margin: -6px 0 16px;
 }
 
 .field { display: block; text-align: left; margin-bottom: 14px; }

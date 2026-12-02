@@ -49,8 +49,9 @@ is on and online.
 
 ### Everyone else
 
-Open the host's link in a browser, or install the app and paste the link into
-it once. Create an account, add each other by username, and call.
+Open the host's link in a browser (on a phone, scan the QR code in the server
+app), or install the app and paste the link into it once. Type your name to
+join, add each other by username, and call. See [Getting in](#getting-in).
 
 The apps stay running when you close their window so calls keep ringing:
 on Windows from the tray, on Mac from the Dock, on Android in the background
@@ -115,13 +116,28 @@ decline as usual.
 - **Replace link** makes a new one and kills the old; **Turn off** removes it.
   Anyone holding the link can ring you, so treat it like a phone number.
 
-## Who can sign up
+## Getting in
 
-The link the server app shows carries an invite code (`…/#invite=CODE`).
-People who open that link can create an account without typing anything extra.
+The server app shows three things to hand out: a link, a QR code of that link,
+and a short invite code such as `k7m2-x9pq`.
+
+- **On a phone, scan the QR code.** It opens the link without any typing. On an
+  iPhone, Parlor runs in Safari; use Share → Add to Home Screen to keep it like
+  an app.
+- **Quick join:** the link opens on a screen that asks only for your name. No
+  account, no password. You stay signed in on that device, with a username
+  made from your name. To use the same identity on another device, set a
+  password later under **Account and security**.
+- **Create account:** a username and password of your choosing, usable on any
+  device.
+- **Typing instead of following the link:** at the server's address, choose
+  **Quick join** or **Create account** and enter the invite code. Capitals,
+  spaces and the dash do not matter.
+
 Someone who only learns the server's address, for instance from a call link,
-cannot. Change the code in Settings to stop an old link working for new
-sign-ups; clear it to let anyone who finds the address sign up.
+cannot get in without the code. **Make a new code** in the server app's
+Settings stops an old link or code working for new people; clearing it lets
+anyone who finds the address sign up.
 
 Under **Account and security** on the contacts screen, each person can change
 their password (which signs out their other devices) or sign out everywhere.
@@ -251,7 +267,9 @@ which must be installed. `npm start` runs without a tunnel at
 npm test
 ```
 
-runs the server tests. `npm run test:e2e` drives real browsers through sign-up,
+runs the server tests. `node test/mobile.js` checks every way of getting in on
+a phone-sized screen (`ENGINE=webkit` runs it in the engine Safari uses).
+`npm run test:e2e` drives real browsers through sign-up,
 contacts, live calls, the encryption checks (an altered call that must be
 blocked, a contact appearing under a new key, verifying by code), a guest
 joining by link, and two people calling each other at once; it needs

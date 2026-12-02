@@ -4,6 +4,23 @@
   const $ = (id) => document.getElementById(id);
   const api = window.parlorServer;
   let formFilled = false;
+  let qrFor = '';
+
+  // A QR code of the share link, so a phone can open it without typing.
+  function drawQr(url) {
+    if (url === qrFor) return;
+    qrFor = url;
+    $('qrBox').hidden = !url;
+    if (!url) return;
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      $('qr').src = qr.createDataURL(6, 0);
+    } catch {
+      $('qrBox').hidden = true;
+    }
+  }
 
   function selectedMode() {
     const checked = document.querySelector('input[name="mode"]:checked');
@@ -54,6 +71,8 @@
 
     $('link').textContent = state.shareUrl || (state.tunnel === 'starting' ? 'Getting your link…' : 'No public link yet');
     $('copy').disabled = !state.shareUrl;
+    drawQr(state.shareUrl);
+    $('codeShown').textContent = settings.inviteCode || '(none set)';
     $('message').textContent = state.message;
     $('message').hidden = !state.message;
     $('linkNote').textContent = settings.mode === 'quick'
@@ -75,6 +94,10 @@
   });
   $('openLocal').addEventListener('click', () => api.openLocal());
   $('openData').addEventListener('click', () => api.openData());
+  $('newCode').addEventListener('click', async () => {
+    const code = await api.newCode();
+    if (code) $('inviteCode').value = code; // takes effect on Save
+  });
 
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();

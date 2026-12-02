@@ -37,26 +37,28 @@
       <p class="lede">Video calls with the people in your contacts.</p>
 
       <div class="tabs" role="tablist">
+        <button id="tabJoin" role="tab" aria-selected="false" type="button" hidden>Quick join</button>
         <button id="tabLogin" role="tab" aria-selected="true" type="button">Sign in</button>
         <button id="tabRegister" role="tab" aria-selected="false" type="button">Create account</button>
       </div>
+      <p id="authNote" class="auth-note" hidden></p>
 
       <form id="authForm" novalidate>
         <label class="field" id="fieldDisplayName" hidden>
           <span>Your name</span>
           <input id="displayName" name="displayName" autocomplete="name" maxlength="40" placeholder="How contacts will see you">
         </label>
-        <label class="field">
+        <label class="field" id="fieldUsername">
           <span>Username</span>
           <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required>
         </label>
-        <label class="field">
+        <label class="field" id="fieldPassword">
           <span>Password</span>
           <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
         </label>
         <label class="field" id="fieldInvite" hidden>
           <span>Invite code</span>
-          <input id="inviteCode" name="inviteCode" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <input id="inviteCode" name="inviteCode" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="From the person who invited you">
         </label>
         <p id="authError" class="form-error" role="alert" hidden></p>
         <button id="authSubmit" class="btn primary wide" type="submit">Sign in</button>
@@ -163,8 +165,9 @@
 
       <details class="card account">
         <summary>Account and security</summary>
-        <form id="passwordForm">
-          <label class="field">
+        <form id="passwordForm" novalidate>
+          <p id="passwordHelp" class="hint" hidden></p>
+          <label class="field" id="fieldCurrentPassword">
             <span>Current password</span>
             <input id="currentPassword" type="password" autocomplete="current-password" maxlength="200" required>
           </label>
@@ -174,7 +177,7 @@
           </label>
           <p id="passwordNote" class="hint" role="status" hidden></p>
           <div class="link-actions">
-            <button class="btn" type="submit">Change password</button>
+            <button id="btnPassword" class="btn" type="submit">Change password</button>
             <button id="btnLogoutAll" class="btn quiet" type="button">Sign out on all devices</button>
           </div>
         </form>

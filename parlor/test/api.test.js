@@ -576,6 +576,56 @@ test('relay credentials are per person and expire', async () => {
   }
 });
 
+test('invite code: forgiving about how it is typed; joining with just a name', async () => {
+  const s = await start({ inviteCode: 'k7m2-x9pq' });
+  try {
+    // Capitals, spaces and dashes do not matter. A wrong code still does.
+    for (const [i, typed] of ['K7M2-X9PQ', ' k7m2 x9pq ', 'k7m2x9pq'].entries()) {
+      const made = await client(s.base).call('/api/register', { username: `user${i}`, password: 'password-one', inviteCode: typed });
+      assert.equal(made.status, 200, `"${typed}" is accepted`);
+    }
+    assert.equal((await client(s.base).call('/api/register', { username: 'nope', password: 'password-one', inviteCode: 'k7m2-x9pz' })).status, 403);
+
+    // Name and code only.
+    const sam = client(s.base);
+    assert.equal((await sam.call('/api/quick-join', { name: 'Sam', inviteCode: 'wrong' })).status, 403);
+    assert.equal((await sam.call('/api/quick-join', { name: '', inviteCode: 'k7m2-x9pq' })).status, 400);
+    const joined = await sam.call('/api/quick-join', { name: 'Sam Lee', inviteCode: 'K7M2 X9PQ' });
+    assert.equal(joined.status, 200);
+    assert.equal(joined.body.user.displayName, 'Sam Lee');
+    assert.match(joined.body.user.username, /^samlee_\d{4}$/);
+    assert.equal(joined.body.hasPassword, false);
+    assert.equal(joined.body.user.guest, undefined, 'a full member, not a call-link guest');
+
+    // They can be added like anyone else…
+    const other = client(s.base);
+    await other.call('/api/login', { username: 'user0', password: 'password-one' });
+    assert.equal((await other.call('/api/contacts/request', { username: joined.body.user.username })).status, 200);
+    assert.equal((await sam.call('/api/me')).body.incoming.length, 1);
+
+    // …cannot be signed into with a password they never set…
+    assert.equal((await client(s.base).call('/api/login', { username: joined.body.user.username, password: '' })).status, 401);
+    assert.equal((await client(s.base).call('/api/login', { username: joined.body.user.username, password: 'undefined' })).status, 401);
+
+    // …and can add one later to use the same identity on another device.
+    assert.equal((await sam.call('/api/password', { next: 'my-new-password' })).status, 200);
+    assert.equal((await sam.call('/api/me')).body.hasPassword, true);
+    assert.equal((await client(s.base).call('/api/login', { username: joined.body.user.username, password: 'my-new-password' })).status, 200);
+    assert.equal((await sam.call('/api/password', { next: 'another-password' })).status, 403, 'from then on the current password is needed');
+  } finally {
+    await s.stop();
+  }
+});
+
+test('joining with just a name is only offered where there is an invite code', async () => {
+  const s = await start();
+  try {
+    assert.equal((await client(s.base).call('/api/quick-join', { name: 'Sam' })).status, 404);
+  } finally {
+    await s.stop();
+  }
+});
+
 test('static files are served and paths cannot escape the public folder', async () => {
   const s = await start();
   try {

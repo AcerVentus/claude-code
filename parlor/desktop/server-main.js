@@ -67,6 +67,15 @@ const settingsFile = () => path.join(userData(), 'settings.json');
 
 // ------------------------------------------------------------- settings
 
+// An invite code people can read out and type on a phone: lower case, in two
+// groups, without the look-alikes (0/o, 1/l/i). The server ignores capitals,
+// spaces and the dash when checking it.
+function friendlyCode() {
+  const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const group = () => Array.from({ length: 4 }, () => letters[crypto.randomInt(letters.length)]).join('');
+  return `${group()}-${group()}`;
+}
+
 function loadSettings() {
   let saved = null;
   try {
@@ -76,7 +85,7 @@ function loadSettings() {
   }
   if (!saved) {
     // First run: closed to strangers from the start.
-    settings.inviteCode = crypto.randomBytes(9).toString('base64url');
+    settings.inviteCode = friendlyCode();
     saveSettings();
     return;
   }
@@ -235,6 +244,22 @@ async function pickPort(preferred) {
   throw new Error(`Ports ${preferred}–${preferred + 19} are all in use.`);
 }
 
+async function untilResolvable(url, run) {
+  const { hostname } = new URL(url);
+  for (let attempt = 0; attempt < 30 && run === generation; attempt += 1) {
+    try {
+      const res = await webNet.fetch(`https://cloudflare-dns.com/dns-query?name=${hostname}&type=A`, {
+        headers: { accept: 'application/dns-json' },
+      });
+      const answers = (await res.json()).Answer || [];
+      if (answers.some((record) => record.type === 1 || record.type === 28)) return;
+    } catch {
+      /* no answer yet, or the lookup service is unreachable: try again */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+}
+
 async function openTunnel(run) {
   if (run !== generation || !server) return;
   if (settings.mode === 'own') {
@@ -280,7 +305,11 @@ async function openTunnel(run) {
     port: state.port,
     bin,
     token,
-    onUrl: (url) => {
+    onUrl: async (url) => {
+      // A brand-new link's name takes a few seconds to exist everywhere. A
+      // phone that looks it up too early remembers "no such site" for a long
+      // time, so don't show the link until the name really resolves.
+      if (url) await untilResolvable(url, run);
       if (run !== generation) return;
       state.tunnel = 'up';
       state.publicUrl = url || settings.publicUrl;
@@ -440,6 +469,8 @@ function setupIpc() {
     const invite = settings.inviteCode ? `/#invite=${encodeURIComponent(settings.inviteCode)}` : '';
     shell.openExternal(state.localUrl + invite);
   });
+
+  ipcMain.handle('ui:new-code', (event) => (fromUi(event) ? friendlyCode() : null));
 
   ipcMain.on('ui:open-data', (event) => {
     if (fromUi(event)) shell.openPath(path.join(userData(), 'data'));

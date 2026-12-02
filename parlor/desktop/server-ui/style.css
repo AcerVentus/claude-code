@@ -86,6 +86,10 @@ main { display: grid; gap: 14px; }
   user-select: all;
 }
 
+.qr { display: flex; gap: 14px; align-items: center; margin: 6px 0 10px; }
+.qr img { border-radius: 10px; background: #fff; padding: 6px; image-rendering: pixelated; flex-shrink: 0; }
+.btn.left { justify-self: start; margin-top: -6px; }
+
 .notice {
   background: var(--notice-bg);
   color: var(--notice-text);

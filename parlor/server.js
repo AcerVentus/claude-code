@@ -188,6 +188,10 @@ function makeCounter(windowMs) {
   };
 }
 
+// Invite codes get typed on phones and read out over the phone, so they are
+// compared without regard to capitals, spaces or dashes.
+const normInvite = (value) => String(value || '').toLowerCase().replace(/[\s-]/g, '');
+
 function cleanName(value, fallback) {
   // eslint-disable-next-line no-control-regex
   const name = String(value || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
@@ -302,6 +306,7 @@ function createApp(opts = {}) {
     const users = (ids) => ids.map((id) => db.users[id]).filter(Boolean).map(publicUser);
     return {
       user: publicUser(user),
+      hasPassword: Boolean(user.hash),
       // A guest gets no view of the host beyond their name: not their presence.
       contacts: user.guest ? [] : users(contactsOf(user.id)).map((c) => ({ ...c, online: isOnline(c.id) })),
       incoming: users(db.requests.filter((r) => r.to === user.id).map((r) => r.from)),
@@ -635,8 +640,39 @@ function createApp(opts = {}) {
     }
   }
 
+  function checkInvite(given) {
+    if (inviteCode && !safeEqual(normInvite(given), normInvite(inviteCode))) {
+      throw new HttpError(403, 'That invite code is not right. Check it with the person who invited you, or ask them for a new link.');
+    }
+  }
+
   const routes = {
     'GET /api/config': async ({ user }) => ({ inviteRequired: Boolean(inviteCode), signedIn: Boolean(user) }),
+
+    // Join with a name and the invite code, nothing else. The person gets a
+    // real identity that lasts on this device; they can add a password later
+    // to use it elsewhere. Only offered on servers that have an invite code.
+    'POST /api/quick-join': async ({ req, res, body }) => {
+      if (!inviteCode) throw new HttpError(404, 'This server has no invite code. Create an account instead.');
+      const ip = clientIp(req);
+      if (signupTries.add(ip) > 40 || signups.count(ip) >= 10) {
+        throw new HttpError(429, 'Too many tries from this network. Try again later.');
+      }
+      checkInvite(body.inviteCode);
+      const displayName = cleanName(body.name, '');
+      if (!displayName) throw new HttpError(400, 'Enter your name so people know who you are.');
+      const slug = displayName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'user';
+      let username;
+      do {
+        username = `${slug}_${String(crypto.randomInt(10000)).padStart(4, '0')}`;
+      } while (store.byName.has(username));
+      const user = { id: newId(), username, displayName, at: Date.now() };
+      signups.add(ip);
+      db.users[user.id] = user;
+      store.byName.set(username, user);
+      startSession(req, res, user);
+      return stateFor(user);
+    },
 
     'POST /api/register': async ({ req, res, body }) => {
       const ip = clientIp(req);
@@ -652,9 +688,7 @@ function createApp(opts = {}) {
       if (password.length < 8 || password.length > 200) {
         throw new HttpError(400, 'Use a password of at least 8 characters.');
       }
-      if (inviteCode && !safeEqual(body.inviteCode || '', inviteCode)) {
-        throw new HttpError(403, 'That invite code is not right.');
-      }
+      checkInvite(body.inviteCode);
       if (store.byName.has(username)) throw new HttpError(409, 'That username is taken.');
 
       const salt = crypto.randomBytes(16).toString('hex');
@@ -687,8 +721,8 @@ function createApp(opts = {}) {
       }
       const user = store.byName.get(username);
       // Hash even when the user is unknown so timing doesn't reveal usernames.
-      const hash = await hashPassword(String(body.password || ''), user ? user.salt : 'no-such-user');
-      if (!user || !safeEqual(hash, user.hash)) {
+      const hash = await hashPassword(String(body.password || ''), (user && user.salt) || 'no-such-user');
+      if (!user || !user.hash || !safeEqual(hash, user.hash)) {
         loginFails.add(`ip:${ip}`);
         loginFails.add(`pair:${ip}|${username}`);
         loginFails.add(`u:${username}`);
@@ -723,10 +757,13 @@ function createApp(opts = {}) {
       }
       const next = String(body.next || '');
       if (next.length < 8 || next.length > 200) throw new HttpError(400, 'Use a password of at least 8 characters.');
-      const current = await hashPassword(String(body.current || ''), user.salt);
-      if (!safeEqual(current, user.hash)) {
-        loginFails.add(`pw:${user.id}`);
-        throw new HttpError(403, 'That is not your current password.');
+      // Someone who joined with just the invite code has no password yet and is setting their first.
+      if (user.hash) {
+        const current = await hashPassword(String(body.current || ''), user.salt);
+        if (!safeEqual(current, user.hash)) {
+          loginFails.add(`pw:${user.id}`);
+          throw new HttpError(403, 'That is not your current password.');
+        }
       }
       user.salt = crypto.randomBytes(16).toString('hex');
       user.hash = await hashPassword(next, user.salt);
@@ -888,6 +925,7 @@ function createApp(opts = {}) {
   const PUBLIC_ROUTES = new Set([
     'GET /api/config',
     'POST /api/register',
+    'POST /api/quick-join',
     'POST /api/login',
     'POST /api/logout',
     'GET /api/join/:token',

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Parlor Server</title>
   <link rel="stylesheet" href="style.css">
@@ -25,6 +25,10 @@
         <button id="copy" class="btn primary" type="button" disabled>Copy</button>
       </div>
       <p id="message" class="notice" hidden></p>
+      <div id="qrBox" class="qr" hidden>
+        <img id="qr" alt="QR code for the link" width="168" height="168">
+        <p class="muted small">On a phone, point the camera at this instead of typing the link. Or, at the address above, people can choose <strong>Quick join</strong> and enter the invite code <strong id="codeShown"></strong> with their name.</p>
+      </div>
       <p id="linkNote" class="muted small"></p>
     </section>
 
@@ -43,6 +47,7 @@
           <span>Invite code</span>
           <input id="inviteCode" autocomplete="off" spellcheck="false" placeholder="Empty: anyone who finds the address can sign up">
         </label>
+        <button id="newCode" class="btn quiet left" type="button">Make a new code</button>
         <p class="muted small">Needed to create an account. It is already inside the link above, so the people you send the link to never type it. Change it to stop that link working for new sign-ups.</p>
 
         <fieldset>
@@ -76,6 +81,7 @@
     <p class="muted small foot">Closing this window keeps the server running. People can only place calls while this computer is on and online.</p>
   </main>
 
+  <script src="../node_modules/qrcode-generator/dist/qrcode.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>

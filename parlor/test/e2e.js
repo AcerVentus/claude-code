@@ -357,7 +357,7 @@ async function main() {
     await third.click('#btnHang');
     await ana.waitForSelector('#call', { state: 'hidden' });
 
-    // A link that carries the invite code opens on "Create account" with it filled in.
+    // A link that carries an invite code, on a server without one: straight to "Create account".
     const invited = await open({ width: 390, height: 780 });
     await invited.goto(`${base}/#invite=friends-only`);
     await invited.waitForSelector('#auth:not([hidden])');
