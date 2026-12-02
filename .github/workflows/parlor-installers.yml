@@ -62,8 +62,10 @@ jobs:
       # registry's own signature on each one.
       - name: Verify where every package came from
         run: |
-          (cd .. && npm audit signatures)
-          npm audit signatures
+          # The registry's signature service occasionally answers with garbage; ask again before giving up.
+          verify() { for attempt in 1 2 3 4; do npm audit signatures && return 0; sleep 15; done; return 1; }
+          (cd .. && verify)
+          verify
           echo "Packages that end up inside the apps:"
           npm ls --omit=dev --all | sed -n '2,40p'
           npm audit --omit=dev
