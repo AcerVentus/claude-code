@@ -26,7 +26,7 @@ Each push builds these on GitHub's Windows, macOS and Linux machines
 
 | File | For | What it is |
 | --- | --- | --- |
-| `Parlor-Server-Setup.exe` | the host, Windows | The server, with everything it needs inside. |
+| `Parlor-Server-Setup.exe` | the host, Windows | The server. Fetches Cloudflare's tunnel program on first start. |
 | `Parlor-Server.pkg` | the host, macOS | The same for Mac (Apple silicon and Intel). |
 | `Parlor-Setup.exe` | callers, Windows | The calling app. |
 | `Parlor.pkg` | callers, macOS | The calling app for Mac (Apple silicon and Intel). |
@@ -69,9 +69,17 @@ system warns once before installing:
 
 Each build also publishes the SHA-256 checksum of every installer
 (`SHA256SUMS.txt`, `Parlor.apk.sha256`), so you can check that a file someone
-forwarded you is the one that was built. The cloudflared program bundled in the
-server installer is pinned to one release and verified by checksum
-(`desktop/cloudflared.lock.json`).
+forwarded you is the one that was built, and every build is scanned with
+Microsoft Defender (Windows installers) and ClamAV (Android app) and fails if
+anything is flagged.
+
+The server needs Cloudflare's `cloudflared` program to open its public link. It
+is pinned to one release and verified by checksum
+(`desktop/cloudflared.lock.json`). The Mac installer carries it. The Windows
+installer does not, because download scanners flag installers that contain a
+tunnelling tool: on Windows the server app downloads it from Cloudflare's
+release page the first time it starts (about 55 MB) and refuses it unless the
+checksum matches.
 
 Android only installs an update over an existing app if both were signed with
 the same key. Builds are signed with a throwaway key unless you add the

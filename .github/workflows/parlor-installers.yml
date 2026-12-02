@@ -69,7 +69,9 @@ jobs:
           npm audit --omit=dev
 
       # cloudflared is pinned to one release and checked against the SHA-256
-      # recorded in parlor/desktop/cloudflared.lock.json.
+      # recorded in parlor/desktop/cloudflared.lock.json. The Mac installer
+      # carries it; on Windows the server app fetches it on first start, so this
+      # step has nothing to bundle there.
       - name: Download cloudflared to bundle with the server
         run: npm run fetch-cloudflared
 
@@ -114,14 +116,22 @@ jobs:
 
           $flagged = @()
           $unknown = @()
-          foreach ($t in 'dist\client\Parlor-Setup.exe', 'dist\server\Parlor-Server-Setup.exe', 'dist\client\win-unpacked', 'dist\server\win-unpacked', 'vendor\cloudflared.exe') {
+          # The installers must not carry the tunnel program. The server app
+          # downloads it on first start; fetch that same pinned file here so it
+          # is scanned too.
+          if (Get-ChildItem dist -Recurse -Filter 'cloudflared*' -File | Where-Object { $_.Name -ne 'cloudflared.lock.json' }) { throw 'cloudflared was found inside a Windows build output.' }
+          $cf = Join-Path $env:RUNNER_TEMP 'cloudflared-check'
+          node scripts/fetch-cloudflared.js --to $cf win32
+          if ($LASTEXITCODE -ne 0) { throw 'The pinned cloudflared could not be fetched and verified.' }
+
+          foreach ($t in 'dist\client\Parlor-Setup.exe', 'dist\server\Parlor-Server-Setup.exe', 'dist\client\win-unpacked', 'dist\server\win-unpacked', "$cf\cloudflared.exe") {
             $verdict = Scan (Resolve-Path $t).Path
             if ($verdict -eq 'flagged') { $flagged += $t }
             if ($verdict -eq 'unknown') { $unknown += $t }
           }
 
-          Write-Host "--- Who signed the bundled tunnel program"
-          Get-AuthenticodeSignature vendor\cloudflared.exe | Format-List Status, @{ n = 'Signer'; e = { $_.SignerCertificate.Subject } } | Out-Host
+          Write-Host "--- Who signed the tunnel program the server app downloads"
+          Get-AuthenticodeSignature "$cf\cloudflared.exe" | Format-List Status, @{ n = 'Signer'; e = { $_.SignerCertificate.Subject } } | Out-Host
 
           if ($flagged.Count) { throw "Microsoft Defender flagged: $($flagged -join ', ')" }
           if (-not $working) { Write-Host "::warning::Defender did not catch the test file, so its verdicts here are not reliable." }

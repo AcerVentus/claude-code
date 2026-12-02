@@ -18,16 +18,8 @@
     "core/server.js",
     "core/public/**",
     "build/icon.png",
-    "build/tray.png"
-  ],
-  "extraResources": [
-    {
-      "from": "vendor",
-      "to": "vendor",
-      "filter": [
-        "cloudflared*"
-      ]
-    }
+    "build/tray.png",
+    "cloudflared.lock.json"
   ],
   "afterPack": "scripts/after-pack.js",
   "win": {
@@ -57,7 +49,16 @@
     ],
     "category": "public.app-category.utilities",
     "identity": null,
-    "hardenedRuntime": false
+    "hardenedRuntime": false,
+    "extraResources": [
+      {
+        "from": "vendor",
+        "to": "vendor",
+        "filter": [
+          "cloudflared*"
+        ]
+      }
+    ]
   },
   "pkg": {
     "artifactName": "Parlor-Server.${ext}",

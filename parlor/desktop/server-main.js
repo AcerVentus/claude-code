@@ -13,7 +13,8 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { app, BrowserWindow, Menu, Tray, clipboard, ipcMain, nativeImage, powerSaveBlocker, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, ipcMain, nativeImage, net: webNet, powerSaveBlocker, safeStorage, shell } = require('electron');
+const CLOUDFLARED = require('./cloudflared.lock.json');
 const { createApp, startTunnel } = require('./core/server');
 
 app.setName('Parlor Server');
@@ -152,11 +153,21 @@ function viewModel() {
 
 // ------------------------------------------------------------ cloudflared
 
-function cloudflaredPath() {
+const sha256Of = (data) => crypto.createHash('sha256').update(data).digest('hex');
+
+// Where the tunnel program comes from:
+//   macOS    it is inside the installer and unpacked on first start.
+//   Windows  it is fetched from Cloudflare's own release page on first start.
+//            (An installer that carries a tunnelling tool inside it gets
+//            flagged by download scanners, however legitimate the tool.)
+// Either way it is one pinned release, and on Windows nothing is run unless
+// the file matches the SHA-256 recorded in cloudflared.lock.json.
+async function ensureCloudflared() {
   const vendor = app.isPackaged ? path.join(process.resourcesPath, 'vendor') : path.join(__dirname, 'vendor');
   if (isWin) {
-    const exe = path.join(vendor, 'cloudflared.exe');
-    return fs.existsSync(exe) ? exe : 'cloudflared';
+    const bundled = path.join(vendor, 'cloudflared.exe');
+    if (fs.existsSync(bundled)) return bundled;
+    return downloadCloudflared('cloudflared-windows-amd64.exe', 'cloudflared.exe');
   }
   if (isMac) {
     const archive = path.join(vendor, `cloudflared-darwin-${process.arch === 'arm64' ? 'arm64' : 'amd64'}.tgz`);
@@ -176,6 +187,27 @@ function cloudflaredPath() {
     return bin;
   }
   return 'cloudflared';
+}
+
+async function downloadCloudflared(name, saveAs) {
+  const want = CLOUDFLARED.sha256[name];
+  if (!CLOUDFLARED.version || !want) return 'cloudflared'; // nothing pinned: use one already installed
+  const dir = path.join(userData(), 'bin');
+  const bin = path.join(dir, saveAs);
+  // The copy from an earlier start is checked again every time before it is run.
+  if (fs.existsSync(bin) && sha256Of(fs.readFileSync(bin)) === want) return bin;
+
+  state.message = 'Getting the tunnel program from Cloudflare (about 55 MB, first start only)…';
+  publish();
+  const url = `https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED.version}/${name}`;
+  const res = await webNet.fetch(url);
+  if (!res.ok) throw new Error(`the download failed (HTTP ${res.status})`);
+  const data = Buffer.from(await res.arrayBuffer());
+  if (sha256Of(data) !== want) throw new Error('the file received did not match its expected checksum, so it was not used');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(`${bin}.part`, data);
+  fs.renameSync(`${bin}.part`, bin);
+  return bin;
 }
 
 // --------------------------------------------------------------- server
@@ -203,7 +235,7 @@ async function pickPort(preferred) {
   throw new Error(`Ports ${preferred}–${preferred + 19} are all in use.`);
 }
 
-function openTunnel(run) {
+async function openTunnel(run) {
   if (run !== generation || !server) return;
   if (settings.mode === 'own') {
     state.tunnel = 'off';
@@ -223,15 +255,6 @@ function openTunnel(run) {
   state.message = '';
   publish();
 
-  let bin;
-  try {
-    bin = cloudflaredPath();
-  } catch (err) {
-    state.tunnel = 'error';
-    state.message = `Couldn't prepare the tunnel program: ${err.message}`;
-    return publish();
-  }
-
   const retry = (message) => {
     if (run !== generation) return;
     tunnel = null;
@@ -240,8 +263,18 @@ function openTunnel(run) {
     state.message = message;
     publish();
     clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => openTunnel(run), 8000);
+    retryTimer = setTimeout(() => openTunnel(run).catch(() => {}), 8000);
   };
+
+  let bin;
+  try {
+    bin = await ensureCloudflared();
+  } catch (err) {
+    return retry(`Couldn't get the tunnel program: ${err.message}. Trying again…`);
+  }
+  if (run !== generation || !server) return;
+  state.message = '';
+  publish();
 
   tunnel = startTunnel({
     port: state.port,
@@ -280,7 +313,11 @@ async function start() {
     state.port = port;
     state.localUrl = `http://localhost:${port}`;
     publish();
-    openTunnel(run);
+    openTunnel(run).catch((err) => {
+      state.tunnel = 'error';
+      state.message = `The public link could not be opened: ${err.message}`;
+      publish();
+    });
   } catch (err) {
     state.running = false;
     state.message = `The server couldn't start: ${err.message}`;
