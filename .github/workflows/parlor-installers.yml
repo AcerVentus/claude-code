@@ -60,14 +60,7 @@ jobs:
       # cloudflared is pinned to one release and checked against the SHA-256
       # recorded in parlor/desktop/cloudflared.lock.json.
       - name: Download cloudflared to bundle with the server
-        run: |
-          if grep -q '"version": ""' cloudflared.lock.json; then
-            echo "::warning::cloudflared is not pinned yet; recording the current release."
-            npm run fetch-cloudflared -- --update
-            cat cloudflared.lock.json
-          else
-            npm run fetch-cloudflared
-          fi
+        run: npm run fetch-cloudflared
 
       - name: Build the calling app installer
         run: npm run dist:client
@@ -107,8 +100,13 @@ jobs:
       - name: Record the installers' checksums
         run: |
           cd dist
-          files="$(ls client/Parlor-Setup.exe server/Parlor-Server-Setup.exe client/Parlor.pkg server/Parlor-Server.pkg 2>/dev/null)"
-          if command -v sha256sum > /dev/null; then sha256sum $files | tee SHA256SUMS.txt; else shasum -a 256 $files | tee SHA256SUMS.txt; fi
+          : > SHA256SUMS.txt
+          for file in client/Parlor-Setup.exe server/Parlor-Server-Setup.exe client/Parlor.pkg server/Parlor-Server.pkg; do
+            [ -f "$file" ] || continue
+            if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi >> SHA256SUMS.txt
+          done
+          cat SHA256SUMS.txt
+          [ -s SHA256SUMS.txt ]
 
       - name: Upload the Windows installers
         if: runner.os == 'Windows' && matrix.upload
