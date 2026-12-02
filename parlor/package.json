@@ -1,0 +1,21 @@
+{
+  "name": "parlor",
+  "version": "1.0.0",
+  "description": "Self-hosted video calling: run it on a laptop, call your contacts from any browser.",
+  "private": true,
+  "license": "MIT",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "tunnel": "node server.js --tunnel",
+    "test": "node --test test/api.test.js",
+    "test:e2e": "node test/e2e.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7",
+    "ws": "^8.18.0"
+  }
+}

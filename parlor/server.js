@@ -1,0 +1,868 @@
+'use strict';
+
+/*
+ * Parlor server: accounts, contacts, presence and call signaling.
+ *
+ * Audio and video never pass through this process. Browsers connect to each
+ * other directly with WebRTC; the server only introduces them (and relays the
+ * small JSON messages they need to find each other).
+ */
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { promisify } = require('node:util');
+const { spawn } = require('node:child_process');
+const { WebSocketServer } = require('ws');
+
+const scrypt = promisify(crypto.scrypt);
+
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const COOKIE = 'parlor_sid';
+const SESSION_MAX_AGE_S = 60 * 60 * 24 * 365;
+const RING_TIMEOUT_MS = 45_000;
+const GRACE_MS = 30_000;
+const MAX_BODY = 16 * 1024;
+
+const DEFAULT_ICE = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+];
+
+// Push endpoints are URLs the server will POST to, so only accept the real
+// browser push services (otherwise a user could aim the server at a LAN host).
+const PUSH_HOSTS = [
+  'fcm.googleapis.com',
+  '.push.services.mozilla.com',
+  '.notify.windows.com',
+  '.push.apple.com',
+];
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
+};
+
+// ---------------------------------------------------------------- storage
+
+class Store {
+  constructor(dir) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    this.file = path.join(dir, 'db.json');
+    this.data = { users: {}, sessions: {}, contacts: {}, requests: [], push: {} };
+    if (fs.existsSync(this.file)) {
+      Object.assign(this.data, JSON.parse(fs.readFileSync(this.file, 'utf8')));
+    }
+    this.byName = new Map(Object.values(this.data.users).map((u) => [u.username, u]));
+    this.timer = null;
+  }
+
+  save() {
+    if (!this.timer) this.timer = setTimeout(() => this.flush(), 50);
+  }
+
+  flush() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    const tmp = `${this.file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 });
+    fs.renameSync(tmp, this.file);
+  }
+}
+
+// ---------------------------------------------------------------- helpers
+
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const newId = () => crypto.randomBytes(9).toString('base64url');
+const publicUser = (u) => ({ id: u.id, username: u.username, displayName: u.displayName });
+
+function safeEqual(a, b) {
+  const x = Buffer.from(sha256(String(a)));
+  const y = Buffer.from(sha256(String(b)));
+  return crypto.timingSafeEqual(x, y);
+}
+
+function parseCookies(header) {
+  const out = {};
+  for (const part of (header || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+function parseIceServers(raw) {
+  if (!raw) return DEFAULT_ICE;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length) return parsed;
+  } catch {
+    /* fall through */
+  }
+  console.warn('ICE_SERVERS is not a JSON array; using the default STUN servers.');
+  return DEFAULT_ICE;
+}
+
+function isLoopback(addr) {
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+// Behind a local tunnel every request arrives from loopback, so use the
+// address the tunnel reports. Direct connections can't spoof this.
+function clientIp(req) {
+  const addr = req.socket.remoteAddress || '';
+  if (isLoopback(addr)) {
+    const fwd = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'];
+    if (fwd) return String(fwd).split(',')[0].trim();
+  }
+  return addr;
+}
+
+function isHttps(req) {
+  return req.headers['x-forwarded-proto'] === 'https' || Boolean(req.socket.encrypted);
+}
+
+// Browsers attach Origin to every POST and WebSocket handshake. Requiring it
+// to match the host we were reached on blocks other sites from riding a
+// logged-in user's cookie.
+function sameOrigin(req, { required = false } = {}) {
+  const origin = req.headers.origin;
+  if (!origin) return !required;
+  let host;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  return host === req.headers.host || host === req.headers['x-forwarded-host'];
+}
+
+function makeCounter(windowMs) {
+  const map = new Map();
+  const get = (key) => {
+    const now = Date.now();
+    let entry = map.get(key);
+    if (!entry || entry.reset < now) {
+      if (map.size > 5000) {
+        for (const [k, v] of map) if (v.reset < now) map.delete(k);
+      }
+      entry = { n: 0, reset: now + windowMs };
+      map.set(key, entry);
+    }
+    return entry;
+  };
+  return {
+    count: (key) => get(key).n,
+    add: (key) => ++get(key).n,
+  };
+}
+
+function cleanName(value, fallback) {
+  // eslint-disable-next-line no-control-regex
+  const name = String(value || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
+  return name || fallback;
+}
+
+function validPushSubscription(sub) {
+  if (!sub || typeof sub.endpoint !== 'string' || sub.endpoint.length > 1000) return false;
+  if (!sub.keys || typeof sub.keys.p256dh !== 'string' || typeof sub.keys.auth !== 'string') return false;
+  if (sub.keys.p256dh.length > 200 || sub.keys.auth.length > 100) return false;
+  let url;
+  try {
+    url = new URL(sub.endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') return false;
+  return PUSH_HOSTS.some((h) => (h.startsWith('.') ? url.hostname.endsWith(h) : url.hostname === h));
+}
+
+function setupWebPush(dataDir) {
+  let webpush;
+  try {
+    webpush = require('web-push');
+  } catch {
+    return null;
+  }
+  const file = path.join(dataDir, 'vapid.json');
+  let keys;
+  if (fs.existsSync(file)) {
+    keys = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } else {
+    keys = webpush.generateVAPIDKeys();
+    fs.writeFileSync(file, JSON.stringify(keys), { mode: 0o600 });
+  }
+  const subject = process.env.VAPID_SUBJECT || 'mailto:parlor@example.com';
+  return {
+    publicKey: keys.publicKey,
+    send: (sub, payload, options) =>
+      webpush.sendNotification(sub, payload, {
+        ...options,
+        vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
+      }),
+  };
+}
+
+// -------------------------------------------------------------------- app
+
+function createApp(opts = {}) {
+  const dataDir = opts.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
+  const inviteCode = opts.inviteCode ?? process.env.INVITE_CODE ?? '';
+  const iceServers = opts.iceServers || parseIceServers(process.env.ICE_SERVERS);
+  const ringTimeoutMs = opts.ringTimeoutMs || RING_TIMEOUT_MS;
+  const graceMs = opts.graceMs || GRACE_MS;
+
+  const store = new Store(dataDir);
+  const db = store.data;
+  // opts.push lets tests inject a fake sender; `false` turns push off.
+  const push = opts.push === false ? null : opts.push || setupWebPush(dataDir);
+
+  const loginFails = makeCounter(10 * 60 * 1000);
+  const signups = makeCounter(60 * 60 * 1000);
+
+  const sockets = new Map(); // userId -> Set<WebSocket>
+  const calls = new Map(); // callId -> call
+  const userCall = new Map(); // userId -> callId (one call at a time each)
+
+  // ------------------------------------------------------------- contacts
+
+  const contactsOf = (id) => db.contacts[id] || [];
+  const areContacts = (a, b) => contactsOf(a).includes(b);
+  const socketsOf = (id) => sockets.get(id) || new Set();
+  const isOnline = (id) => socketsOf(id).size > 0;
+
+  function link(a, b) {
+    for (const [x, y] of [[a, b], [b, a]]) {
+      if (!db.contacts[x]) db.contacts[x] = [];
+      if (!db.contacts[x].includes(y)) db.contacts[x].push(y);
+    }
+    db.requests = db.requests.filter(
+      (r) => !((r.from === a && r.to === b) || (r.from === b && r.to === a)),
+    );
+  }
+
+  function unlink(a, b) {
+    for (const [x, y] of [[a, b], [b, a]]) {
+      db.contacts[x] = contactsOf(x).filter((id) => id !== y);
+    }
+  }
+
+  function stateFor(user) {
+    const users = (ids) => ids.map((id) => db.users[id]).filter(Boolean).map(publicUser);
+    return {
+      user: publicUser(user),
+      contacts: users(contactsOf(user.id)).map((c) => ({ ...c, online: isOnline(c.id) })),
+      incoming: users(db.requests.filter((r) => r.to === user.id).map((r) => r.from)),
+      outgoing: users(db.requests.filter((r) => r.from === user.id).map((r) => r.to)),
+      iceServers,
+      vapidPublicKey: push ? push.publicKey : null,
+    };
+  }
+
+  // ------------------------------------------------------------ realtime
+
+  function sendSock(ws, msg) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  }
+
+  function sendUser(userId, msg) {
+    for (const ws of socketsOf(userId)) sendSock(ws, msg);
+  }
+
+  function broadcastPresence(userId, online) {
+    for (const id of contactsOf(userId)) sendUser(id, { type: 'presence', userId, online });
+  }
+
+  function pushTo(userId, payload, options) {
+    if (!push) return false;
+    const subs = db.push[userId] || [];
+    for (const sub of subs) {
+      Promise.resolve()
+        .then(() => push.send(sub, JSON.stringify(payload), options))
+        .catch((err) => {
+          // 404/410 mean the browser dropped the subscription for good.
+          if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+            db.push[userId] = (db.push[userId] || []).filter((s) => s.endpoint !== sub.endpoint);
+            store.save();
+          }
+        });
+    }
+    return subs.length > 0;
+  }
+
+  const hasVisibleSocket = (userId) => [...socketsOf(userId)].some((ws) => ws.visible);
+
+  function callInfo(call, forUserId) {
+    const other = db.users[forUserId === call.from ? call.to : call.from];
+    return { id: call.id, video: call.video, peer: publicUser(other) };
+  }
+
+  function endCall(call, reason) {
+    if (!calls.delete(call.id)) return;
+    for (const id of [call.from, call.to]) {
+      if (userCall.get(id) === call.id) userCall.delete(id);
+    }
+    clearTimeout(call.ringTimer);
+    clearTimeout(call.grace.from);
+    clearTimeout(call.grace.to);
+
+    const msg = { type: 'ended', callId: call.id, reason };
+    sendSock(call.fromSock, msg);
+    if (call.state === 'ringing') {
+      sendUser(call.to, msg);
+      if (call.pushed && reason !== 'declined') {
+        // Same tag as the ring notification, so this replaces it.
+        pushTo(
+          call.to,
+          { kind: 'missed', callId: call.id, name: db.users[call.from].displayName },
+          { TTL: 24 * 60 * 60 },
+        );
+      }
+    } else {
+      sendSock(call.toSock, msg);
+    }
+  }
+
+  function startCall(ws, msg) {
+    const callId = msg.callId;
+    const fail = (reason) => sendSock(ws, { type: 'ended', callId, reason });
+    if (typeof callId !== 'string' || !/^[\w-]{8,64}$/.test(callId) || calls.has(callId)) return;
+
+    const from = ws.userId;
+    const target = db.users[msg.to];
+    if (!target || !areContacts(from, target.id)) return fail('unavailable');
+    if (userCall.has(from)) return fail('busy-self');
+    if (userCall.has(target.id)) return fail('busy');
+
+    const online = isOnline(target.id);
+    const pushable = Boolean(push) && (db.push[target.id] || []).length > 0;
+    if (!online && !pushable) return fail('unavailable');
+
+    const call = {
+      id: callId,
+      from,
+      to: target.id,
+      video: Boolean(msg.video),
+      state: 'ringing',
+      fromSock: ws,
+      toSock: null,
+      pushed: false,
+      grace: { from: null, to: null },
+      pending: { from: [], to: [] },
+      ringTimer: null,
+    };
+    calls.set(callId, call);
+    userCall.set(from, callId);
+    userCall.set(target.id, callId);
+    call.ringTimer = setTimeout(() => endCall(call, 'missed'), ringTimeoutMs);
+
+    sendSock(ws, { type: 'ringing', callId, online });
+    sendUser(target.id, { type: 'incoming', call: callInfo(call, target.id) });
+    if (!hasVisibleSocket(target.id)) {
+      call.pushed = pushTo(
+        target.id,
+        { kind: 'ring', callId, name: db.users[from].displayName, video: call.video },
+        { TTL: Math.ceil(ringTimeoutMs / 1000), urgency: 'high' },
+      );
+    }
+  }
+
+  function onMessage(ws, msg) {
+    const call = typeof msg.callId === 'string' ? calls.get(msg.callId) : null;
+    const me = ws.userId;
+
+    switch (msg.type) {
+      case 'ping':
+        return sendSock(ws, { type: 'pong' });
+
+      case 'visibility':
+        ws.visible = Boolean(msg.visible);
+        return;
+
+      case 'call':
+        return startCall(ws, msg);
+
+      case 'accept': {
+        if (!call || call.to !== me || call.state !== 'ringing') return;
+        clearTimeout(call.ringTimer);
+        call.state = 'active';
+        call.toSock = ws;
+        sendSock(call.fromSock, { type: 'accepted', callId: call.id });
+        for (const other of socketsOf(me)) {
+          if (other !== ws) sendSock(other, { type: 'ended', callId: call.id, reason: 'elsewhere' });
+        }
+        return;
+      }
+
+      case 'end': {
+        if (!call || (call.from !== me && call.to !== me)) return;
+        if (call.state === 'active') return endCall(call, 'hangup');
+        return endCall(call, call.from === me ? 'cancelled' : 'declined');
+      }
+
+      case 'signal': {
+        if (!call || call.state !== 'active') return;
+        const dest = call.fromSock === ws ? 'to' : call.toSock === ws ? 'from' : null;
+        if (!dest) return;
+        const sock = call[`${dest}Sock`];
+        if (sock && sock.readyState === 1) {
+          sendSock(sock, { type: 'signal', callId: call.id, data: msg.data });
+        } else if (call.pending[dest].length < 100) {
+          call.pending[dest].push(msg.data); // delivered when they reconnect
+        }
+        return;
+      }
+
+      // A phone that changes network drops its socket while the media keeps
+      // flowing. The client reconnects and reclaims its side of the call.
+      case 'resume': {
+        const side = call && (call.from === me ? 'from' : call.to === me ? 'to' : null);
+        if (!side || (side === 'to' && call.state !== 'active')) {
+          return sendSock(ws, { type: 'ended', callId: msg.callId, reason: 'lost' });
+        }
+        call[`${side}Sock`] = ws;
+        clearTimeout(call.grace[side]);
+        call.grace[side] = null;
+        sendSock(ws, { type: 'resumed', callId: call.id, state: call.state });
+        for (const data of call.pending[side].splice(0)) {
+          sendSock(ws, { type: 'signal', callId: call.id, data });
+        }
+        return;
+      }
+
+      default:
+    }
+  }
+
+  function onSocketOpen(ws) {
+    const id = ws.userId;
+    const wasOnline = isOnline(id);
+    if (!sockets.has(id)) sockets.set(id, new Set());
+    sockets.get(id).add(ws);
+    if (!wasOnline) broadcastPresence(id, true);
+
+    const call = calls.get(userCall.get(id));
+    sendSock(ws, {
+      type: 'hello',
+      online: contactsOf(id).filter(isOnline),
+      incoming: call && call.to === id && call.state === 'ringing' ? callInfo(call, id) : null,
+    });
+  }
+
+  function onSocketClose(ws) {
+    const id = ws.userId;
+    const set = sockets.get(id);
+    if (set) {
+      set.delete(ws);
+      if (!set.size) {
+        sockets.delete(id);
+        broadcastPresence(id, false);
+      }
+    }
+    const call = calls.get(userCall.get(id));
+    if (!call) return;
+    const side = call.fromSock === ws ? 'from' : call.toSock === ws ? 'to' : null;
+    if (!side) return;
+    clearTimeout(call.grace[side]);
+    call.grace[side] = setTimeout(() => endCall(call, 'disconnected'), graceMs);
+  }
+
+  // ----------------------------------------------------------------- auth
+
+  function sessionUser(req) {
+    const token = parseCookies(req.headers.cookie)[COOKIE];
+    if (!token) return null;
+    const session = db.sessions[sha256(token)];
+    if (!session) return null;
+    return db.users[session.userId] || null;
+  }
+
+  function startSession(req, res, user) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    db.sessions[sha256(token)] = { userId: user.id, at: Date.now() };
+    store.save();
+    setCookie(req, res, token, SESSION_MAX_AGE_S);
+  }
+
+  function setCookie(req, res, value, maxAge) {
+    const parts = [`${COOKIE}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
+    if (isHttps(req)) parts.push('Secure');
+    res.setHeader('Set-Cookie', parts.join('; '));
+  }
+
+  async function hashPassword(password, salt) {
+    return (await scrypt(password, salt, 64)).toString('hex');
+  }
+
+  // ------------------------------------------------------------------ api
+
+  class HttpError extends Error {
+    constructor(status, message) {
+      super(message);
+      this.status = status;
+    }
+  }
+
+  const routes = {
+    'GET /api/config': async ({ user }) => ({ inviteRequired: Boolean(inviteCode), signedIn: Boolean(user) }),
+
+    'POST /api/register': async ({ req, res, body }) => {
+      const ip = clientIp(req);
+      if (signups.count(ip) >= 10) throw new HttpError(429, 'Too many new accounts from this network. Try again later.');
+      const username = String(body.username || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+        throw new HttpError(400, 'Usernames are 3–20 characters: letters, numbers and underscores.');
+      }
+      if (password.length < 8 || password.length > 200) {
+        throw new HttpError(400, 'Use a password of at least 8 characters.');
+      }
+      if (inviteCode && !safeEqual(body.inviteCode || '', inviteCode)) {
+        throw new HttpError(403, 'That invite code is not right.');
+      }
+      if (store.byName.has(username)) throw new HttpError(409, 'That username is taken.');
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      const user = {
+        id: newId(),
+        username,
+        displayName: cleanName(body.displayName, username),
+        salt,
+        hash: await hashPassword(password, salt),
+        at: Date.now(),
+      };
+      // Re-check: another signup could have claimed the name while hashing.
+      if (store.byName.has(username)) throw new HttpError(409, 'That username is taken.');
+      signups.add(ip);
+      db.users[user.id] = user;
+      store.byName.set(username, user);
+      startSession(req, res, user);
+      return stateFor(user);
+    },
+
+    'POST /api/login': async ({ req, res, body }) => {
+      const ip = clientIp(req);
+      const username = String(body.username || '').trim().toLowerCase();
+      if (loginFails.count(`ip:${ip}`) >= 20 || loginFails.count(`u:${username}`) >= 10) {
+        throw new HttpError(429, 'Too many attempts. Wait a few minutes and try again.');
+      }
+      const user = store.byName.get(username);
+      // Hash even when the user is unknown so timing doesn't reveal usernames.
+      const hash = await hashPassword(String(body.password || ''), user ? user.salt : 'no-such-user');
+      if (!user || !safeEqual(hash, user.hash)) {
+        loginFails.add(`ip:${ip}`);
+        loginFails.add(`u:${username}`);
+        throw new HttpError(401, 'Wrong username or password.');
+      }
+      startSession(req, res, user);
+      return stateFor(user);
+    },
+
+    'POST /api/logout': async ({ req, res }) => {
+      const token = parseCookies(req.headers.cookie)[COOKIE];
+      if (token) {
+        delete db.sessions[sha256(token)];
+        store.save();
+      }
+      setCookie(req, res, '', 0);
+      return {};
+    },
+
+    'GET /api/me': async ({ user }) => stateFor(user),
+
+    'POST /api/contacts/request': async ({ user, body }) => {
+      const username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
+      const target = store.byName.get(username);
+      if (!target) throw new HttpError(404, `Nobody here is called @${username}.`);
+      if (target.id === user.id) throw new HttpError(400, 'That is you.');
+      if (areContacts(user.id, target.id)) throw new HttpError(409, `${target.displayName} is already a contact.`);
+
+      const theyAsked = db.requests.some((r) => r.from === target.id && r.to === user.id);
+      if (theyAsked) {
+        link(user.id, target.id);
+      } else if (!db.requests.some((r) => r.from === user.id && r.to === target.id)) {
+        if (db.requests.filter((r) => r.from === user.id).length >= 50) {
+          throw new HttpError(429, 'You have a lot of requests waiting. Let some be answered first.');
+        }
+        db.requests.push({ from: user.id, to: target.id, at: Date.now() });
+        if (!hasVisibleSocket(target.id)) {
+          pushTo(target.id, { kind: 'request', name: user.displayName }, { TTL: 24 * 60 * 60 });
+        }
+      }
+      store.save();
+      sendUser(target.id, { type: 'contacts-changed' });
+      sendUser(user.id, { type: 'contacts-changed' });
+      return stateFor(user);
+    },
+
+    'POST /api/contacts/respond': async ({ user, body }) => {
+      const from = String(body.userId || '');
+      if (!db.requests.some((r) => r.from === from && r.to === user.id)) {
+        throw new HttpError(404, 'That request is no longer there.');
+      }
+      if (body.accept) {
+        link(user.id, from);
+      } else {
+        db.requests = db.requests.filter((r) => !(r.from === from && r.to === user.id));
+      }
+      store.save();
+      sendUser(from, { type: 'contacts-changed' });
+      sendUser(user.id, { type: 'contacts-changed' });
+      return stateFor(user);
+    },
+
+    'POST /api/contacts/remove': async ({ user, body }) => {
+      const other = String(body.userId || '');
+      unlink(user.id, other);
+      db.requests = db.requests.filter((r) => !(r.from === user.id && r.to === other));
+      store.save();
+      sendUser(other, { type: 'contacts-changed' });
+      sendUser(user.id, { type: 'contacts-changed' });
+      return stateFor(user);
+    },
+
+    'POST /api/push/subscribe': async ({ user, body }) => {
+      const sub = body.subscription;
+      if (!push) throw new HttpError(503, 'Notifications are not available on this server.');
+      if (!validPushSubscription(sub)) throw new HttpError(400, 'Unrecognised push subscription.');
+      // A device belongs to whoever signed in on it last.
+      for (const id of Object.keys(db.push)) {
+        db.push[id] = db.push[id].filter((s) => s.endpoint !== sub.endpoint);
+      }
+      const list = db.push[user.id] || [];
+      list.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } });
+      db.push[user.id] = list.slice(-10);
+      store.save();
+      return {};
+    },
+
+    'POST /api/push/unsubscribe': async ({ user, body }) => {
+      db.push[user.id] = (db.push[user.id] || []).filter((s) => s.endpoint !== body.endpoint);
+      store.save();
+      return {};
+    },
+  };
+
+  const PUBLIC_ROUTES = new Set(['GET /api/config', 'POST /api/register', 'POST /api/login', 'POST /api/logout']);
+
+  function readJson(req) {
+    return new Promise((resolve, reject) => {
+      let size = 0;
+      const chunks = [];
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > MAX_BODY) {
+          reject(new HttpError(413, 'Request too large.'));
+          req.destroy();
+        } else {
+          chunks.push(chunk);
+        }
+      });
+      req.on('end', () => {
+        if (!chunks.length) return resolve({});
+        try {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          resolve(parsed && typeof parsed === 'object' ? parsed : {});
+        } catch {
+          reject(new HttpError(400, 'Invalid JSON.'));
+        }
+      });
+      req.on('error', reject);
+    });
+  }
+
+  function sendJson(res, status, body) {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(body));
+  }
+
+  async function handleApi(req, res, pathname) {
+    const key = `${req.method} ${pathname}`;
+    const route = routes[key];
+    try {
+      if (!route) throw new HttpError(404, 'Not found.');
+      let body = {};
+      if (req.method === 'POST') {
+        if (!sameOrigin(req)) throw new HttpError(403, 'Cross-site request refused.');
+        if (!String(req.headers['content-type'] || '').startsWith('application/json')) {
+          throw new HttpError(415, 'Send JSON.');
+        }
+        body = await readJson(req);
+      }
+      const user = sessionUser(req);
+      if (!user && !PUBLIC_ROUTES.has(key)) throw new HttpError(401, 'Sign in first.');
+      sendJson(res, 200, await route({ req, res, body, user }));
+    } catch (err) {
+      if (err instanceof HttpError) return sendJson(res, err.status, { error: err.message });
+      console.error(err);
+      sendJson(res, 500, { error: 'Something went wrong on the server.' });
+    }
+  }
+
+  // --------------------------------------------------------------- static
+
+  function serveStatic(req, res, pathname) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405);
+      return res.end();
+    }
+    let rel;
+    try {
+      rel = decodeURIComponent(pathname);
+    } catch {
+      rel = '/';
+    }
+    if (rel === '/') rel = '/index.html';
+    const file = path.join(PUBLIC_DIR, rel);
+    if (!file.startsWith(PUBLIC_DIR + path.sep)) {
+      res.writeHead(403);
+      return res.end();
+    }
+    fs.readFile(file, (err, data) => {
+      if (err) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Not found');
+      }
+      res.writeHead(200, {
+        'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+      });
+      res.end(req.method === 'HEAD' ? undefined : data);
+    });
+  }
+
+  const server = http.createServer((req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; media-src 'self' blob: mediastream:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    );
+    const { pathname } = new URL(req.url, 'http://localhost');
+    if (pathname.startsWith('/api/')) return handleApi(req, res, pathname);
+    return serveStatic(req, res, pathname);
+  });
+
+  // ------------------------------------------------------------ websocket
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+
+  server.on('upgrade', (req, socket, head) => {
+    const { pathname } = new URL(req.url, 'http://localhost');
+    const user = pathname === '/ws' && sameOrigin(req, { required: true }) ? sessionUser(req) : null;
+    if (!user) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+      return socket.destroy();
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.userId = user.id;
+      ws.visible = true;
+      ws.alive = true;
+      ws.on('pong', () => {
+        ws.alive = true;
+      });
+      ws.on('message', (raw) => {
+        let msg;
+        try {
+          msg = JSON.parse(raw.toString());
+        } catch {
+          return;
+        }
+        if (msg && typeof msg === 'object') onMessage(ws, msg);
+      });
+      ws.on('close', () => onSocketClose(ws));
+      ws.on('error', () => {});
+      onSocketOpen(ws);
+    });
+  });
+
+  // Drop sockets whose other end vanished without saying goodbye. The pings
+  // also keep idle connections open through tunnels and proxies.
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.alive) {
+        ws.terminate();
+        continue;
+      }
+      ws.alive = false;
+      ws.ping();
+    }
+  }, 25_000);
+  heartbeat.unref();
+
+  function close() {
+    clearInterval(heartbeat);
+    for (const call of [...calls.values()]) endCall(call, 'disconnected');
+    for (const ws of wss.clients) ws.terminate();
+    if (store.timer) store.flush();
+    return new Promise((resolve) => server.close(resolve));
+  }
+
+  return { server, store, close };
+}
+
+// ------------------------------------------------------------------- main
+
+function startTunnel(port) {
+  const child = spawn('cloudflared', ['tunnel', '--url', `http://127.0.0.1:${port}`], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let announced = false;
+  const scan = (chunk) => {
+    const match = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(chunk.toString());
+    if (match && !announced) {
+      announced = true;
+      console.log(`\n  Share this link — it works from anywhere:\n\n    ${match[0]}\n`);
+      console.log('  The address changes each time you restart. See README.md for a permanent one.\n');
+    }
+  };
+  child.stdout.on('data', scan);
+  child.stderr.on('data', scan);
+  child.on('error', (err) => {
+    if (err.code === 'ENOENT') {
+      console.error('\n  --tunnel needs cloudflared, which is not installed.');
+      console.error('  Get it from https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/');
+      console.error('  (macOS: brew install cloudflared · Windows: winget install Cloudflare.cloudflared)\n');
+    } else {
+      console.error('Could not start the tunnel:', err.message);
+    }
+  });
+  child.on('exit', (code) => {
+    if (code) console.error(`The tunnel stopped (exit ${code}).`);
+  });
+  const stop = () => child.kill();
+  process.on('exit', stop);
+  return child;
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT) || 3000;
+  const host = process.env.HOST || '127.0.0.1';
+  const app = createApp();
+
+  app.server.listen(port, host, () => {
+    console.log(`\n  Parlor is running at http://localhost:${port}`);
+    if (process.argv.includes('--tunnel')) {
+      console.log('  Opening a public link…');
+      startTunnel(port);
+    } else {
+      console.log('  This address only works on this computer. Run "npm run tunnel" for a link that works anywhere.\n');
+    }
+  });
+
+  const shutdown = () => {
+    app.close().then(() => process.exit(0));
+    setTimeout(() => process.exit(0), 1500).unref();
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+module.exports = { createApp };

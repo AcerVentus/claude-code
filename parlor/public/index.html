@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Parlor</title>
+  <meta name="description" content="Video calls with the people in your contacts.">
+  <meta name="theme-color" content="#f5f2ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121412" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Parlor">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 10.5 22 7v10l-6-3.5z"/></symbol>
+    <symbol id="i-video-off" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 10.5 22 7v10l-6-3.5z"/><path d="M3 3l18 18"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/><path d="M3 3l18 18"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></symbol>
+    <symbol id="i-hangup" viewBox="0 0 24 24"><g transform="rotate(135 12 12)"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></g></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4.5 9a8 8 0 0 1 14-2.5L20 8M19.5 15a8 8 0 0 1-14 2.5L4 16"/><path d="M20 3.5V8h-4.5M4 20.5V16h4.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5 9.5 17 19 7.5"/></symbol>
+  </svg>
+
+  <!-- Sign in / create account -->
+  <main id="auth" class="auth" hidden>
+    <div class="auth-card">
+      <img class="brand-mark" src="/icon.svg" alt="" width="56" height="56">
+      <h1>Parlor</h1>
+      <p class="lede">Video calls with the people in your contacts.</p>
+
+      <div class="tabs" role="tablist">
+        <button id="tabLogin" role="tab" aria-selected="true" type="button">Sign in</button>
+        <button id="tabRegister" role="tab" aria-selected="false" type="button">Create account</button>
+      </div>
+
+      <form id="authForm" novalidate>
+        <label class="field" id="fieldDisplayName" hidden>
+          <span>Your name</span>
+          <input id="displayName" name="displayName" autocomplete="name" maxlength="40" placeholder="How contacts will see you">
+        </label>
+        <label class="field">
+          <span>Username</span>
+          <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+        </label>
+        <label class="field" id="fieldInvite" hidden>
+          <span>Invite code</span>
+          <input id="inviteCode" name="inviteCode" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </label>
+        <p id="authError" class="form-error" role="alert" hidden></p>
+        <button id="authSubmit" class="btn primary wide" type="submit">Sign in</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- Contacts -->
+  <main id="home" class="home" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <img src="/icon.svg" alt="" width="28" height="28">
+        <span>Parlor</span>
+      </div>
+      <div class="me">
+        <span id="meName" class="me-name"></span>
+        <button id="btnLogout" class="btn quiet" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <div class="page">
+      <p id="offlineBanner" class="banner warn" hidden>Reconnecting to the server…</p>
+      <p id="insecureBanner" class="banner warn" hidden>
+        Cameras and microphones only work over HTTPS. Open Parlor through its public link, or on the host computer use http://localhost.
+      </p>
+
+      <section id="notifyCard" class="card notify" hidden>
+        <div>
+          <h2>Get calls when Parlor is closed</h2>
+          <p id="notifyText">Turn on notifications so this device rings even when the app is in the background.</p>
+        </div>
+        <div class="card-actions">
+          <button id="btnInstall" class="btn" type="button" hidden>Install app</button>
+          <button id="btnNotify" class="btn primary" type="button">Turn on</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Add a contact</h2>
+        <form id="addForm" class="add-form">
+          <input id="addUsername" aria-label="Their username" placeholder="Their username" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="21" required>
+          <button class="btn primary" type="submit">Send request</button>
+        </form>
+        <p class="hint">They accept, and then either of you can call the other. Your username is <strong id="meUsername"></strong>.</p>
+      </section>
+
+      <section id="requestsSection" hidden>
+        <h2 class="section-title">Requests</h2>
+        <ul id="requests" class="list"></ul>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2 class="section-title">Contacts</h2>
+          <button id="btnEdit" class="btn quiet" type="button" hidden>Edit</button>
+        </div>
+        <ul id="contacts" class="list"></ul>
+        <p id="emptyContacts" class="empty" hidden>No contacts yet. Add someone by their username to make your first call.</p>
+      </section>
+    </div>
+  </main>
+
+  <!-- Call -->
+  <section id="call" class="call" data-phase="" hidden aria-live="polite">
+    <video id="remoteVideo" class="remote" autoplay playsinline></video>
+
+    <div class="call-center">
+      <div id="callAvatar" class="avatar xl"></div>
+      <p id="callName" class="call-name"></p>
+      <p id="callStatus" class="call-status"></p>
+    </div>
+
+    <div class="call-top">
+      <span id="callTopName"></span>
+      <span id="callTimer" class="timer"></span>
+    </div>
+
+    <video id="selfVideo" class="self" autoplay playsinline muted></video>
+
+    <div class="controls controls-live">
+      <button id="btnMic" class="round" type="button" aria-label="Mute microphone" aria-pressed="false"><svg class="icon"><use href="#i-mic"/></svg></button>
+      <button id="btnCam" class="round" type="button" aria-label="Turn camera off" aria-pressed="false"><svg class="icon"><use href="#i-video"/></svg></button>
+      <button id="btnFlip" class="round" type="button" aria-label="Switch camera" hidden><svg class="icon"><use href="#i-flip"/></svg></button>
+      <button id="btnHang" class="round danger" type="button" aria-label="End call"><svg class="icon"><use href="#i-hangup"/></svg></button>
+    </div>
+
+    <div class="controls controls-incoming">
+      <div class="labelled">
+        <button id="btnDecline" class="round big danger" type="button" aria-label="Decline"><svg class="icon"><use href="#i-hangup"/></svg></button>
+        <span>Decline</span>
+      </div>
+      <div class="labelled">
+        <button id="btnAccept" class="round big accept" type="button" aria-label="Accept"><svg class="icon"><use href="#i-phone"/></svg></button>
+        <span>Accept</span>
+      </div>
+    </div>
+  </section>
+
+  <div id="toasts" class="toasts" role="status"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
