@@ -810,35 +810,34 @@ function createApp(opts = {}) {
 
 // ------------------------------------------------------------------- main
 
-function startTunnel(port) {
-  const child = spawn('cloudflared', ['tunnel', '--url', `http://127.0.0.1:${port}`], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+// Starts cloudflared so the local server is reachable from the internet.
+// Without a token it opens a free "quick tunnel" whose address changes on
+// every start; with a Cloudflare tunnel token it serves the fixed address
+// configured for that tunnel.
+function startTunnel({ port, bin = 'cloudflared', token = '', onUrl = () => {}, onError = () => {}, onExit = () => {} }) {
+  const args = token
+    ? ['tunnel', '--no-autoupdate', 'run']
+    : ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`];
+  const env = { ...process.env };
+  if (token) env.TUNNEL_TOKEN = token; // not on the command line, where other programs could read it
+  const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env, windowsHide: true });
   let announced = false;
   const scan = (chunk) => {
-    const match = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(chunk.toString());
-    if (match && !announced) {
+    const text = chunk.toString();
+    const quick = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(text);
+    if (announced) return;
+    if (quick) {
       announced = true;
-      console.log(`\n  Share this link — it works from anywhere:\n\n    ${match[0]}\n`);
-      console.log('  The address changes each time you restart. See README.md for a permanent one.\n');
+      onUrl(quick[0]);
+    } else if (token && /Registered tunnel connection/i.test(text)) {
+      announced = true;
+      onUrl(null); // connected; the address is whatever the tunnel is set up to serve
     }
   };
   child.stdout.on('data', scan);
   child.stderr.on('data', scan);
-  child.on('error', (err) => {
-    if (err.code === 'ENOENT') {
-      console.error('\n  --tunnel needs cloudflared, which is not installed.');
-      console.error('  Get it from https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/');
-      console.error('  (macOS: brew install cloudflared · Windows: winget install Cloudflare.cloudflared)\n');
-    } else {
-      console.error('Could not start the tunnel:', err.message);
-    }
-  });
-  child.on('exit', (code) => {
-    if (code) console.error(`The tunnel stopped (exit ${code}).`);
-  });
-  const stop = () => child.kill();
-  process.on('exit', stop);
+  child.on('error', onError);
+  child.on('exit', (code) => onExit(code));
   return child;
 }
 
@@ -846,18 +845,40 @@ if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
   const app = createApp();
+  let tunnel = null;
 
   app.server.listen(port, host, () => {
     console.log(`\n  Parlor is running at http://localhost:${port}`);
     if (process.argv.includes('--tunnel')) {
       console.log('  Opening a public link…');
-      startTunnel(port);
+      tunnel = startTunnel({
+        port,
+        token: process.env.TUNNEL_TOKEN || '',
+        onUrl: (url) => {
+          if (!url) return console.log('\n  The tunnel is connected. Parlor is live at your tunnel\'s address.\n');
+          console.log(`\n  Share this link — it works from anywhere:\n\n    ${url}\n`);
+          console.log('  The address changes each time you restart. See README.md for a permanent one.\n');
+        },
+        onError: (err) => {
+          if (err.code === 'ENOENT') {
+            console.error('\n  --tunnel needs cloudflared, which is not installed.');
+            console.error('  Get it from https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/');
+            console.error('  (macOS: brew install cloudflared · Windows: winget install Cloudflare.cloudflared)\n');
+          } else {
+            console.error('Could not start the tunnel:', err.message);
+          }
+        },
+        onExit: (code) => {
+          if (code) console.error(`The tunnel stopped (exit ${code}).`);
+        },
+      });
     } else {
       console.log('  This address only works on this computer. Run "npm run tunnel" for a link that works anywhere.\n');
     }
   });
 
   const shutdown = () => {
+    if (tunnel) tunnel.kill();
     app.close().then(() => process.exit(0));
     setTimeout(() => process.exit(0), 1500).unref();
   };
@@ -865,4 +886,4 @@ if (require.main === module) {
   process.on('SIGTERM', shutdown);
 }
 
-module.exports = { createApp };
+module.exports = { createApp, startTunnel };

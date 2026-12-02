@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parlor Server</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <img src="../build/icon.png" alt="" width="36" height="36">
+    <div>
+      <h1>Parlor Server</h1>
+      <p id="status" class="status"><span id="dot" class="dot"></span><span id="statusText">Starting…</span></p>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Share this link</h2>
+      <p class="muted">People open it on their phone or computer, or paste it into the Parlor app.</p>
+      <div class="link-row">
+        <output id="link" class="link">Getting your link…</output>
+        <button id="copy" class="btn primary" type="button" disabled>Copy</button>
+      </div>
+      <p id="message" class="notice" hidden></p>
+      <p id="linkNote" class="muted small"></p>
+    </section>
+
+    <section class="card row">
+      <div>
+        <h2>Use Parlor on this computer</h2>
+        <p class="muted"><span id="accounts">0</span> <span id="accountsLabel">accounts</span> so far.</p>
+      </div>
+      <button id="openLocal" class="btn" type="button">Open</button>
+    </section>
+
+    <details class="card">
+      <summary>Settings</summary>
+      <form id="form">
+        <label class="field">
+          <span>Invite code</span>
+          <input id="inviteCode" autocomplete="off" spellcheck="false" placeholder="Leave empty to let anyone with the link sign up">
+        </label>
+
+        <fieldset>
+          <legend>Address</legend>
+          <label class="choice"><input type="radio" name="mode" value="quick"> <span><strong>Free link</strong> — no setup. A new link every time the server starts.</span></label>
+          <label class="choice"><input type="radio" name="mode" value="token"> <span><strong>Permanent address</strong> — a Cloudflare tunnel on a domain you own.</span></label>
+          <label class="choice"><input type="radio" name="mode" value="own"> <span><strong>My own setup</strong> — you forward HTTPS to this computer yourself.</span></label>
+        </fieldset>
+
+        <label class="field" id="tokenField" hidden>
+          <span>Cloudflare tunnel token</span>
+          <input id="tunnelToken" type="password" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field" id="urlField" hidden>
+          <span>Address people will use</span>
+          <input id="publicUrl" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://calls.example.com">
+        </label>
+
+        <label class="choice"><input id="keepAwake" type="checkbox"> <span>Keep this computer awake while the server runs</span></label>
+        <label class="choice"><input id="openAtLogin" type="checkbox"> <span>Start the server when I sign in to this computer</span></label>
+
+        <div class="actions">
+          <button id="openData" class="btn quiet" type="button">Show data folder</button>
+          <button id="save" class="btn primary" type="submit">Save</button>
+        </div>
+        <p id="saved" class="muted small" hidden>Saved.</p>
+      </form>
+    </details>
+
+    <p class="muted small foot">Closing this window keeps the server running. People can only place calls while this computer is on and online.</p>
+  </main>
+
+  <script src="ui.js"></script>
+</body>
+</html>

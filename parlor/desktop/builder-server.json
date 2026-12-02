@@ -1,0 +1,73 @@
+{
+  "appId": "app.parlor.calls.server",
+  "productName": "Parlor Server",
+  "copyright": "Parlor",
+  "extraMetadata": {
+    "name": "parlor-server",
+    "main": "server-main.js"
+  },
+  "directories": {
+    "output": "dist/server",
+    "buildResources": "build"
+  },
+  "files": [
+    "package.json",
+    "server-main.js",
+    "server-preload.js",
+    "server-ui/**",
+    "core/server.js",
+    "core/public/**",
+    "build/icon.png",
+    "build/tray.png"
+  ],
+  "extraResources": [
+    {
+      "from": "vendor",
+      "to": "vendor",
+      "filter": [
+        "cloudflared*"
+      ]
+    }
+  ],
+  "afterPack": "scripts/after-pack.js",
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false,
+    "artifactName": "Parlor-Server-Setup.${ext}",
+    "shortcutName": "Parlor Server"
+  },
+  "mac": {
+    "target": [
+      {
+        "target": "pkg",
+        "arch": [
+          "universal"
+        ]
+      }
+    ],
+    "category": "public.app-category.utilities",
+    "identity": null,
+    "hardenedRuntime": false
+  },
+  "pkg": {
+    "artifactName": "Parlor-Server.${ext}",
+    "installLocation": "/Applications",
+    "isRelocatable": false
+  },
+  "linux": {
+    "target": [
+      "dir"
+    ],
+    "category": "Network"
+  }
+}

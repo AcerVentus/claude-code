@@ -1,0 +1,26 @@
+{
+  "name": "parlor-desktop",
+  "version": "1.0.0",
+  "description": "Desktop apps for Parlor: the calling app and the server.",
+  "private": true,
+  "license": "MIT",
+  "author": "Parlor",
+  "main": "client-main.js",
+  "scripts": {
+    "prepare-core": "node scripts/prepare-core.js",
+    "fetch-cloudflared": "node scripts/fetch-cloudflared.js",
+    "start:client": "npm run prepare-core && electron client-main.js",
+    "start:server": "npm run prepare-core && electron server-main.js",
+    "dist:client": "npm run prepare-core && electron-builder --config builder-client.json --publish never",
+    "dist:server": "npm run prepare-core && electron-builder --config builder-server.json --publish never",
+    "smoke": "node scripts/smoke.js"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}

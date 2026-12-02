@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon to point Parlor at a different server. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutId="change_server"
+        android:shortcutShortLabel="@string/change_server">
+        <intent
+            android:action="app.parlor.calls.CHANGE_SERVER"
+            android:targetClass="app.parlor.calls.MainActivity"
+            android:targetPackage="app.parlor.calls" />
+    </shortcut>
+</shortcuts>

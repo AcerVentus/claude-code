@@ -2,6 +2,23 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
+
+  // Present when Parlor runs inside its desktop or Android app rather than a
+  // browser tab. The app rings natively and keeps the server address.
+  const shell = window.parlorShell || null;
+  let shellState = 'idle';
+
+  function tellShell(c) {
+    const next = !c ? 'idle' : c.phase === 'incoming' ? 'incoming' : 'active';
+    if (!shell || next === shellState) return;
+    shellState = next;
+    try {
+      shell.callState(next, c ? c.peer.displayName : '', Boolean(c && c.video));
+    } catch {
+      /* an older app build without this hook */
+    }
+  }
+
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const state = {
@@ -130,6 +147,8 @@
     closeSocket();
     $('home').hidden = true;
     $('auth').hidden = false;
+    $('shellBar').hidden = !shell;
+    $('shellHost').textContent = location.host;
     setAuthMode(mode);
   }
 
@@ -140,6 +159,14 @@
     connect();
     updateNotifyCard();
   }
+
+  $('btnChangeServer').addEventListener('click', () => {
+    try {
+      shell.changeServer();
+    } catch {
+      /* not running inside the app */
+    }
+  });
 
   $('tabLogin').addEventListener('click', () => setAuthMode('login'));
   $('tabRegister').addEventListener('click', () => setAuthMode('register'));
@@ -380,6 +407,7 @@
         connect();
       }
       if (state.call) holdWakeLock();
+      if (shell && state.call && state.call.phase === 'incoming') ring.start('incoming');
     }
   });
 
@@ -529,7 +557,8 @@
     const c = newCall({ id: info.id, peer: info.peer, video: info.video, role: 'callee', phase: 'incoming', rang: true });
     state.call = c;
     showCall(c);
-    ring.start('incoming');
+    // Hidden inside the app, the app's own notification does the ringing.
+    if (!shell || document.visibilityState === 'visible') ring.start('incoming');
   }
 
   async function acceptCall() {
@@ -731,6 +760,7 @@
     $('remoteVideo').srcObject = null;
     $('selfVideo').srcObject = null;
     $('call').hidden = true;
+    tellShell(null);
     releaseWakeLock();
     closeCallNotifications();
     if (message) toast(message, options);
@@ -824,6 +854,7 @@
     if (!c) return;
     const root = $('call');
     root.dataset.phase = c.phase;
+    tellShell(c);
 
     const kind = c.video ? 'video' : 'voice';
     let status = c.status;
@@ -965,7 +996,7 @@
   async function updateNotifyCard() {
     const card = $('notifyCard');
     $('btnInstall').hidden = !installPrompt;
-    if (!state.me || !state.vapidPublicKey) {
+    if (shell || !state.me || !state.vapidPublicKey) {
       card.hidden = true;
       return;
     }

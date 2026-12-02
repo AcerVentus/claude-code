@@ -1,0 +1,66 @@
+{
+  "appId": "app.parlor.calls.desktop",
+  "productName": "Parlor",
+  "copyright": "Parlor",
+  "extraMetadata": {
+    "name": "parlor",
+    "main": "client-main.js"
+  },
+  "directories": {
+    "output": "dist/client",
+    "buildResources": "build"
+  },
+  "files": [
+    "package.json",
+    "client-main.js",
+    "client-preload.js",
+    "core/shell/**",
+    "build/icon.png",
+    "build/tray.png"
+  ],
+  "afterPack": "scripts/after-pack.js",
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false,
+    "artifactName": "Parlor-Setup.${ext}",
+    "shortcutName": "Parlor"
+  },
+  "mac": {
+    "target": [
+      {
+        "target": "pkg",
+        "arch": [
+          "universal"
+        ]
+      }
+    ],
+    "category": "public.app-category.social-networking",
+    "identity": null,
+    "hardenedRuntime": false,
+    "extendInfo": {
+      "NSCameraUsageDescription": "Parlor uses the camera for video calls.",
+      "NSMicrophoneUsageDescription": "Parlor uses the microphone for calls."
+    }
+  },
+  "pkg": {
+    "artifactName": "Parlor.${ext}",
+    "installLocation": "/Applications",
+    "isRelocatable": false
+  },
+  "linux": {
+    "target": [
+      "dir"
+    ],
+    "category": "Network"
+  }
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Parlor</string>
+    <string name="change_server">Change server</string>
+    <string name="channel_calls">Incoming calls</string>
+    <string name="channel_status">Ready for calls</string>
+    <string name="calling">%1$s is calling</string>
+    <string name="incoming_video">Incoming video call — tap to answer</string>
+    <string name="incoming_voice">Incoming voice call — tap to answer</string>
+    <string name="ready_title">Parlor is ready for calls</string>
+    <string name="ready_text">Calls ring while Parlor stays open in the background.</string>
+    <string name="error_bad_link">That doesn\'t look like a Parlor link. It should start with https://</string>
+    <string name="error_unreachable">Can\'t reach %1$s. Check the link, or ask the host whether the server is running.</string>
+</resources>

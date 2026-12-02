@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Parlor</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f2ea; --surface: #fffdf8; --text: #1d1c19; --muted: #6d695f;
+      --line: #e3ded1; --accent: #1c6b58; --accent-text: #fff; --danger: #c23b2a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121412; --surface: #1b1e1c; --text: #edebe4; --muted: #9c998f;
+        --line: #2b2f2c; --accent: #57c7a6; --accent-text: #08231b; --danger: #f0675a;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; display: grid; place-items: center; padding: 24px 16px;
+      background: var(--bg); color: var(--text);
+      font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    main { width: min(100%, 400px); text-align: center; }
+    svg { width: 56px; height: 56px; }
+    h1 { font-size: 2rem; letter-spacing: -0.02em; margin: 12px 0 4px; }
+    p { margin: 0; color: var(--muted); }
+    form { margin-top: 28px; text-align: left; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+    input {
+      width: 100%; font: inherit; color: inherit; background: var(--surface);
+      border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px;
+    }
+    button {
+      width: 100%; margin-top: 14px; font: inherit; font-weight: 600; cursor: pointer;
+      background: var(--accent); color: var(--accent-text);
+      border: none; border-radius: 999px; padding: 12px;
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .error { color: var(--danger); font-size: 0.92rem; margin-bottom: 12px; text-align: left; }
+    .hint { font-size: 0.88rem; margin-top: 16px; text-align: left; }
+  </style>
+</head>
+<body>
+  <main>
+    <svg viewBox="0 0 512 512" aria-hidden="true">
+      <rect width="512" height="512" rx="112" fill="#1c6b58"/>
+      <rect x="112" y="168" width="208" height="176" rx="44" fill="#f5f2ea"/>
+      <path d="M340 236l52-34c10-6 22 1 22 12v84c0 11-12 18-22 12l-52-34z" fill="#f5f2ea"/>
+      <circle cx="216" cy="256" r="34" fill="#1c6b58"/>
+    </svg>
+    <h1>Parlor</h1>
+    <p>Enter the link you were given by the person who hosts your calls.</p>
+
+    <form id="form">
+      <p id="error" class="error" role="alert" hidden></p>
+      <label for="url">Server link</label>
+      <input id="url" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false"
+             placeholder="https://…" required>
+      <button type="submit">Connect</button>
+      <p class="hint">You only do this once. If the host's link ever changes, you can enter the new one here.</p>
+    </form>
+  </main>
+
+  <script>
+    (() => {
+      const params = new URLSearchParams(location.search);
+      const input = document.getElementById('url');
+      const error = document.getElementById('error');
+      input.value = params.get('url') || '';
+      if (params.get('error')) {
+        error.textContent = params.get('error');
+        error.hidden = false;
+      }
+      document.getElementById('form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const value = input.value.trim();
+        if (value && window.parlorShell) window.parlorShell.connect(value);
+      });
+    })();
+  </script>
+</body>
+</html>

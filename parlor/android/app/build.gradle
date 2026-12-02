@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Without a keystore the APK is signed with a throwaway debug key: it installs
+// fine, but an update built on another machine cannot replace it (Android
+// requires the same key), so people would have to uninstall first. Set these
+// environment variables to sign every build with your own key instead.
+def keystorePath = System.getenv('PARLOR_KEYSTORE_FILE')
+
+android {
+    namespace 'app.parlor.calls'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'app.parlor.calls'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('PARLOR_VERSION_CODE') ?: '1') as int)
+        versionName '1.0.0'
+    }
+
+    // The "enter your server link" page is shared with the desktop app.
+    sourceSets {
+        main {
+            assets.srcDirs += ['../../shell']
+        }
+    }
+
+    signingConfigs {
+        if (keystorePath) {
+            release {
+                storeFile file(keystorePath)
+                storePassword System.getenv('PARLOR_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('PARLOR_KEY_ALIAS')
+                keyPassword System.getenv('PARLOR_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystorePath ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

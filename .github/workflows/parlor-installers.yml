@@ -1,0 +1,157 @@
+name: "Parlor installers"
+
+# Builds the Parlor installers (parlor/desktop, parlor/android) on real
+# Windows, macOS and Linux machines, installs the desktop ones, and checks that
+# the installed apps start and work. This workflow does not call Claude.
+on:
+  push:
+    paths:
+      - "parlor/**"
+      - ".github/workflows/parlor-installers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parlor-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Desktop apps (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-latest
+            name: macOS
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: parlor/desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - name: Run the server tests
+        working-directory: parlor
+        run: |
+          node --version
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Install the packaging tools
+        run: npm ci --no-audit --no-fund
+
+      - name: Download cloudflared to bundle with the server
+        run: npm run fetch-cloudflared
+
+      - name: Build the calling app installer
+        run: npm run dist:client
+
+      - name: Build the server installer
+        run: npm run dist:server
+
+      - name: Install both apps and try them (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "dist\client\Parlor-Setup.exe" -ArgumentList "/S" -Wait
+          Start-Process -FilePath "dist\server\Parlor-Server-Setup.exe" -ArgumentList "/S" -Wait
+          $programs = Join-Path $env:LOCALAPPDATA "Programs"
+          $client = Get-ChildItem $programs -Recurse -Filter "Parlor.exe" | Select-Object -First 1
+          $server = Get-ChildItem $programs -Recurse -Filter "Parlor Server.exe" | Select-Object -First 1
+          if (-not $client -or -not $server) { throw "The installers did not install the apps under $programs" }
+          Write-Host "Installed: $($client.FullName)"
+          Write-Host "Installed: $($server.FullName)"
+          node scripts/smoke.js --server $server.FullName --client $client.FullName --public
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install both apps and try them (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo installer -pkg dist/client/Parlor.pkg -target /
+          sudo installer -pkg dist/server/Parlor-Server.pkg -target /
+          codesign --verify --deep --strict "/Applications/Parlor.app"
+          codesign --verify --deep --strict "/Applications/Parlor Server.app"
+          lipo -archs "/Applications/Parlor.app/Contents/MacOS/Parlor"
+          node scripts/smoke.js \
+            --server "/Applications/Parlor Server.app/Contents/MacOS/Parlor Server" \
+            --client "/Applications/Parlor.app/Contents/MacOS/Parlor" \
+            --public
+
+      - name: Upload the Windows installers
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Parlor-Windows
+          path: |
+            parlor/desktop/dist/client/Parlor-Setup.exe
+            parlor/desktop/dist/server/Parlor-Server-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload the macOS installers
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Parlor-macOS
+          path: |
+            parlor/desktop/dist/client/Parlor.pkg
+            parlor/desktop/dist/server/Parlor-Server.pkg
+          if-no-files-found: error
+          compression-level: 0
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: parlor/android
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      # With the PARLOR_KEYSTORE_* repository secrets set, every build is signed
+      # with the same key, so updates install over older versions. Without them
+      # the APK is signed with a throwaway key.
+      - name: Build the APK
+        env:
+          PARLOR_VERSION_CODE: ${{ github.run_number }}
+          PARLOR_KEYSTORE_BASE64: ${{ secrets.PARLOR_KEYSTORE_BASE64 }}
+          PARLOR_KEYSTORE_PASSWORD: ${{ secrets.PARLOR_KEYSTORE_PASSWORD }}
+          PARLOR_KEY_ALIAS: ${{ secrets.PARLOR_KEY_ALIAS }}
+          PARLOR_KEY_PASSWORD: ${{ secrets.PARLOR_KEY_PASSWORD }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          if [ -n "$PARLOR_KEYSTORE_BASE64" ]; then
+            printf '%s' "$PARLOR_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/parlor.jks"
+            export PARLOR_KEYSTORE_FILE="$RUNNER_TEMP/parlor.jks"
+          fi
+          ./gradlew --no-daemon --console=plain assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk Parlor.apk
+
+      - name: Check the APK
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/aapt2" dump badging Parlor.apk | grep -E "^(package|sdkVersion|targetSdkVersion|application-label|uses-permission):"
+          "$tools/apksigner" verify --verbose Parlor.apk | grep -E "^Verifie[sd]"
+          unzip -l Parlor.apk | grep -q "assets/connect.html"
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Parlor-Android
+          path: parlor/android/Parlor.apk
+          if-no-files-found: error
+          compression-level: 0
