@@ -234,6 +234,16 @@ jobs:
       - name: Getting in from a phone, in the engine Safari uses
         run: ENGINE=webkit node test/mobile.js
 
+      # The server app's own window: the invite code it shows must be the one
+      # the server accepts, including straight after "Make a new code".
+      - name: Invite codes in the server app
+        working-directory: parlor/desktop
+        run: |
+          npm ci --no-audit --no-fund
+          node node_modules/electron/install.js
+          npm run prepare-core
+          xvfb-run -a node scripts/invite-check.js
+
   android:
     name: Android app
     runs-on: ubuntu-latest

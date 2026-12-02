@@ -203,6 +203,15 @@ input {
 
 input::placeholder { color: var(--muted); opacity: 0.8; }
 
+.version {
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: center;
+  margin-top: 18px;
+}
+
+.page .version { margin: 0; order: 99; }
+
 .shell-bar {
   margin-top: 18px;
   color: var(--muted);

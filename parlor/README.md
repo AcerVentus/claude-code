@@ -1,5 +1,7 @@
 # Parlor
 
+Version 1.0
+
 Self-hosted video calling. One person runs a small server on their computer;
 everyone else calls each other from a phone, tablet or computer.
 

@@ -11,7 +11,7 @@
   <header>
     <img src="../build/icon.png" alt="" width="36" height="36">
     <div>
-      <h1>Parlor Server</h1>
+      <h1>Parlor Server <span id="version" class="version"></span></h1>
       <p id="status" class="status"><span id="dot" class="dot"></span><span id="statusText">Starting…</span></p>
     </div>
   </header>
@@ -27,8 +27,19 @@
       <p id="message" class="notice" hidden></p>
       <div id="qrBox" class="qr" hidden>
         <img id="qr" alt="QR code for the link" width="168" height="168">
-        <p class="muted small">On a phone, point the camera at this instead of typing the link. Or, at the address above, people can choose <strong>Quick join</strong> and enter the invite code <strong id="codeShown"></strong> with their name.</p>
+        <p class="muted small">On a phone, point the camera at this instead of typing the link.</p>
       </div>
+      <div class="code-row">
+        <div>
+          <p class="muted small">Invite code in use right now</p>
+          <output id="codeShown" class="code"></output>
+        </div>
+        <button id="copyCode" class="btn" type="button">Copy</button>
+        <button id="newCode" class="btn" type="button">Make a new code</button>
+      </div>
+      <p class="muted small">Anyone joining types this code with their name (it is already inside the link and the QR code). Capitals and the dash do not matter.</p>
+      <p id="codeNote" class="notice" hidden></p>
+      <p id="wrongNote" class="muted small" hidden></p>
       <p id="linkNote" class="muted small"></p>
     </section>
 
@@ -47,8 +58,7 @@
           <span>Invite code</span>
           <input id="inviteCode" autocomplete="off" spellcheck="false" placeholder="Empty: anyone who finds the address can sign up">
         </label>
-        <button id="newCode" class="btn quiet left" type="button">Make a new code</button>
-        <p class="muted small">Needed to create an account. It is already inside the link above, so the people you send the link to never type it. Change it to stop that link working for new sign-ups.</p>
+        <p class="muted small">Set your own code here if you prefer, then Save. It takes effect at once, without restarting. Empty means anyone who finds the address can sign up.</p>
 
         <fieldset>
           <legend>Address</legend>

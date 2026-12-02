@@ -18,6 +18,10 @@ const { WebSocketServer } = require('ws');
 
 const scrypt = promisify(crypto.scrypt);
 
+// The version people see. The package files and the Android build carry the
+// same number; a test keeps them in step.
+const VERSION = '1.0';
+
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const COOKIE = 'parlor_sid';
 // Over https the cookie carries the __Host- prefix, which browsers only accept
@@ -185,6 +189,7 @@ function makeCounter(windowMs) {
   return {
     count: (key) => get(key).n,
     add: (key) => ++get(key).n,
+    reset: () => map.clear(),
   };
 }
 
@@ -242,7 +247,10 @@ function setupWebPush(dataDir) {
 
 function createApp(opts = {}) {
   const dataDir = opts.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
-  const inviteCode = opts.inviteCode ?? process.env.INVITE_CODE ?? '';
+  // Can be changed while the server runs (setInviteCode), so a host can hand
+  // out a new code without restarting anything.
+  let inviteCode = opts.inviteCode ?? process.env.INVITE_CODE ?? '';
+  const stats = { wrongInvite: 0 };
   const iceServers = opts.iceServers ?? parseIceServers(process.env.ICE_SERVERS);
   // With TURN_URLS and TURN_SECRET (coturn's "use-auth-secret"), each person
   // gets relay credentials that expire, instead of one shared password.
@@ -642,12 +650,13 @@ function createApp(opts = {}) {
 
   function checkInvite(given) {
     if (inviteCode && !safeEqual(normInvite(given), normInvite(inviteCode))) {
+      stats.wrongInvite += 1;
       throw new HttpError(403, 'That invite code is not right. Check it with the person who invited you, or ask them for a new link.');
     }
   }
 
   const routes = {
-    'GET /api/config': async ({ user }) => ({ inviteRequired: Boolean(inviteCode), signedIn: Boolean(user) }),
+    'GET /api/config': async ({ user }) => ({ inviteRequired: Boolean(inviteCode), signedIn: Boolean(user), version: VERSION }),
 
     // Join with a name and the invite code, nothing else. The person gets a
     // real identity that lasts on this device; they can add a password later
@@ -1152,7 +1161,15 @@ function createApp(opts = {}) {
     return new Promise((resolve) => server.close(resolve));
   }
 
-  return { server, store, close };
+  // Takes effect for the very next sign-up. People already signed in are not
+  // affected; earlier wrong guesses are forgotten.
+  function setInviteCode(code) {
+    inviteCode = String(code || '');
+    stats.wrongInvite = 0;
+    signupTries.reset();
+  }
+
+  return { server, store, close, setInviteCode, stats };
 }
 
 // ------------------------------------------------------------------- main
@@ -1198,7 +1215,7 @@ if (require.main === module) {
   let tunnel = null;
 
   app.server.listen(port, host, () => {
-    console.log(`\n  Parlor is running at http://localhost:${port}`);
+    console.log(`\n  Parlor v${VERSION} is running at http://localhost:${port}`);
     if (process.argv.includes('--tunnel')) {
       console.log('  Opening a public link…');
       tunnel = startTunnel({
@@ -1237,4 +1254,4 @@ if (require.main === module) {
   process.on('SIGTERM', shutdown);
 }
 
-module.exports = { createApp, startTunnel };
+module.exports = { createApp, startTunnel, VERSION };

@@ -617,10 +617,47 @@ test('invite code: forgiving about how it is typed; joining with just a name', a
   }
 });
 
+test('invite code: a new code works at once, without restarting the server', async () => {
+  const s = await start({ inviteCode: 'aaaa-bbbb' });
+  try {
+    assert.equal((await client(s.base).call('/api/quick-join', { name: 'One', inviteCode: 'aaaa-bbbb' })).status, 200);
+    assert.equal((await client(s.base).call('/api/quick-join', { name: 'Two', inviteCode: 'cccc-dddd' })).status, 403);
+    assert.equal(s.app.stats.wrongInvite, 1);
+
+    s.app.setInviteCode('cccc-dddd');
+    assert.equal(s.app.stats.wrongInvite, 0);
+    assert.equal((await client(s.base).call('/api/quick-join', { name: 'Two', inviteCode: 'CCCC DDDD' })).status, 200);
+    assert.equal((await client(s.base).call('/api/register', { username: 'three', password: 'password-one', inviteCode: 'cccc-dddd' })).status, 200);
+    assert.equal((await client(s.base).call('/api/quick-join', { name: 'Four', inviteCode: 'aaaa-bbbb' })).status, 403, 'the old code is dead');
+
+    // Clearing the code opens sign-up, and the page is told so.
+    s.app.setInviteCode('');
+    assert.equal((await client(s.base).call('/api/config')).body.inviteRequired, false);
+    assert.equal((await client(s.base).call('/api/register', { username: 'five', password: 'password-one' })).status, 200);
+  } finally {
+    await s.stop();
+  }
+});
+
 test('joining with just a name is only offered where there is an invite code', async () => {
   const s = await start();
   try {
     assert.equal((await client(s.base).call('/api/quick-join', { name: 'Sam' })).status, 404);
+  } finally {
+    await s.stop();
+  }
+});
+
+test('one version number everywhere', async () => {
+  const { VERSION } = require('../server');
+  assert.equal(VERSION, '1.0');
+  const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  assert.equal(JSON.parse(read('package.json')).version, `${VERSION}.0`);
+  assert.equal(JSON.parse(read('desktop/package.json')).version, `${VERSION}.0`);
+  assert.match(read('android/app/build.gradle'), new RegExp(`versionName '${VERSION}'`));
+  const s = await start();
+  try {
+    assert.equal((await client(s.base).call('/api/config')).body.version, VERSION);
   } finally {
     await s.stop();
   }

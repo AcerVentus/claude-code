@@ -303,7 +303,7 @@ function buildMenus() {
   if (!tray) {
     try {
       tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build', 'tray.png')));
-      tray.setToolTip('Parlor');
+      tray.setToolTip(`Parlor v${app.getVersion().replace(/\.0$/, '')}`);
       tray.on('click', showWindow);
     } catch {
       tray = null; // no system tray on this desktop

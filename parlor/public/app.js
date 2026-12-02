@@ -1775,6 +1775,7 @@
     try {
       const config = await api('/api/config');
       state.inviteRequired = config.inviteRequired;
+      for (const node of document.querySelectorAll('.version')) node.textContent = config.version ? `Parlor v${config.version}` : '';
       signedIn = config.signedIn;
     } catch {
       state.inviteRequired = false;

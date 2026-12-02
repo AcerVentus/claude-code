@@ -5,6 +5,7 @@
   const api = window.parlorServer;
   let formFilled = false;
   let qrFor = '';
+  let codeInUse = null;
 
   // A QR code of the share link, so a phone can open it without typing.
   function drawQr(url) {
@@ -48,6 +49,7 @@
   function render(model) {
     if (!model) return;
     const { state, settings } = model;
+    $('version').textContent = model.version ? `v${model.version}` : '';
     if (!formFilled) fillForm(settings);
 
     let status = 'Starting…';
@@ -72,7 +74,18 @@
     $('link').textContent = state.shareUrl || (state.tunnel === 'starting' ? 'Getting your link…' : 'No public link yet');
     $('copy').disabled = !state.shareUrl;
     drawQr(state.shareUrl);
-    $('codeShown').textContent = settings.inviteCode || '(none set)';
+    $('codeShown').textContent = settings.inviteCode || '(none: open to anyone)';
+    // Whenever the code changes, by the button or by Save, say plainly that it is live.
+    if (codeInUse !== null && codeInUse !== settings.inviteCode) {
+      $('codeNote').textContent = settings.inviteCode
+        ? `The code ${settings.inviteCode} is in use now. The old code, and links or QR codes made with it, no longer let new people in. People already signed in are not affected.`
+        : 'There is no invite code now: anyone who finds the address can sign up.';
+      $('codeNote').hidden = false;
+    }
+    codeInUse = settings.inviteCode;
+    $('copyCode').disabled = !settings.inviteCode;
+    $('wrongNote').hidden = !state.wrongInvite;
+    $('wrongNote').textContent = `A wrong invite code has been tried ${state.wrongInvite} time${state.wrongInvite === 1 ? '' : 's'} since this code was set.`;
     $('message').textContent = state.message;
     $('message').hidden = !state.message;
     $('linkNote').textContent = settings.mode === 'quick'
@@ -95,8 +108,17 @@
   $('openLocal').addEventListener('click', () => api.openLocal());
   $('openData').addEventListener('click', () => api.openData());
   $('newCode').addEventListener('click', async () => {
-    const code = await api.newCode();
-    if (code) $('inviteCode').value = code; // takes effect on Save
+    const model = await api.newCode();
+    if (!model) return;
+    formFilled = false; // show the new code in Settings too
+    render(model);
+  });
+  $('copyCode').addEventListener('click', () => {
+    api.copyCode();
+    $('copyCode').textContent = 'Copied';
+    setTimeout(() => {
+      $('copyCode').textContent = 'Copy';
+    }, 1500);
   });
 
   $('form').addEventListener('submit', async (event) => {

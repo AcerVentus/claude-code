@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('parlorServer', {
   save: (settings) => ipcRenderer.invoke('ui:save', settings),
   copyLink: () => ipcRenderer.send('ui:copy-link'),
   newCode: () => ipcRenderer.invoke('ui:new-code'),
+  copyCode: () => ipcRenderer.send('ui:copy-code'),
   openLocal: () => ipcRenderer.send('ui:open-local'),
   openData: () => ipcRenderer.send('ui:open-data'),
 });

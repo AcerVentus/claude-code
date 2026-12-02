@@ -15,7 +15,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { app, BrowserWindow, Menu, Tray, clipboard, ipcMain, nativeImage, net: webNet, powerSaveBlocker, safeStorage, shell } = require('electron');
 const CLOUDFLARED = require('./cloudflared.lock.json');
-const { createApp, startTunnel } = require('./core/server');
+const { createApp, startTunnel, VERSION } = require('./core/server');
 
 app.setName('Parlor Server');
 if (process.env.PARLOR_DATA_DIR) app.setPath('userData', process.env.PARLOR_DATA_DIR);
@@ -59,6 +59,7 @@ const state = {
   tunnel: 'off', // off | starting | up | error
   message: '',
   accounts: 0,
+  wrongInvite: 0, // sign-up attempts with a wrong code since the code was set
   shareUrl: '', // publicUrl plus the invite code, ready to send
 };
 
@@ -74,6 +75,13 @@ function friendlyCode() {
   const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
   const group = () => Array.from({ length: 4 }, () => letters[crypto.randomInt(letters.length)]).join('');
   return `${group()}-${group()}`;
+}
+
+function useInviteCode(code) {
+  settings.inviteCode = code;
+  saveSettings();
+  if (server) server.setInviteCode(code);
+  publish();
 }
 
 function loadSettings() {
@@ -133,6 +141,7 @@ function countAccounts() {
 
 function publish() {
   state.accounts = countAccounts();
+  state.wrongInvite = server ? server.stats.wrongInvite : 0;
   state.shareUrl = state.publicUrl && settings.inviteCode
     ? `${state.publicUrl}/#invite=${encodeURIComponent(settings.inviteCode)}`
     : state.publicUrl;
@@ -148,7 +157,7 @@ function publish() {
 // New sign-ups don't announce themselves; keep the count in the window current.
 function watchAccounts() {
   setInterval(() => {
-    if (countAccounts() !== state.accounts) publish();
+    if (countAccounts() !== state.accounts || (server && server.stats.wrongInvite !== state.wrongInvite)) publish();
   }, 5000).unref();
 }
 
@@ -157,6 +166,7 @@ function viewModel() {
     state,
     settings: { ...settings, tunnelToken: settings.tunnelToken ? '••••••••' : '' },
     hasToken: Boolean(settings.tunnelToken),
+    version: VERSION,
   };
 }
 
@@ -470,7 +480,18 @@ function setupIpc() {
     shell.openExternal(state.localUrl + invite);
   });
 
-  ipcMain.handle('ui:new-code', (event) => (fromUi(event) ? friendlyCode() : null));
+  // A new code is live the moment it is made: saved, applied to the running
+  // server, and reflected in the link and QR code. Nothing restarts, so the
+  // address stays the same.
+  ipcMain.handle('ui:new-code', (event) => {
+    if (!fromUi(event)) return null;
+    useInviteCode(friendlyCode());
+    return viewModel();
+  });
+
+  ipcMain.on('ui:copy-code', (event) => {
+    if (fromUi(event) && settings.inviteCode) clipboard.writeText(settings.inviteCode);
+  });
 
   ipcMain.on('ui:open-data', (event) => {
     if (fromUi(event)) shell.openPath(path.join(userData(), 'data'));
@@ -493,9 +514,13 @@ function setupIpc() {
     const typed = String(input.tunnelToken || '').trim();
     if (typed && !/^•+$/.test(typed)) next.tunnelToken = typed;
 
-    const restart = ['mode', 'inviteCode', 'publicUrl', 'tunnelToken', 'publicStun'].some((key) => next[key] !== settings[key]);
+    // The invite code is applied to the running server; everything else here
+    // needs the server (and with the free link, its address) to start over.
+    const restart = ['mode', 'publicUrl', 'tunnelToken', 'publicStun'].some((key) => next[key] !== settings[key]);
+    const codeChanged = next.inviteCode !== settings.inviteCode;
     settings = next;
     saveSettings();
+    if (codeChanged && server && !restart) server.setInviteCode(settings.inviteCode);
     applyKeepAwake();
     app.setLoginItemSettings({ openAtLogin: settings.openAtLogin, args: ['--hidden'] });
     if (restart) {
