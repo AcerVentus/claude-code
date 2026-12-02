@@ -178,6 +178,10 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-34;google_apis;x86_64"
+          # The tool that creates the virtual phone and the emulator disagree
+          # about the default folder, so name it for both.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           ls -l /dev/kvm
           echo "Downloading the system image…"
           (yes || true) | timeout 600 "$sdk/sdkmanager" --install "$image" emulator platform-tools > /dev/null
