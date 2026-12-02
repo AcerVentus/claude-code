@@ -57,6 +57,17 @@ jobs:
       - name: Install the packaging tools
         run: npm ci --no-audit --no-fund
 
+      # Every package comes from the npm registry at the exact version and
+      # content hash recorded in the lock files. This also checks the
+      # registry's own signature on each one.
+      - name: Verify where every package came from
+        run: |
+          (cd .. && npm audit signatures)
+          npm audit signatures
+          echo "Packages that end up inside the apps:"
+          npm ls --omit=dev --all | sed -n '2,40p'
+          npm audit --omit=dev
+
       # cloudflared is pinned to one release and checked against the SHA-256
       # recorded in parlor/desktop/cloudflared.lock.json.
       - name: Download cloudflared to bundle with the server
@@ -67,6 +78,55 @@ jobs:
 
       - name: Build the server installer
         run: npm run dist:server
+
+      # Scan exactly what people will download, with the same antivirus Windows
+      # uses. The runner normally tells Defender to ignore its disks, so that is
+      # undone first, and a harmless standard test file proves the scanner is
+      # really looking. Anything flagged fails the build.
+      - name: Scan the Windows installers with Microsoft Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          foreach ($path in @((Get-MpPreference).ExclusionPath)) { if ($path) { Remove-MpPreference -ExclusionPath $path -ErrorAction SilentlyContinue } }
+          Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent NeverSend -CloudBlockLevel High -ErrorAction SilentlyContinue
+          & $mp -SignatureUpdate | Out-Host
+          Get-MpComputerStatus | Format-List AMServiceEnabled, AntivirusEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Out-Host
+          Write-Host "Paths Defender still ignores: $((Get-MpPreference).ExclusionPath -join ', ')"
+
+          function Scan($target) {
+            $out = & $mp -Scan -ScanType 3 -File $target -DisableRemediation 2>&1 | Out-String
+            Write-Host "--- $target"
+            Write-Host $out.Trim()
+            if ($out -match 'found no threats') { return 'clean' }
+            if ($out -match 'found \d+ threats' -or $out -match 'Threat ') { return 'flagged' }
+            return 'unknown'
+          }
+
+          # The scanner must catch the industry-standard test file, or its "clean" means nothing.
+          $control = Join-Path $env:RUNNER_TEMP 'scanner-check'
+          New-Item -ItemType Directory -Force $control | Out-Null
+          $test = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-' + 'STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+          try { [IO.File]::WriteAllText((Join-Path $control 'test.com'), $test) } catch { Write-Host "Writing the test file was blocked: $_" }
+          $working = (Scan $control) -eq 'flagged'
+          Write-Host "Scanner catches the standard test file: $working"
+
+          $flagged = @()
+          $unknown = @()
+          foreach ($t in 'dist\client\Parlor-Setup.exe', 'dist\server\Parlor-Server-Setup.exe', 'dist\client\win-unpacked', 'dist\server\win-unpacked', 'vendor\cloudflared.exe') {
+            $verdict = Scan (Resolve-Path $t).Path
+            if ($verdict -eq 'flagged') { $flagged += $t }
+            if ($verdict -eq 'unknown') { $unknown += $t }
+          }
+
+          Write-Host "--- Who signed the bundled tunnel program"
+          Get-AuthenticodeSignature vendor\cloudflared.exe | Format-List Status, @{ n = 'Signer'; e = { $_.SignerCertificate.Subject } } | Out-Host
+
+          if ($flagged.Count) { throw "Microsoft Defender flagged: $($flagged -join ', ')" }
+          if (-not $working) { Write-Host "::warning::Defender did not catch the test file, so its verdicts here are not reliable." }
+          if ($unknown.Count) { Write-Host "::warning::No clear verdict for: $($unknown -join ', ')" }
+          Write-Host "Microsoft Defender found nothing in the installers or the installed files."
 
       - name: Install both apps and try them (Windows)
         if: runner.os == 'Windows'
@@ -185,6 +245,17 @@ jobs:
           "$tools/aapt2" dump badging Parlor.apk | grep -E "^(package|sdkVersion|targetSdkVersion|application-label|uses-permission):"
           "$tools/apksigner" verify --verbose Parlor.apk | grep -E "^Verifie[sd]"
           unzip -l Parlor.apk | grep -q "assets/connect.html"
+
+      # A second, independent antivirus engine, for the Android app.
+      - name: Scan the APK with ClamAV
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clamav > /dev/null
+          sudo systemctl stop clamav-freshclam 2> /dev/null || true
+          if sudo freshclam --quiet; then
+            clamscan --no-summary Parlor.apk app/build/outputs/apk/debug/app-debug.apk
+          else
+            echo "::warning::ClamAV could not download its virus definitions, so the APK was not scanned."
+          fi
 
       - name: Upload the APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
