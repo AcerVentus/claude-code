@@ -9,9 +9,11 @@ everyone else calls each other from a phone, tablet or computer.
   it, type their name, and call you from their browser: no account, no install.
 - **Video and voice calls** with mute, camera on/off and front/back camera
   switching. Every device you are signed in on rings.
-- **End-to-end encrypted.** Audio and video go directly between the two
-  devices, and each call checks that nobody altered its setup on the way.
-  See [Encryption](#encryption).
+- **End-to-end encrypted.** Audio and video are encrypted between the two
+  devices; nobody carrying the call can see or hear it. Compare a short code
+  once to be certain who is on the other end. See [Encryption](#encryption).
+- **Private by design.** No analytics, no accounts with anyone but your own
+  server. See [What leaves your devices](#what-leaves-your-devices-and-to-whom).
 - **Apps for every platform**, or no app at all: everything also works in a
   normal browser.
 
@@ -37,6 +39,7 @@ Share → Add to Home Screen.
 
 1. Install and open **Parlor Server**. After a few seconds it shows a link.
 2. Send that link to the people you want to call. That is all the setup there is.
+   The link lets its holder create an account, so send it only to them.
 
 The window also has **Open** (use Parlor yourself on that computer) and
 **Settings** (invite code, a permanent address, keep the computer awake, start at
@@ -63,6 +66,12 @@ system warns once before installing:
   System Settings → Privacy & Security → **Open Anyway**.
 - **Android:** allow your browser or file manager to "install unknown apps"
   when asked.
+
+Each build also publishes the SHA-256 checksum of every installer
+(`SHA256SUMS.txt`, `Parlor.apk.sha256`), so you can check that a file someone
+forwarded you is the one that was built. The cloudflared program bundled in the
+server installer is pinned to one release and verified by checksum
+(`desktop/cloudflared.lock.json`).
 
 Android only installs an update over an existing app if both were signed with
 the same key. Builds are signed with a throwaway key unless you add the
@@ -91,46 +100,87 @@ Whoever opens it sees "Call *your name*", types their own name, and rings you
 on all your devices. You see who is calling and that they are a guest; accept or
 decline as usual.
 
-- A guest can ring you and nothing else: they cannot see your contacts or call
-  anyone else, and they disappear after the visit.
-- Someone who already has an account and opens your link is added to your
-  contacts straight away instead.
+- A guest can ring you and nothing else: they cannot see your contacts, whether
+  you are online, or call anyone else, and they disappear after the visit.
+- Someone who already has an account and opens your link sends you a contact
+  request instead. You still decide.
 - **Replace link** makes a new one and kills the old; **Turn off** removes it.
   Anyone holding the link can ring you, so treat it like a phone number.
 
+## Who can sign up
+
+The link the server app shows carries an invite code (`…/#invite=CODE`).
+People who open that link can create an account without typing anything extra.
+Someone who only learns the server's address, for instance from a call link,
+cannot. Change the code in Settings to stop an old link working for new
+sign-ups; clear it to let anyone who finds the address sign up.
+
+Under **Account and security** on the contacts screen, each person can change
+their password (which signs out their other devices) or sign out everywhere.
+
 ## Encryption
 
-**Calls are end-to-end encrypted.** Audio and video are encrypted on one device
-and can only be decrypted on the other (WebRTC's DTLS-SRTP, which cannot be
-switched off). They normally travel directly between the two devices; if a TURN
-relay is needed it only ever carries the encrypted stream.
+**What is always true.** Audio and video are encrypted on one device and
+decrypted on the other (WebRTC's DTLS-SRTP, which cannot be switched off).
+Nobody who merely carries the call, including the server, Cloudflare, a TURN
+relay and the networks in between, can see or hear it.
 
-Encryption alone does not prove who is on the other end, because the two devices
-learn each other's encryption fingerprints through the server. So Parlor adds:
+**What takes one step from you.** Encryption does not by itself prove who is on
+the other end: the two devices learn each other's keys through the server, so
+whoever controls that path could put themselves in the middle. Parlor handles
+that the way Signal and WhatsApp do:
 
-- Every device creates its own signing key that never leaves it (the browser
-  will not even let the page read it out).
-- Each side signs its fingerprints for that one call; the other side checks the
-  signature before connecting. If the call setup was altered on the way, the
-  call is **blocked**, not connected.
-- Each device remembers the keys it has seen for each contact and tells you
-  whether this is the same device as on earlier calls.
-- During a call, tap **End-to-end encrypted** to see a 40-digit code. Read it
-  out to each other: if it matches on both screens, nobody is in the middle.
-  This is the check that covers a first call or a new device.
+- Every device has its own signing key that never leaves it. Each side signs
+  its call setup; a setup that was altered on the way does not verify and the
+  call is **blocked**.
+- During a call, tap the encryption badge to see a 40-digit code. Read it out
+  to each other. If it matches, press **The codes match**: that device is now
+  *verified*, and the badge says so on every later call.
+- Until you do that, the badge says **Encrypted · not verified**. The call is
+  encrypted, but you are trusting that nobody swapped the keys the first time.
+- If a contact you have called before turns up with a different key, Parlor
+  stops **before connecting** and asks. That is what a new phone looks like,
+  and also what an attempt to listen in looks like.
+- After connecting, Parlor also asks the browser which certificate the other
+  end really used, and hangs up if it is not the one that was signed. (Browsers
+  that do not report this are covered by the signature check alone.)
 
-What this does not cover, so you can judge it for yourself:
+Limits you should know about:
 
-- **Everything except call audio and video goes to the host's server:** sign-in,
-  contact lists, who calls whom and when. It is encrypted in transit (HTTPS),
-  but the host's computer sees it, and so does whoever terminates the HTTPS
-  connection. With the Cloudflare options above, that is Cloudflare.
-- **The app itself is delivered by the server.** Like any web-based app,
-  whoever controls the server or that HTTPS connection could in principle
-  deliver an altered app. To keep third parties out of that path entirely, use
-  "My own setup" with HTTPS ending on your own computer (Tailscale Funnel works
-  this way, as does your own domain with a certificate and port forwarding).
-- Passwords are stored only as scrypt hashes; session tokens only as hashes.
+- Guests from call links are never "verified": there is no earlier call to
+  compare with. Compare the code if it matters.
+- With the free link, the address changes on every restart, and browsers keep
+  keys per address. Every call after a restart is a "first call" again. Use a
+  permanent address if you rely on verification.
+- The app itself is delivered by the server. Like any web-based app, whoever
+  controls the server or its HTTPS connection could deliver an altered app. To
+  keep third parties out of that path entirely, use "My own setup" with HTTPS
+  ending on your own computer (Tailscale Funnel works this way).
+
+## What leaves your devices, and to whom
+
+Nothing in Parlor reports to its author or to any analytics service. These are
+all the outside parties involved:
+
+| Who | What they receive | Avoidable? |
+| --- | --- | --- |
+| **The host's server** | Accounts (passwords only as scrypt hashes), contact lists, who calls whom and when, call setup messages including network addresses. Not call audio or video. | No: that is the server's job. Run it yourself. |
+| **Cloudflare**, with either tunnel option | Everything sent to the server passes through Cloudflare, which decrypts and re-encrypts it: sign-ins, contact lists, call setup. Not call audio or video. | Yes: "My own setup" with HTTPS ending on your computer. |
+| **Google and Cloudflare STUN servers** | The public network address of each device, at the start of each call. Nothing else. | Yes: untick the helper-servers box in Settings (or `ICE_SERVERS='[]'`). Most calls between different networks will then need a TURN relay. |
+| **The person you are talking to** | Your network address, once the call is accepted. This is how a direct call works. | Yes: `ICE_RELAY_ONLY=1` with a TURN relay sends everything through the relay instead. |
+| **A TURN relay**, if you set one up | Both network addresses and the encrypted call. | It is optional. |
+| **Browser push services** (Google, Mozilla, Apple, Microsoft) | When a browser user turns on notifications: an encrypted message per call, and its timing. They cannot read the caller's name. The desktop and Android apps do not use these. | Yes: do not turn on notifications. |
+| **Your operating system** | Caller names in notifications. Windows and macOS check unsigned installers against their own services. | Not from inside Parlor. |
+
+The desktop apps turn off the one background request Chromium would otherwise
+make (downloading spelling dictionaries from Google). The Android app opts out
+of the system web view's usage statistics and Safe Browsing lookups. The
+desktop app asks before a server may use the camera and microphone, and never
+grants them while its window is hidden.
+
+Data on disk: the server keeps `db.json` (accounts, contacts, call-link tokens,
+hashed sessions) readable only by your user account. The server app keeps the
+tunnel token in the system keychain where there is one.
 
 ## When calls won't connect: add a TURN relay
 
@@ -138,8 +188,10 @@ Devices try to connect directly. That works on most home and mobile networks,
 but some (many corporate networks, some mobile carriers) block it, and the call
 sits on "Connecting…" and then gives up. A TURN relay fixes this by forwarding
 the still-encrypted media. Use a hosted TURN service (several have free tiers)
-or run your own [coturn](https://github.com/coturn/coturn), then start the
-server with its details in the `ICE_SERVERS` environment variable:
+or run your own [coturn](https://github.com/coturn/coturn). With coturn, prefer
+`TURN_URLS` and `TURN_SECRET` (below), which give each person credentials that
+expire. A fixed username and password in `ICE_SERVERS` also works, but is
+handed to everyone who signs in and to every call-link guest:
 
 ```bash
 ICE_SERVERS='[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:turn.example.com:3478","username":"USER","credential":"PASSWORD"}]' npm run tunnel
@@ -164,8 +216,10 @@ which must be installed. `npm start` runs without a tunnel at
 | --- | --- | --- |
 | `PORT` | `3000` | Port to listen on. |
 | `HOST` | `127.0.0.1` | Address to listen on. The default accepts connections only from this machine, which is what a tunnel needs. |
-| `INVITE_CODE` | none | If set, creating an account requires this code. Call links still work without it. |
-| `ICE_SERVERS` | public STUN | JSON array of STUN/TURN servers, as above. |
+| `INVITE_CODE` | none | If set, creating an account requires this code (share `https://your-address/#invite=CODE`). Call links still work without it. The server app sets one by itself. |
+| `ICE_SERVERS` | public STUN | JSON array of STUN/TURN servers, as above. `[]` contacts none. |
+| `TURN_URLS`, `TURN_SECRET` | none | A coturn server using `use-auth-secret`. Each person gets relay credentials that expire, instead of one shared password that every guest would also receive. Example: `TURN_URLS=turn:turn.example.com:3478`. |
+| `ICE_RELAY_ONLY` | off | `1` sends all call media through the TURN relay, so the two people never learn each other's network address. |
 | `TUNNEL_TOKEN` | none | A Cloudflare tunnel token; `npm run tunnel` then serves that tunnel's fixed address. |
 | `PUBLIC_URL` | none | The address people reach the server on, used to build call links when you browse from the host itself. |
 | `DATA_DIR` | `./data` | Where accounts and contacts are stored. Back this folder up; delete it to start over. |
@@ -190,8 +244,9 @@ npm test
 ```
 
 runs the server tests. `npm run test:e2e` drives real browsers through sign-up,
-contacts, live calls, the encryption checks (including an attempted
-interception that must be blocked) and a guest joining by link; it needs
+contacts, live calls, the encryption checks (an altered call that must be
+blocked, a contact appearing under a new key, verifying by code), a guest
+joining by link, and two people calling each other at once; it needs
 Playwright (`npm install --no-save playwright && npx playwright install chromium`).
 
 The installer workflow goes further on each platform: it installs the Windows

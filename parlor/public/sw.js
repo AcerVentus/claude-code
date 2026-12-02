@@ -18,7 +18,7 @@ self.addEventListener('push', (event) => {
   const options = { icon: '/icon-192.png', badge: '/icon-192.png', data };
 
   if (data.kind === 'ring') {
-    title = `${name} is calling`;
+    title = `${name}${data.guest ? ' (guest)' : ''} is calling`;
     options.body = `Incoming ${data.video ? 'video' : 'voice'} call — tap to answer`;
     options.tag = `call-${data.callId}`;
     options.renotify = true;
@@ -27,6 +27,11 @@ self.addEventListener('push', (event) => {
   } else if (data.kind === 'missed') {
     title = `Missed call from ${name}`;
     options.tag = `call-${data.callId}`; // replaces the ringing notification
+  } else if (data.kind === 'answered' || data.kind === 'declined') {
+    // The call was dealt with on another device: quietly replace the ringing notification.
+    title = data.kind === 'answered' ? `Call from ${name} answered on another device` : `Call from ${name} declined`;
+    options.tag = `call-${data.callId}`;
+    options.silent = true;
   } else if (data.kind === 'request') {
     title = `${name} wants to connect`;
     options.body = 'Open Parlor to accept.';

@@ -20,6 +20,10 @@ const scrypt = promisify(crypto.scrypt);
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const COOKIE = 'parlor_sid';
+// Over https the cookie carries the __Host- prefix, which browsers only accept
+// for this exact host with the Secure flag, so nothing else can set or read it.
+const SECURE_COOKIE = '__Host-parlor_sid';
+const MAX_SOCKETS_PER_USER = 8;
 const SESSION_MAX_AGE_S = 60 * 60 * 24 * 365;
 const GUEST_MAX_AGE_S = 60 * 60 * 12;
 const RING_TIMEOUT_MS = 45_000;
@@ -59,7 +63,9 @@ class Store {
     if (fs.existsSync(this.file)) {
       Object.assign(this.data, JSON.parse(fs.readFileSync(this.file, 'utf8')));
     }
-    this.byName = new Map(Object.values(this.data.users).map((u) => [u.username, u]));
+    this.byName = new Map(
+      Object.values(this.data.users).filter((u) => !u.guest).map((u) => [u.username, u]),
+    );
     this.timer = null;
   }
 
@@ -71,14 +77,26 @@ class Store {
     clearTimeout(this.timer);
     this.timer = null;
     const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 });
-    fs.renameSync(tmp, this.file);
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 });
+      fs.renameSync(tmp, this.file);
+    } catch (err) {
+      // Disk full, or the file is briefly locked by a backup or antivirus tool.
+      // Keep serving from memory and try again shortly.
+      console.error(`Could not save ${this.file}: ${err.message}`);
+      this.timer = setTimeout(() => this.flush(), 5000);
+      this.timer.unref();
+    }
   }
 }
 
 // ---------------------------------------------------------------- helpers
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+// Look something up by a key that came from a request, without ever reaching
+// built-in properties such as "__proto__" or "constructor".
+const own = (obj, key) => (typeof key === 'string' && Object.hasOwn(obj, key) ? obj[key] : undefined);
 const newId = () => crypto.randomBytes(9).toString('base64url');
 const publicUser = (u) => ({
   id: u.id,
@@ -106,7 +124,7 @@ function parseIceServers(raw) {
   if (!raw) return DEFAULT_ICE;
   try {
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length) return parsed;
+    if (Array.isArray(parsed)) return parsed; // an empty list means "contact no outside servers"
   } catch {
     /* fall through */
   }
@@ -118,13 +136,15 @@ function isLoopback(addr) {
   return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
 }
 
-// Behind a local tunnel every request arrives from loopback, so use the
-// address the tunnel reports. Direct connections can't spoof this.
+// Behind a local tunnel or proxy every request arrives from loopback, so use
+// the address it reports. Proxies append the real address to the end of
+// X-Forwarded-For; anything before it was supplied by the client and cannot be
+// trusted. Direct connections can't spoof any of this.
 function clientIp(req) {
   const addr = req.socket.remoteAddress || '';
   if (isLoopback(addr)) {
-    const fwd = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'];
-    if (fwd) return String(fwd).split(',')[0].trim();
+    const fwd = req.headers['x-forwarded-for'] || req.headers['cf-connecting-ip'];
+    if (fwd) return String(fwd).split(',').pop().trim();
   }
   return addr;
 }
@@ -219,7 +239,15 @@ function setupWebPush(dataDir) {
 function createApp(opts = {}) {
   const dataDir = opts.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
   const inviteCode = opts.inviteCode ?? process.env.INVITE_CODE ?? '';
-  const iceServers = opts.iceServers || parseIceServers(process.env.ICE_SERVERS);
+  const iceServers = opts.iceServers ?? parseIceServers(process.env.ICE_SERVERS);
+  // With TURN_URLS and TURN_SECRET (coturn's "use-auth-secret"), each person
+  // gets relay credentials that expire, instead of one shared password.
+  const turn = opts.turn ?? (process.env.TURN_URLS && process.env.TURN_SECRET
+    ? { urls: process.env.TURN_URLS.split(',').map((u) => u.trim()).filter(Boolean), secret: process.env.TURN_SECRET }
+    : null);
+  // Send all media through the relay, so the two people never learn each
+  // other's network address. Needs a TURN server.
+  const relayOnly = opts.relayOnly ?? process.env.ICE_RELAY_ONLY === '1';
   // The address people reach this server on, when the host knows it (a tunnel
   // link, say). Call links are built from it.
   const getPublicUrl = opts.getPublicUrl || (() => process.env.PUBLIC_URL || '');
@@ -233,6 +261,7 @@ function createApp(opts = {}) {
 
   const loginFails = makeCounter(10 * 60 * 1000);
   const signups = makeCounter(60 * 60 * 1000);
+  const signupTries = makeCounter(60 * 60 * 1000);
   const guestJoins = makeCounter(60 * 60 * 1000);
 
   const sockets = new Map(); // userId -> Set<WebSocket>
@@ -262,14 +291,26 @@ function createApp(opts = {}) {
     }
   }
 
+  function iceServersFor(user) {
+    if (!turn) return iceServers;
+    const username = `${Math.floor(Date.now() / 1000) + 6 * 60 * 60}:${user.id}`;
+    const credential = crypto.createHmac('sha1', turn.secret).update(username).digest('base64');
+    return [...iceServers, { urls: turn.urls, username, credential }];
+  }
+
   function stateFor(user) {
     const users = (ids) => ids.map((id) => db.users[id]).filter(Boolean).map(publicUser);
     return {
       user: publicUser(user),
-      contacts: users(contactsOf(user.id)).map((c) => ({ ...c, online: isOnline(c.id) })),
+      // A guest gets no view of the host beyond their name: not their presence.
+      contacts: user.guest ? [] : users(contactsOf(user.id)).map((c) => ({ ...c, online: isOnline(c.id) })),
       incoming: users(db.requests.filter((r) => r.to === user.id).map((r) => r.from)),
-      outgoing: users(db.requests.filter((r) => r.from === user.id).map((r) => r.to)),
-      iceServers,
+      // Until a request is accepted, the person asking sees only the username
+      // they typed, not the other person's display name.
+      outgoing: users(db.requests.filter((r) => r.from === user.id).map((r) => r.to))
+        .map((u) => ({ id: u.id, username: u.username, displayName: u.username })),
+      iceServers: iceServersFor(user),
+      relayOnly,
       vapidPublicKey: push ? push.publicKey : null,
       link: user.guest ? null : linkOf(user.id),
       publicUrl: getPublicUrl(),
@@ -357,12 +398,13 @@ function createApp(opts = {}) {
     sendSock(call.fromSock, msg);
     if (call.state === 'ringing') {
       sendUser(call.to, msg);
-      if (call.pushed && reason !== 'declined') {
-        // Same tag as the ring notification, so this replaces it.
+      if (call.pushed) {
+        // Same tag as the ring notification, so this replaces it on devices
+        // that were rung while closed.
         pushTo(
           call.to,
-          { kind: 'missed', callId: call.id, name: db.users[call.from].displayName },
-          { TTL: 24 * 60 * 60 },
+          { kind: reason === 'declined' ? 'declined' : 'missed', callId: call.id, name: db.users[call.from].displayName },
+          { TTL: reason === 'declined' ? 60 : 24 * 60 * 60 },
         );
       }
     } else {
@@ -376,7 +418,7 @@ function createApp(opts = {}) {
     if (typeof callId !== 'string' || !/^[\w-]{8,64}$/.test(callId) || calls.has(callId)) return;
 
     const from = ws.userId;
-    const target = db.users[msg.to];
+    const target = own(db.users, msg.to);
     if (!target || !areContacts(from, target.id)) return fail('unavailable');
     if (userCall.has(from)) return fail('busy-self');
     if (userCall.has(target.id)) return fail('busy');
@@ -408,7 +450,7 @@ function createApp(opts = {}) {
     if (!hasVisibleSocket(target.id)) {
       call.pushed = pushTo(
         target.id,
-        { kind: 'ring', callId, name: db.users[from].displayName, video: call.video },
+        { kind: 'ring', callId, name: db.users[from].displayName, video: call.video, guest: Boolean(db.users[from].guest) },
         { TTL: Math.ceil(ringTimeoutMs / 1000), urgency: 'high' },
       );
     }
@@ -435,6 +477,9 @@ function createApp(opts = {}) {
         call.state = 'active';
         call.toSock = ws;
         sendSock(call.fromSock, { type: 'accepted', callId: call.id });
+        if (call.pushed) {
+          pushTo(call.to, { kind: 'answered', callId: call.id, name: db.users[call.from].displayName }, { TTL: 60 });
+        }
         for (const other of socketsOf(me)) {
           if (other !== ws) sendSock(other, { type: 'ended', callId: call.id, reason: 'elsewhere' });
         }
@@ -485,13 +530,21 @@ function createApp(opts = {}) {
     const id = ws.userId;
     const wasOnline = isOnline(id);
     if (!sockets.has(id)) sockets.set(id, new Set());
-    sockets.get(id).add(ws);
+    const mine = sockets.get(id);
+    // One person on a handful of devices is normal; hundreds of connections is not.
+    while (mine.size >= MAX_SOCKETS_PER_USER) {
+      const oldest = mine.values().next().value;
+      mine.delete(oldest);
+      oldest.close(4008, 'too many connections');
+    }
+    mine.add(ws);
     if (!wasOnline) broadcastPresence(id, true);
 
     const call = calls.get(userCall.get(id));
+    const me = db.users[id];
     sendSock(ws, {
       type: 'hello',
-      online: contactsOf(id).filter(isOnline),
+      online: me && me.guest ? [] : contactsOf(id).filter(isOnline),
       incoming: call && call.to === id && call.state === 'ringing' ? callInfo(call, id) : null,
     });
   }
@@ -516,12 +569,44 @@ function createApp(opts = {}) {
 
   // ----------------------------------------------------------------- auth
 
-  function sessionUser(req) {
-    const token = parseCookies(req.headers.cookie)[COOKIE];
+  const cookieName = (req) => (isHttps(req) ? SECURE_COOKIE : COOKIE);
+
+  // Who is asking, and under which session. Sessions end after a fixed time
+  // (a year; twelve hours for guests) even if the browser keeps the cookie.
+  function sessionOf(req) {
+    const token = parseCookies(req.headers.cookie)[cookieName(req)];
     if (!token) return null;
-    const session = db.sessions[sha256(token)];
+    const key = sha256(token);
+    const session = own(db.sessions, key);
     if (!session) return null;
-    return db.users[session.userId] || null;
+    const user = own(db.users, session.userId);
+    const maxAge = (user && user.guest ? GUEST_MAX_AGE_S : SESSION_MAX_AGE_S) * 1000;
+    if (!user || Date.now() - session.at > maxAge) {
+      delete db.sessions[key];
+      store.save();
+      return null;
+    }
+    return { key, user };
+  }
+
+  function sessionUser(req) {
+    const session = sessionOf(req);
+    return session ? session.user : null;
+  }
+
+  // Ends sessions and disconnects whatever is signed in with them.
+  function endSessions(shouldEnd) {
+    const ended = new Set();
+    for (const [key, session] of Object.entries(db.sessions)) {
+      if (shouldEnd(key, session)) {
+        delete db.sessions[key];
+        ended.add(key);
+      }
+    }
+    if (ended.size) store.save();
+    for (const ws of wss.clients) {
+      if (ended.has(ws.sessionKey)) ws.close(4001, 'signed out');
+    }
   }
 
   function startSession(req, res, user) {
@@ -532,7 +617,7 @@ function createApp(opts = {}) {
   }
 
   function setCookie(req, res, value, maxAge) {
-    const parts = [`${COOKIE}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
+    const parts = [`${cookieName(req)}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
     if (isHttps(req)) parts.push('Secure');
     res.setHeader('Set-Cookie', parts.join('; '));
   }
@@ -555,7 +640,10 @@ function createApp(opts = {}) {
 
     'POST /api/register': async ({ req, res, body }) => {
       const ip = clientIp(req);
-      if (signups.count(ip) >= 10) throw new HttpError(429, 'Too many new accounts from this network. Try again later.');
+      // Counts failed tries too, so neither usernames nor the invite code can be guessed at speed.
+      if (signupTries.add(ip) > 40 || signups.count(ip) >= 10) {
+        throw new HttpError(429, 'Too many new accounts from this network. Try again later.');
+      }
       const username = String(body.username || '').trim().toLowerCase();
       const password = String(body.password || '');
       if (!/^[a-z0-9_]{3,20}$/.test(username)) {
@@ -590,7 +678,11 @@ function createApp(opts = {}) {
     'POST /api/login': async ({ req, res, body }) => {
       const ip = clientIp(req);
       const username = String(body.username || '').trim().toLowerCase();
-      if (loginFails.count(`ip:${ip}`) >= 20 || loginFails.count(`u:${username}`) >= 10) {
+      if (
+        loginFails.count(`ip:${ip}`) >= 20 ||
+        loginFails.count(`pair:${ip}|${username}`) >= 10 ||
+        loginFails.count(`u:${username}`) >= 200
+      ) {
         throw new HttpError(429, 'Too many attempts. Wait a few minutes and try again.');
       }
       const user = store.byName.get(username);
@@ -598,6 +690,7 @@ function createApp(opts = {}) {
       const hash = await hashPassword(String(body.password || ''), user ? user.salt : 'no-such-user');
       if (!user || !safeEqual(hash, user.hash)) {
         loginFails.add(`ip:${ip}`);
+        loginFails.add(`pair:${ip}|${username}`);
         loginFails.add(`u:${username}`);
         throw new HttpError(401, 'Wrong username or password.');
       }
@@ -607,12 +700,39 @@ function createApp(opts = {}) {
 
     'POST /api/logout': async ({ req, res, user }) => {
       if (user && user.guest) removeGuest(user.id);
-      const token = parseCookies(req.headers.cookie)[COOKIE];
+      const token = parseCookies(req.headers.cookie)[cookieName(req)];
       if (token) {
-        delete db.sessions[sha256(token)];
-        store.save();
+        const mine = sha256(token);
+        endSessions((key) => key === mine);
       }
       setCookie(req, res, '', 0);
+      return {};
+    },
+
+    // Signs this person out on every device, including this one.
+    'POST /api/logout-all': async ({ req, res, user }) => {
+      endSessions((_key, session) => session.userId === user.id);
+      setCookie(req, res, '', 0);
+      return {};
+    },
+
+    // Changing the password signs out every other device.
+    'POST /api/password': async ({ req, user, body }) => {
+      if (loginFails.count(`pw:${user.id}`) >= 10) {
+        throw new HttpError(429, 'Too many attempts. Wait a few minutes and try again.');
+      }
+      const next = String(body.next || '');
+      if (next.length < 8 || next.length > 200) throw new HttpError(400, 'Use a password of at least 8 characters.');
+      const current = await hashPassword(String(body.current || ''), user.salt);
+      if (!safeEqual(current, user.hash)) {
+        loginFails.add(`pw:${user.id}`);
+        throw new HttpError(403, 'That is not your current password.');
+      }
+      user.salt = crypto.randomBytes(16).toString('hex');
+      user.hash = await hashPassword(next, user.salt);
+      store.save();
+      const keep = sessionOf(req).key;
+      endSessions((key, session) => session.userId === user.id && key !== keep);
       return {};
     },
 
@@ -645,7 +765,7 @@ function createApp(opts = {}) {
 
     'POST /api/contacts/respond': async ({ user, body }) => {
       const from = String(body.userId || '');
-      if (!db.requests.some((r) => r.from === from && r.to === user.id)) {
+      if (!own(db.users, from) || !db.requests.some((r) => r.from === from && r.to === user.id)) {
         throw new HttpError(404, 'That request is no longer there.');
       }
       if (body.accept) {
@@ -661,6 +781,7 @@ function createApp(opts = {}) {
 
     'POST /api/contacts/remove': async ({ user, body }) => {
       const other = String(body.userId || '');
+      if (!own(db.users, other)) throw new HttpError(404, 'That person is not here any more.');
       unlink(user.id, other);
       db.requests = db.requests.filter((r) => !(r.from === user.id && r.to === other));
       store.save();
@@ -695,10 +816,16 @@ function createApp(opts = {}) {
     'POST /api/join/:token': async ({ req, res, user, body, params }) => {
       const host = hostOfLink(params.token);
 
-      // Someone with an account: the link stands in for an accepted contact request.
+      // Someone with an account: the link sends the host a contact request,
+      // which the host still has to accept. (A link can be replaced or turned
+      // off; a contact made behind the host's back could not be.)
       if (user && !user.guest) {
         if (user.id !== host.id && !areContacts(user.id, host.id)) {
-          link(user.id, host.id);
+          if (db.requests.some((r) => r.from === host.id && r.to === user.id)) {
+            link(user.id, host.id);
+          } else if (!db.requests.some((r) => r.from === user.id && r.to === host.id)) {
+            db.requests.push({ from: user.id, to: host.id, at: Date.now() });
+          }
           store.save();
           sendUser(host.id, { type: 'contacts-changed' });
           sendUser(user.id, { type: 'contacts-changed' });
@@ -752,8 +879,8 @@ function createApp(opts = {}) {
   };
 
   function hostOfLink(token) {
-    const entry = db.links[token];
-    const host = entry && db.users[entry.userId];
+    const entry = own(db.links, token);
+    const host = entry && own(db.users, entry.userId);
     if (!host) throw new HttpError(404, 'This call link is no longer active. Ask for a new one.');
     return host;
   }
@@ -777,7 +904,8 @@ function createApp(opts = {}) {
         size += chunk.length;
         if (size > MAX_BODY) {
           reject(new HttpError(413, 'Request too large.'));
-          req.destroy();
+          req.removeAllListeners('data');
+          req.resume(); // discard the rest; the handler closes the connection
         } else {
           chunks.push(chunk);
         }
@@ -821,7 +949,13 @@ function createApp(opts = {}) {
       if (user && user.guest && !GUEST_ROUTES.has(key)) throw new HttpError(403, 'Guests can only make their call.');
       sendJson(res, 200, await route({ req, res, body, user, params }));
     } catch (err) {
-      if (err instanceof HttpError) return sendJson(res, err.status, { error: err.message });
+      if (err instanceof HttpError) {
+        if (err.status === 413) {
+          res.setHeader('Connection', 'close');
+          res.on('finish', () => req.destroy());
+        }
+        return sendJson(res, err.status, { error: err.message });
+      }
       console.error(err);
       sendJson(res, 500, { error: 'Something went wrong on the server.' });
     }
@@ -839,6 +973,10 @@ function createApp(opts = {}) {
       rel = decodeURIComponent(pathname);
     } catch {
       rel = '/';
+    }
+    if (rel.includes('\0')) {
+      res.writeHead(400);
+      return res.end();
     }
     if (rel === '/' || /^\/j\/[\w-]{16,64}$/.test(rel)) rel = '/index.html'; // call links open the app
     const file = path.join(PUBLIC_DIR, rel);
@@ -859,20 +997,41 @@ function createApp(opts = {}) {
     });
   }
 
-  const server = http.createServer((req, res) => {
+  function handle(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
     // Once a browser has reached us over https, it should never fall back to http.
     if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
+    // The page may only talk to this server: its own address, over http(s) and
+    // over the WebSocket. No other host, for any kind of request.
+    const host = String(req.headers.host || '');
+    const sockets = /^[\w.-]+(:\d+)?$/.test(host) ? ` ws://${host} wss://${host}` : '';
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; media-src 'self' blob: mediastream:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      `default-src 'self'; connect-src 'self'${sockets}; img-src 'self' data:; media-src 'self' blob: mediastream:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
     );
-    const { pathname } = new URL(req.url, 'http://localhost');
+    let pathname;
+    try {
+      ({ pathname } = new URL(req.url, 'http://localhost'));
+    } catch {
+      res.writeHead(400);
+      return res.end();
+    }
     if (pathname.startsWith('/api/')) return handleApi(req, res, pathname);
     return serveStatic(req, res, pathname);
+  }
+
+  // A request this server cannot make sense of gets a 400, never a crash.
+  const server = http.createServer((req, res) => {
+    try {
+      handle(req, res);
+    } catch (err) {
+      console.error(err);
+      if (!res.headersSent) res.writeHead(400);
+      res.end();
+    }
   });
 
   // ------------------------------------------------------------ websocket
@@ -880,14 +1039,21 @@ function createApp(opts = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
-    const { pathname } = new URL(req.url, 'http://localhost');
-    const user = pathname === '/ws' && sameOrigin(req, { required: true }) ? sessionUser(req) : null;
-    if (!user) {
+    let session = null;
+    try {
+      const { pathname } = new URL(req.url, 'http://localhost');
+      if (pathname === '/ws' && sameOrigin(req, { required: true })) session = sessionOf(req);
+    } catch {
+      session = null;
+    }
+    if (!session) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return socket.destroy();
     }
+    const { user } = session;
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.userId = user.id;
+      ws.sessionKey = session.key;
       ws.visible = true;
       ws.alive = true;
       ws.on('pong', () => {
@@ -900,7 +1066,12 @@ function createApp(opts = {}) {
         } catch {
           return;
         }
-        if (msg && typeof msg === 'object') onMessage(ws, msg);
+        if (!msg || typeof msg !== 'object') return;
+        try {
+          onMessage(ws, msg);
+        } catch (err) {
+          console.error(err); // one bad message must not take the server down
+        }
       });
       ws.on('close', () => onSocketClose(ws));
       ws.on('error', () => {});
@@ -910,6 +1081,10 @@ function createApp(opts = {}) {
 
   // Guests are temporary. None survive a restart, and idle ones are cleared out.
   purgeGuests(() => true);
+  for (const [key, session] of Object.entries(db.sessions)) {
+    const owner = own(db.users, session.userId);
+    if (!owner || Date.now() - session.at > SESSION_MAX_AGE_S * 1000) delete db.sessions[key];
+  }
   const guestSweep = setInterval(() => {
     const cutoff = Date.now() - GUEST_MAX_AGE_S * 1000;
     purgeGuests((guest) => guest.at < cutoff && !isOnline(guest.id));
@@ -953,12 +1128,14 @@ function startTunnel({ port, bin = 'cloudflared', token = '', onUrl = () => {}, 
     ? ['tunnel', '--no-autoupdate', 'run']
     : ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`];
   const env = { ...process.env };
+  // cloudflared has no business knowing the server's own secrets.
+  for (const name of ['INVITE_CODE', 'ICE_SERVERS', 'TURN_SECRET', 'TURN_URLS']) delete env[name];
   if (token) env.TUNNEL_TOKEN = token; // not on the command line, where other programs could read it
   const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env, windowsHide: true });
   let announced = false;
   const scan = (chunk) => {
     const text = chunk.toString();
-    const quick = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(text);
+    const quick = /https:\/\/(?!api\.)[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com/.exec(text);
     if (announced) return;
     if (quick) {
       announced = true;

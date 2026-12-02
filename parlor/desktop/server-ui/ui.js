@@ -20,6 +20,7 @@
     $('inviteCode').value = settings.inviteCode;
     $('tunnelToken').value = settings.tunnelToken;
     $('publicUrl').value = settings.publicUrl;
+    $('publicStun').checked = settings.publicStun;
     $('keepAwake').checked = settings.keepAwake;
     $('openAtLogin').checked = settings.openAtLogin;
     for (const radio of document.querySelectorAll('input[name="mode"]')) radio.checked = radio.value === settings.mode;
@@ -51,8 +52,8 @@
     $('statusText').textContent = status;
     $('dot').className = `dot ${dot}`;
 
-    $('link').textContent = state.publicUrl || (state.tunnel === 'starting' ? 'Getting your link…' : 'No public link yet');
-    $('copy').disabled = !state.publicUrl;
+    $('link').textContent = state.shareUrl || (state.tunnel === 'starting' ? 'Getting your link…' : 'No public link yet');
+    $('copy').disabled = !state.shareUrl;
     $('message').textContent = state.message;
     $('message').hidden = !state.message;
     $('linkNote').textContent = settings.mode === 'quick'
@@ -83,6 +84,7 @@
       inviteCode: $('inviteCode').value,
       tunnelToken: $('tunnelToken').value,
       publicUrl: $('publicUrl').value,
+      publicStun: $('publicStun').checked,
       keepAwake: $('keepAwake').checked,
       openAtLogin: $('openAtLogin').checked,
     });

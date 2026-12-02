@@ -60,6 +60,7 @@
       <input id="url" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false"
              placeholder="https://…" required>
       <button type="submit">Connect</button>
+      <p id="retry" class="hint" hidden></p>
       <p class="hint">You only do this once. If the host's link ever changes, you can enter the new one here.</p>
     </form>
   </main>
@@ -74,11 +75,37 @@
         error.textContent = params.get('error');
         error.hidden = false;
       }
-      document.getElementById('form').addEventListener('submit', (event) => {
-        event.preventDefault();
+      const connect = () => {
         const value = input.value.trim();
         if (value && window.parlorShell) window.parlorShell.connect(value);
+      };
+      document.getElementById('form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        connect();
       });
+
+      // The server was unreachable a moment ago (no network yet, or the host's
+      // computer is off). Keep trying by ourselves, so the app comes back
+      // without anyone having to press Connect, unless the link is being edited.
+      let seconds = Number(params.get('retry')) || 0;
+      if (seconds > 0 && input.value) {
+        const note = document.getElementById('retry');
+        note.hidden = false;
+        const timer = setInterval(() => {
+          seconds -= 1;
+          if (seconds <= 0) {
+            clearInterval(timer);
+            connect();
+          } else {
+            note.textContent = `Trying again in ${seconds} s…`;
+          }
+        }, 1000);
+        note.textContent = `Trying again in ${seconds} s…`;
+        input.addEventListener('input', () => {
+          clearInterval(timer);
+          note.hidden = true;
+        });
+      }
     })();
   </script>
 </body>

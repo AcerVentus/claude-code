@@ -184,6 +184,13 @@ async function main() {
     assert.ok(benSees.remoteVideoShown && benSees.width > 0 && benSees.time > 0, 'browser plays video from the phone camera');
     console.log('ok  video call connected in both directions');
 
+    // During a call the app asks Android to let it keep the microphone and
+    // camera if the person switches to another app.
+    const during = adb('shell', 'dumpsys', 'activity', 'services', PKG);
+    const types = (/isForeground=true[^\n]*/.exec(during) || [''])[0];
+    console.log(`    background service during the call: ${types}`);
+    assert.match(during, /isForeground=true/, 'background service still running during the call');
+
     await ben.click('#btnHang');
     await ana.waitForSelector('#call', { state: 'hidden' });
 

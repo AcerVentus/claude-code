@@ -13,7 +13,8 @@
     if (!shell || next === shellState) return;
     shellState = next;
     try {
-      shell.callState(next, c ? c.peer.displayName : '', Boolean(c && c.video));
+      const name = c ? `${c.peer.displayName}${c.peer.guest ? ' (guest)' : ''}` : '';
+      shell.callState(next, name, Boolean(c && c.video));
     } catch {
       /* an older app build without this hook */
     }
@@ -119,6 +120,7 @@
     state.iceServers = data.iceServers;
     state.vapidPublicKey = data.vapidPublicKey;
     state.link = data.link;
+    state.relayOnly = Boolean(data.relayOnly);
     state.publicUrl = data.publicUrl;
     state.host = data.host;
     state.online = new Set(data.contacts.filter((c) => c.online).map((c) => c.id));
@@ -144,7 +146,13 @@
 
   // ----------------------------------------------------------------- auth
 
-  let authMode = 'login';
+  // A host can hand out a link that carries the invite code (…/#invite=CODE),
+  // so people they invite never have to type it. The part after # is not sent
+  // to the server or to anything in between as part of the address.
+  const inviteFromLink = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
+  if (inviteFromLink) history.replaceState(null, '', location.pathname + location.search);
+
+  let authMode = inviteFromLink ? 'register' : 'login';
 
   function setAuthMode(mode) {
     authMode = mode;
@@ -152,7 +160,8 @@
     $('tabLogin').setAttribute('aria-selected', String(!register));
     $('tabRegister').setAttribute('aria-selected', String(register));
     $('fieldDisplayName').hidden = !register;
-    $('fieldInvite').hidden = !(register && state.inviteRequired);
+    $('fieldInvite').hidden = !(register && state.inviteRequired) || Boolean(inviteFromLink);
+    if (inviteFromLink) $('inviteCode').value = inviteFromLink;
     $('password').autocomplete = register ? 'new-password' : 'current-password';
     $('authSubmit').textContent = register ? 'Create account' : 'Sign in';
     $('authError').hidden = true;
@@ -239,6 +248,7 @@
     $('home').hidden = true;
     $('join').hidden = false;
     const host = joinHost || state.host;
+    if (joinHost) state.host = state.host && state.host.id === joinHost.id ? state.host : null;
     $('joinTitle').textContent = host ? `Call ${host.displayName}` : 'Join a call';
     $('joinLede').textContent = host
       ? `${host.displayName} invited you to talk on Parlor. No account or app needed.`
@@ -265,7 +275,11 @@
     try {
       const before = state.contacts.length;
       applyState(await api(`/api/join/${joinToken}`, {}));
-      if (joinHost && state.contacts.length > before) toast(`You and ${joinHost.displayName} are now connected.`);
+      if (joinHost && state.contacts.length > before) {
+        toast(`You and ${joinHost.displayName} are now connected.`);
+      } else if (joinHost && state.outgoing.some((u) => u.id === joinHost.id)) {
+        toast(`Request sent to ${joinHost.displayName}. You can call each other once they accept.`, { sticky: true });
+      }
     } catch (err) {
       toast(err.message);
     }
@@ -297,7 +311,9 @@
     const buttons = [$('joinVideo'), $('joinVoice')];
     for (const button of buttons) button.disabled = true;
     try {
-      const alreadyIn = state.me && state.me.guest && state.me.displayName === name && state.host;
+      // Reuse an earlier guest visit only if it was to this same person.
+      const alreadyIn = state.me && state.me.guest && state.me.displayName === name && state.host &&
+        (!joinHost || joinHost.id === state.host.id);
       if (!alreadyIn) {
         if (!joinToken) throw new Error('Open the call link again to place a new call.');
         applyState(await api(`/api/join/${joinToken}`, { name }));
@@ -324,6 +340,29 @@
   });
   $('joinVoice').addEventListener('click', () => guestCall(false));
   $('joinSignIn').addEventListener('click', () => showAuth('login'));
+
+  // -------------------------------------------------------------- account
+
+  $('passwordForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const note = $('passwordNote');
+    try {
+      await api('/api/password', { current: $('currentPassword').value, next: $('newPassword').value });
+      $('currentPassword').value = '';
+      $('newPassword').value = '';
+      note.textContent = 'Password changed. Your other devices have been signed out.';
+    } catch (err) {
+      note.textContent = err.message;
+    }
+    note.hidden = false;
+  });
+
+  $('btnLogoutAll').addEventListener('click', async () => {
+    if (!window.confirm('Sign out on every device, including this one?')) return;
+    if (state.call) hangUp();
+    await api('/api/logout-all', {}).catch(() => {});
+    showAuth('login');
+  });
 
   // ----------------------------------------------------------------- home
 
@@ -505,8 +544,6 @@
   let ws = null;
   let backoff = 1000;
   let reconnectTimer = null;
-  let pingTimer = null;
-  let pongTimer = null;
 
   const wsOpen = () => ws && ws.readyState === WebSocket.OPEN;
 
@@ -516,21 +553,52 @@
 
   function connect() {
     clearTimeout(reconnectTimer);
-    if (!state.me || (ws && ws.readyState <= WebSocket.OPEN)) return;
+    if (!state.me || ws) return;
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const socket = new WebSocket(`${scheme}://${location.host}/ws`);
     ws = socket;
+    // Each connection keeps its own timers, so an old one that is slow to die
+    // can never switch off the checks on its replacement.
+    let pingTimer = null;
+    let pongTimer = null;
+    let over = false;
+
+    const closed = () => {
+      if (over) return;
+      over = true;
+      clearInterval(pingTimer);
+      clearTimeout(pongTimer);
+      if (ws !== socket) return;
+      ws = null;
+      if (state.call) state.call.linked = false;
+      if (!state.me) return;
+      $('offlineBanner').hidden = false;
+      // A refused handshake looks like any other drop, so check the session.
+      reconnectTimer = setTimeout(async () => {
+        await refresh();
+        if (state.me) connect();
+      }, backoff);
+      backoff = Math.min(backoff * 2, 15000);
+    };
 
     socket.onopen = () => {
       backoff = 1000;
       $('offlineBanner').hidden = true;
       send({ type: 'visibility', visible: document.visibilityState === 'visible' });
       const c = state.call;
+      // A call that is under way has to be reclaimed on the new connection
+      // before anything more can be sent for it.
       if (c && c.rang && c.phase !== 'incoming') send({ type: 'resume', callId: c.id });
+      else if (c) c.linked = true;
       pingTimer = setInterval(() => {
-        send({ type: 'ping' });
+        if (socket.readyState !== WebSocket.OPEN) return;
+        socket.send(JSON.stringify({ type: 'ping' }));
         clearTimeout(pongTimer);
-        pongTimer = setTimeout(() => socket.close(), 10000);
+        // No answer: the link is dead. Don't wait for the browser to notice.
+        pongTimer = setTimeout(() => {
+          closed();
+          socket.close();
+        }, 10000);
       }, 20000);
     };
 
@@ -541,23 +609,11 @@
       } catch {
         return;
       }
-      onServerMessage(msg);
+      if (msg.type === 'pong') return clearTimeout(pongTimer);
+      if (ws === socket) onServerMessage(msg);
     };
 
-    socket.onclose = async () => {
-      clearInterval(pingTimer);
-      clearTimeout(pongTimer);
-      if (ws !== socket) return;
-      ws = null;
-      if (!state.me) return;
-      $('offlineBanner').hidden = false;
-      // A refused handshake looks like any other drop, so check the session.
-      reconnectTimer = setTimeout(async () => {
-        await refresh();
-        if (state.me) connect();
-      }, backoff);
-      backoff = Math.min(backoff * 2, 15000);
-    };
+    socket.onclose = closed;
   }
 
   function closeSocket() {
@@ -615,16 +671,20 @@
         if (c && c.id === msg.callId) onAccepted(c);
         break;
       case 'resumed':
-        if (c && c.id === msg.callId && c.phase === 'outgoing' && msg.state === 'active') onAccepted(c);
+        if (c && c.id === msg.callId) {
+          if (c.phase === 'outgoing' && msg.state === 'active') onAccepted(c);
+          // Back in touch: deliver what could not be sent while offline, and
+          // repeat our camera and microphone state in case that was lost.
+          c.linked = true;
+          flushSignals(c);
+          if (c.pc) announceMedia(c);
+        }
         break;
       case 'ended':
         if (c && c.id === msg.callId) onEnded(c, msg.reason);
         break;
       case 'signal':
         if (c && c.id === msg.callId) queueSignal(c, msg.data);
-        break;
-      case 'pong':
-        clearTimeout(pongTimer);
         break;
       default:
     }
@@ -708,6 +768,9 @@
     }
 
     async function load(key) {
+      // Whatever this page saved last wins, including when the browser let us
+      // read storage but refused the write.
+      if (memory.has(key)) return memory.get(key);
       try {
         const store = (await db()).transaction('kv').objectStore('kv');
         return await new Promise((resolve, reject) => {
@@ -716,7 +779,7 @@
           get.onerror = () => reject(get.error);
         });
       } catch {
-        return memory.get(key);
+        return undefined;
       }
     }
 
@@ -757,12 +820,20 @@
       return saved;
     }
 
+    // The certificate fingerprints a session description commits to. Browsers
+    // differ in how forgiving their own parsers are, so this one is strict: any
+    // line that so much as mentions a fingerprint must be exactly in the
+    // standard form, or the whole description is refused. That way nothing can
+    // be slipped past this check that a browser would still act on.
     function fingerprints(sdp) {
       const found = new Set();
-      for (const match of String(sdp).matchAll(/^a=fingerprint:(\S+)[ \t]+(\S+)/gim)) {
-        found.add(`${match[1].toLowerCase()} ${match[2].toUpperCase()}`);
+      for (const line of String(sdp).split(/\r\n|\n|\r/)) {
+        if (!/fingerprint/i.test(line)) continue;
+        const match = /^a=fingerprint:(sha-(?:1|224|256|384|512)) ((?:[0-9A-Fa-f]{2}:)+[0-9A-Fa-f]{2})$/.exec(line);
+        if (!match) return null;
+        found.add(`${match[1]} ${match[2].toUpperCase()}`);
       }
-      return [...found].sort();
+      return found.size ? [...found].sort() : null;
     }
 
     // Exactly what a signature vouches for: these fingerprints, from this
@@ -772,38 +843,80 @@
     }
 
     async function sign(callId, myId, peerId, sdp) {
+      const prints = fingerprints(sdp);
+      if (!prints) throw new Error('This browser produced a call description without a usable fingerprint.');
       const me = await identity(myId);
-      const signature = await crypto.subtle.sign(SIGNING, me.privateKey, statement(callId, myId, peerId, fingerprints(sdp)));
+      const signature = await crypto.subtle.sign(SIGNING, me.privateKey, statement(callId, myId, peerId, prints));
       return { key: me.publicJwk, sig: toBase64(signature) };
     }
 
-    // Returns the signer's key thumbprint, or null if the signature does not
-    // cover the fingerprints in this exact session description.
+    const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+    // Checks that the description's fingerprints were signed with the key that
+    // came with it. Returns that key (and the fingerprints it vouched for), or
+    // null. Whether the key belongs to the right person is a separate question:
+    // see lookup().
     async function verify(callId, myId, peerId, sdp, auth) {
       try {
         const prints = fingerprints(sdp);
-        if (!prints.length || !auth || !auth.key || typeof auth.sig !== 'string') return null;
+        if (!prints || !auth || !auth.key || typeof auth.sig !== 'string') return null;
         const jwk = { kty: 'EC', crv: 'P-256', x: String(auth.key.x), y: String(auth.key.y) };
         const key = await crypto.subtle.importKey('jwk', jwk, CURVE, false, ['verify']);
         const valid = await crypto.subtle.verify(SIGNING, key, fromBase64(auth.sig), statement(callId, peerId, myId, prints));
-        return valid ? await thumbprint(jwk) : null;
+        if (!valid) return null;
+        const thumb = await thumbprint(jwk);
+        return { thumb, key: hex(thumb), prints };
       } catch {
         return null;
       }
     }
 
-    const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+    // The keys this device has seen for each contact: { contactId: { key: { verified } } }.
+    async function pinsOf(myId) {
+      const pins = (await load(`pins:${myId}`)) || {};
+      for (const [peerId, entry] of Object.entries(pins)) {
+        if (Array.isArray(entry)) pins[peerId] = Object.fromEntries(entry.map((key) => [key, { verified: false }]));
+      }
+      return pins;
+    }
 
-    // Has this device seen this key for this contact before? Remembers it either way.
-    async function recognise(myId, peerId, thumb) {
-      const name = `pins:${myId}`;
-      const pins = (await load(name)) || {};
-      const known = pins[peerId] || [];
-      const id = hex(thumb);
-      if (known.includes(id)) return true;
-      pins[peerId] = [...known, id].slice(-20);
-      await save(name, pins);
-      return false;
+    // What this device knows about a key a contact is presenting:
+    //   verified  the two people compared the safety code for it
+    //   seen      used on earlier calls, never compared
+    //   first     nothing is known about this contact yet
+    //   changed   the contact is known, but under different keys
+    async function lookup(myId, peerId, key) {
+      const known = (await pinsOf(myId))[peerId] || {};
+      if (Object.hasOwn(known, key)) return known[key].verified ? 'verified' : 'seen';
+      return Object.keys(known).length ? 'changed' : 'first';
+    }
+
+    async function remember(myId, peerId, key, verified) {
+      const pins = await pinsOf(myId);
+      const known = pins[peerId] || {};
+      known[key] = { verified: verified || Boolean(known[key] && known[key].verified) };
+      pins[peerId] = Object.fromEntries(Object.entries(known).slice(-20));
+      await save(`pins:${myId}`, pins);
+    }
+
+    // After connecting, ask the browser which certificate the other end really
+    // presented and compare it with what was signed. true or false when the
+    // browser can tell us, null when it cannot.
+    async function remoteCertMatches(pc, prints) {
+      try {
+        const stats = await pc.getStats();
+        for (const report of stats.values()) {
+          if (report.type !== 'transport' || !report.remoteCertificateId) continue;
+          const cert = stats.get(report.remoteCertificateId);
+          if (!cert || !cert.fingerprint || !cert.fingerprintAlgorithm) continue;
+          const algorithm = String(cert.fingerprintAlgorithm).toLowerCase();
+          if (!prints.some((print) => print.startsWith(`${algorithm} `))) continue;
+          return prints.includes(`${algorithm} ${String(cert.fingerprint).toUpperCase()}`);
+        }
+      } catch {
+        /* not available in this browser */
+      }
+      return null;
     }
 
     // Twenty digits per key (about 66 bits), ordered so both people see the same forty.
@@ -822,10 +935,12 @@
       return [mine, theirs].sort().join(' ');
     }
 
-    return { sign, verify, recognise, safetyCode, hex };
+    return { sign, verify, lookup, remember, remoteCertMatches, safetyCode };
   })();
 
   // ---------------------------------------------------------------- calls
+
+  const RING_GIVE_UP_MS = 60000;
 
   function newCall(fields) {
     return {
@@ -853,6 +968,8 @@
       timers: {},
       chain: Promise.resolve(),
       outbox: Promise.resolve(),
+      linked: true, // false while the server connection is down
+      unsent: [], // connection messages waiting for it to come back
       ...fields,
     };
   }
@@ -865,16 +982,31 @@
     state.call = c;
     showCall(c);
     if (!(await acquireMedia(c))) return;
+    if (!wsOpen()) return endLocal(c, 'The connection to the server dropped. Try again in a moment.');
     c.rang = true;
     send({ type: 'call', callId: c.id, to: peer.id, video });
     ring.start('outgoing');
+    // The server gives up after 45 seconds; this covers the case where its
+    // message saying so never reaches us.
+    c.timers.ring = setTimeout(() => hangUp(`${peer.displayName} didn't answer.`), RING_GIVE_UP_MS);
   }
 
   function onIncoming(info) {
-    if (state.call) return; // already on this call, or the server will report us busy
+    const mine = state.call;
+    let callBack = false;
+    if (mine) {
+      if (mine.id === info.id || mine.phase !== 'outgoing') return; // this same call, or we are busy
+      // We were dialling at the very moment this call came in. The server only
+      // lets one of the two go ahead, and it is theirs: drop ours and show it.
+      callBack = mine.peer.id === info.peer.id;
+      hangUp();
+    }
     const c = newCall({ id: info.id, peer: info.peer, video: info.video, role: 'callee', phase: 'incoming', rang: true });
     state.call = c;
     showCall(c);
+    c.timers.ring = setTimeout(() => endLocal(c, `Missed call from ${info.peer.displayName}.`, { sticky: true }), RING_GIVE_UP_MS);
+    // Both people called each other: just connect them.
+    if (callBack) return acceptCall();
     // Hidden inside the app, the app's own notification does the ringing.
     if (!shell || document.visibilityState === 'visible') ring.start('incoming');
   }
@@ -882,6 +1014,8 @@
   async function acceptCall() {
     const c = state.call;
     if (!c || c.phase !== 'incoming') return;
+    if (!wsOpen()) return toast('Reconnecting to the server — try again in a moment.');
+    clearTimeout(c.timers.ring);
     ring.stop();
     c.phase = 'connecting';
     renderCall();
@@ -901,6 +1035,7 @@
 
   function onAccepted(c) {
     if (c.phase !== 'outgoing') return;
+    clearTimeout(c.timers.ring);
     ring.stop();
     c.phase = 'connecting';
     createPeer(c, false);
@@ -915,7 +1050,10 @@
   }
 
   function createPeer(c, polite) {
-    const pc = new RTCPeerConnection({ iceServers: state.iceServers });
+    const pc = new RTCPeerConnection({
+      iceServers: state.iceServers,
+      iceTransportPolicy: state.relayOnly ? 'relay' : 'all',
+    });
     c.pc = pc;
     c.polite = polite;
     c.remoteStream = new MediaStream();
@@ -955,6 +1093,7 @@
         clearTimeout(c.timers.fail);
         c.timers.fail = null;
         c.status = '';
+        confirmCertificate(c);
         if (c.phase !== 'active') {
           c.phase = 'active';
           c.startedAt = Date.now();
@@ -969,13 +1108,39 @@
       renderCall();
     };
 
-    c.timers.connect = setTimeout(() => {
-      hangUp("Couldn't connect the call. One of you may be on a network that blocks direct connections — the host can fix this by adding a TURN relay.");
-    }, 30000);
+    // Generous at first: the other person may still be answering a camera or
+    // microphone prompt. Tightened once their side has actually responded.
+    armConnectTimer(c, 90000);
   }
 
+  function armConnectTimer(c, ms) {
+    clearTimeout(c.timers.connect);
+    c.timers.connect = setTimeout(() => {
+      hangUp("Couldn't connect the call. One of you may be on a network that blocks direct connections — the host can fix this by adding a TURN relay.");
+    }, ms);
+  }
+
+  // The signature covered the fingerprints in the call description. This asks
+  // the browser which certificate the other end actually used and makes sure
+  // it is one of those.
+  async function confirmCertificate(c) {
+    if (!c.secure) return;
+    const matches = await e2ee.remoteCertMatches(c.pc, c.secure.prints);
+    if (matches === false && state.call === c) hangUp(blockedMessage(c), { sticky: true });
+  }
+
+  const blockedMessage = (c) =>
+    `Call blocked. Parlor couldn't confirm that this call is encrypted end to end with ${c.peer.displayName}, so it was not connected.`;
+
+  // While the server connection is down, connection messages wait here and go
+  // out, in order, once the server confirms we are back on the call.
   function sendSignal(c, data) {
-    send({ type: 'signal', callId: c.id, data });
+    if (wsOpen() && c.linked) send({ type: 'signal', callId: c.id, data });
+    else if (c.unsent.length < 300) c.unsent.push(data);
+  }
+
+  function flushSignals(c) {
+    while (c.unsent.length && wsOpen()) send({ type: 'signal', callId: c.id, data: c.unsent.shift() });
   }
 
   // Connection messages leave in the order they were produced. Signing a
@@ -998,26 +1163,75 @@
     }));
   }
 
-  // Refuses to go any further unless the description really was signed by one
-  // consistent device of the person we are calling.
+  // Refuses to go any further unless the description was signed, by one
+  // consistent device, and that device is one this person is prepared to trust.
   async function verifyPeer(c, data) {
-    const thumb = await e2ee.verify(c.id, state.me.id, c.peer.id, data.description.sdp, data.auth);
+    const proof = await e2ee.verify(c.id, state.me.id, c.peer.id, data.description.sdp, data.auth);
     if (state.call !== c) return false;
-    const id = thumb && e2ee.hex(thumb);
-    if (!thumb || (c.secure && c.secure.key !== id)) {
-      hangUp(`Call blocked. Parlor couldn't confirm that this call is encrypted end to end with ${c.peer.displayName}, so it was not connected.`, { sticky: true });
+    if (!proof || (c.secure && c.secure.key !== proof.key)) {
+      hangUp(blockedMessage(c), { sticky: true });
       return false;
     }
-    if (!c.secure) {
-      const temporary = c.peer.guest || state.me.guest;
-      const known = temporary ? false : await e2ee.recognise(state.me.id, c.peer.id, thumb);
-      const code = await e2ee.safetyCode(state.me.id, thumb);
-      if (state.call !== c) return false;
-      c.secure = { key: id, known, code };
-      renderCall();
+    if (c.secure) {
+      c.secure.prints = proof.prints;
+      return true;
     }
+
+    const temporary = c.peer.guest || state.me.guest;
+    let trust = temporary ? 'guest' : await e2ee.lookup(state.me.id, c.peer.id, proof.key);
+    const code = await e2ee.safetyCode(state.me.id, proof.thumb);
+    if (state.call !== c) return false;
+
+    if (trust === 'changed') {
+      // A known contact under an unknown key: a new device, or an impostor.
+      // Nothing is connected until the person decides.
+      const proceed = await askAboutNewKey(c, code);
+      if (state.call !== c) return false;
+      if (!proceed) {
+        hangUp('Call ended before connecting.');
+        return false;
+      }
+      trust = 'accepted';
+    }
+    if (trust === 'first' || trust === 'accepted') await e2ee.remember(state.me.id, c.peer.id, proof.key, false);
+    if (state.call !== c) return false;
+    c.secure = { key: proof.key, prints: proof.prints, trust, code };
+    renderCall();
     return true;
   }
+
+  function askAboutNewKey(c, code) {
+    const name = c.peer.displayName;
+    clearTimeout(c.timers.connect);
+    $('keyWarningBody').textContent = `${name} is calling from a device this one has not seen before. That happens when someone gets a new phone or computer, reinstalls, or clears their browser. It is also what an attempt to listen in would look like.`;
+    $('keyWarningHow').textContent = `If you continue, compare this code with ${name} before saying anything private. It must be identical on both screens.`;
+    $('keyWarningCode').replaceChildren(...code.split(' ').map((group) => el('span', { text: group })));
+    $('keyWarning').hidden = false;
+    return new Promise((resolve) => {
+      c.answerKeyWarning = (proceed) => {
+        c.answerKeyWarning = null;
+        $('keyWarning').hidden = true;
+        if (proceed && state.call === c) armConnectTimer(c, 30000);
+        resolve(proceed);
+      };
+    });
+  }
+
+  $('btnKeyContinue').addEventListener('click', () => {
+    if (state.call && state.call.answerKeyWarning) state.call.answerKeyWarning(true);
+  });
+  $('btnKeyHangUp').addEventListener('click', () => {
+    if (state.call && state.call.answerKeyWarning) state.call.answerKeyWarning(false);
+  });
+
+  // The two people compared the code and it matched.
+  $('btnVerify').addEventListener('click', async () => {
+    const c = state.call;
+    if (!c || !c.secure || c.secure.trust === 'guest') return;
+    await e2ee.remember(state.me.id, c.peer.id, c.secure.key, true);
+    c.secure.trust = 'verified';
+    renderCall();
+  });
 
   function announceMedia(c) {
     sendSignal(c, { media: { audio: c.micOn, video: c.camOn } });
@@ -1040,11 +1254,14 @@
 
     if (data.description) {
       const desc = data.description;
+      // Verify first: it can take a while (it may ask the person a question),
+      // and the collision check must look at the state as it is afterwards.
+      if (!(await verifyPeer(c, data))) return;
       const collision = desc.type === 'offer' && (c.makingOffer || pc.signalingState !== 'stable');
       c.ignoreOffer = !c.polite && collision;
       if (c.ignoreOffer) return;
-      if (!(await verifyPeer(c, data))) return;
       await pc.setRemoteDescription(desc);
+      if (c.phase !== 'active') armConnectTimer(c, 30000);
       if (desc.type === 'offer') {
         await attachLocalTracks(c);
         await pc.setLocalDescription();
@@ -1123,6 +1340,8 @@
     $('selfVideo').srcObject = null;
     $('call').hidden = true;
     $('securePanel').hidden = true;
+    $('keyWarning').hidden = true;
+    if (c.answerKeyWarning) c.answerKeyWarning(false);
     tellShell(null);
     releaseWakeLock();
     closeCallNotifications();
@@ -1136,7 +1355,11 @@
     if (!c || !c.localStream) return;
     let track = c.localStream.getAudioTracks()[0];
     if (!track) {
-      const got = await getStream({ audio: AUDIO });
+      if (c.gettingMic) return;
+      c.gettingMic = true;
+      const got = await getStream({ audio: AUDIO }).finally(() => {
+        c.gettingMic = false;
+      });
       if (state.call !== c) return stopStream(got);
       if (!got) return toast("Can't use the microphone. Check this site's permissions.");
       track = got.getAudioTracks()[0];
@@ -1152,6 +1375,16 @@
   }
 
   async function setCamera(c, on, facing = c.facing) {
+    if (c.switchingCamera) return; // a second tap while the first is still being carried out
+    c.switchingCamera = true;
+    try {
+      await changeCamera(c, on, facing);
+    } finally {
+      c.switchingCamera = false;
+    }
+  }
+
+  async function changeCamera(c, on, facing) {
     const old = c.localStream.getVideoTracks()[0];
     if (old) {
       // Stopping the track (not just disabling it) turns the camera light off.
@@ -1272,18 +1505,27 @@
     $('btnSecure').hidden = !c.secure;
     if (c.secure) {
       const name = c.peer.displayName;
-      $('secureBody').textContent = `Audio and video are encrypted on your device and can only be decrypted on ${name}'s. The server and the networks in between cannot see or hear this call.`;
-      $('secureKnown').textContent = c.peer.guest
-        ? `${name} joined as a guest through your call link, so there is no earlier call to compare with.`
-        : state.me.guest
-          ? 'You joined as a guest, so there is no earlier call to compare with.'
-          : c.secure.known
-            ? `${name} is using the same device key as on your earlier calls.`
-            : `This is the first call between this device and this device of ${name}'s.`;
-      $('secureHow').textContent = `To be certain nobody is in the middle, read this code out with ${name}. It must be identical on both screens.`;
+      const trust = c.secure.trust;
+      $('secureState').textContent = trust === 'verified' ? 'End-to-end encrypted · verified' : 'Encrypted · not verified';
+      $('secureTitleText').textContent = trust === 'verified' ? 'End-to-end encrypted, verified' : 'Encrypted, not yet verified';
+      $('secureBody').textContent = trust === 'verified'
+        ? `Audio and video are encrypted on your device and can only be decrypted on ${name}'s. You compared the code below with ${name}, so nobody in between, including the server, can be listening.`
+        : `Audio and video are encrypted between the two devices on this call. To be sure the other device really is ${name}'s, and not someone in the middle, compare the code below.`;
+      $('secureKnown').textContent = {
+        verified: `You have verified this device of ${name}'s.`,
+        seen: `${name} is using the same device key as on your earlier calls. It has not been compared yet.`,
+        first: `This is the first call between this device and this device of ${name}'s.`,
+        accepted: `${name} is using a new device key that you chose to accept.`,
+        guest: c.peer.guest
+          ? `${name} joined as a guest through your call link, so there is no earlier call to compare with.`
+          : 'You joined as a guest, so there is no earlier call to compare with.',
+      }[trust];
+      $('secureHow').textContent = trust === 'verified'
+        ? 'The code, for reference:'
+        : `Read this code out with ${name}. It must be identical on both screens.`;
       $('secureCode').replaceChildren(...c.secure.code.split(' ').map((group) => el('span', { text: group })));
+      $('btnVerify').hidden = trust === 'verified' || trust === 'guest';
     }
-    if (c.camOn && !cameraCount) countCameras().then(() => state.call === c && cameraCount > 1 && renderCall());
   }
 
   function renderTimer() {
@@ -1387,6 +1629,16 @@
   async function subscribePush() {
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
+    // A subscription made for a different server key (the host started over)
+    // would be rejected by the push service; replace it.
+    if (sub && sub.options && sub.options.applicationServerKey) {
+      const current = btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey)))
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      if (current !== state.vapidPublicKey) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+    }
     if (!sub) {
       sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,

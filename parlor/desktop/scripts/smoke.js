@@ -164,7 +164,7 @@ async function main() {
   const first = launch(opts.client, opts['client-entry'], firstRun);
   await waitFor('the calling app to show its connect page', 60, () => {
     const state = readState(firstRun);
-    return state && state.ok && /connect\.html/.test(state.url) ? state : null;
+    return state && state.ok && state.page === 'connect' ? state : null;
   });
   console.log('ok  calling app asks for the server link on first launch');
   stop(first);
@@ -177,7 +177,7 @@ async function main() {
   launch(opts.client, opts['client-entry'], clientData);
   const loaded = await waitFor('the calling app to load Parlor from the server', 60, () => {
     const state = readState(clientData);
-    return state && state.ok && state.url.startsWith(serverUrl) ? state : null;
+    return state && state.ok && state.page === 'server' && state.server === serverUrl ? state : null;
   });
   if (loaded.title !== 'Parlor') throw new Error(`Unexpected page title: ${loaded.title}`);
   console.log('ok  calling app loads Parlor from the server');

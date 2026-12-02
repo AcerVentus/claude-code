@@ -58,6 +58,11 @@ async function main() {
   const open = async (viewport) => {
     const context = await browser.newContext({ viewport, deviceScaleFactor: SHOTS ? 2 : 1 });
     const page = await context.newPage();
+    // Lets a test cut a page's connection to the server, as a network change would.
+    page.sockets = [];
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      page.sockets.push({ ws, server: ws.connectToServer() });
+    });
     page.on('pageerror', (err) => errors.push(err.message));
     page.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
     return page;
@@ -123,6 +128,21 @@ async function main() {
     console.log(`    negotiated: ${await ana.textContent('#secureCipher')}`);
     await shot(ana, '6-encryption');
     for (const page of [ana, ben]) await page.click('#btnSecureClose');
+
+    // Ana's connection to the server drops mid-call (a phone changing networks).
+    // The call carries on, and what she does meanwhile still reaches Ben once
+    // she is back.
+    for (const { ws, server } of ana.sockets.splice(0)) {
+      await ws.close();
+      await server.close();
+    }
+    await ana.click('#btnCam');
+    await ben.waitForSelector('#call:not(.has-remote-video)');
+    assert.equal(await ben.textContent('#callStatus'), 'Camera off');
+    assert.equal(await ana.getAttribute('#call', 'data-phase'), 'active');
+    await ana.click('#btnCam');
+    await ben.waitForSelector('#call.has-remote-video');
+    await videoPlaying(ben, '#remoteVideo');
 
     // Ben turns his camera off; Ana's screen falls back to his avatar.
     await ben.click('#btnCam');
@@ -263,6 +283,94 @@ async function main() {
     );
     await ana.waitForSelector('#call', { state: 'hidden' });
     await shot(victim, '8-tampered-call-blocked');
+
+    // Ben signs in on a new device. Ana's app knows Ben under a different key,
+    // so it must stop and ask before connecting, exactly as it would if someone
+    // were impersonating Ben with a key of their own.
+    await victim.context().close();
+    const newDevice = await open({ width: 1100, height: 720 });
+    await newDevice.goto(base);
+    await newDevice.fill('#username', 'ben');
+    await newDevice.fill('#password', 'correct horse battery');
+    await newDevice.click('#authSubmit');
+    await newDevice.waitForSelector('#contacts .row[data-user="ana"] .avatar.online');
+    await ana.click('#contacts button[aria-label^="Video call"]');
+    await newDevice.waitForSelector('#call[data-phase="incoming"]');
+    await newDevice.click('#btnAccept');
+    await ana.waitForSelector('#keyWarning:not([hidden])');
+    assert.match(await ana.textContent('#keyWarningBody'), /has not seen before/);
+    assert.equal(await ana.getAttribute('#call', 'data-phase'), 'connecting', 'nothing is connected while the question is open');
+    assert.equal(await ana.evaluate(() => document.querySelector('#remoteVideo').srcObject), null);
+    await shot(ana, '8-new-device-warning');
+    await ana.click('#btnKeyContinue');
+    await ana.waitForSelector('#call[data-phase="active"].has-remote-video');
+    await newDevice.waitForSelector('#call[data-phase="active"].has-remote-video');
+    assert.equal(await ana.textContent('#secureState'), 'Encrypted · not verified');
+    await ana.click('#btnSecure');
+    assert.match(await ana.textContent('#secureKnown'), /new device key that you chose to accept/);
+    // The two compare the code and it matches: from now on this device is verified.
+    assert.equal(await safetyCode(ana), await (async () => {
+      await newDevice.click('#btnSecure');
+      return safetyCode(newDevice);
+    })());
+    await ana.click('#btnVerify');
+    await ana.waitForFunction(() => document.querySelector('#secureState').textContent === 'End-to-end encrypted · verified');
+    assert.equal(await ana.isHidden('#btnVerify'), true);
+    await ana.click('#btnSecureClose');
+    await newDevice.click('#btnSecureClose');
+    await ana.click('#btnHang');
+    await newDevice.waitForSelector('#call', { state: 'hidden' });
+
+    await ana.click('#contacts button[aria-label^="Voice call"]');
+    await newDevice.waitForSelector('#call[data-phase="incoming"]');
+    await newDevice.click('#btnAccept');
+    await ana.waitForSelector('#call[data-phase="active"]');
+    assert.equal(await ana.textContent('#secureState'), 'End-to-end encrypted · verified');
+    assert.equal(await ana.isHidden('#keyWarning'), true, 'no question the second time');
+
+    // Hanging up at the question connects nothing. (A third device for Ben.)
+    await ana.click('#btnHang');
+    await newDevice.context().close();
+    const third = await open({ width: 1100, height: 720 });
+    await third.goto(base);
+    await third.fill('#username', 'ben');
+    await third.fill('#password', 'correct horse battery');
+    await third.click('#authSubmit');
+    await third.waitForSelector('#contacts .row[data-user="ana"] .avatar.online');
+    await third.click('#contacts button[aria-label^="Video call"]');
+    await ana.waitForSelector('#call[data-phase="incoming"]');
+    await ana.click('#btnAccept');
+    await ana.waitForSelector('#keyWarning:not([hidden])');
+    await ana.click('#btnKeyHangUp');
+    await ana.waitForSelector('#call', { state: 'hidden' });
+    await third.waitForSelector('#call', { state: 'hidden' });
+
+    // Both people call each other at the same moment: they are simply connected.
+    await Promise.all([
+      ana.click('#contacts button[aria-label^="Voice call"]'),
+      third.click('#contacts button[aria-label^="Voice call"]'),
+    ]);
+    await ana.waitForSelector('#keyWarning:not([hidden]), #call[data-phase="active"]');
+    if (await ana.isVisible('#keyWarning')) await ana.click('#btnKeyContinue');
+    await ana.waitForSelector('#call[data-phase="active"]');
+    await third.waitForSelector('#call[data-phase="active"]');
+    await third.click('#btnHang');
+    await ana.waitForSelector('#call', { state: 'hidden' });
+
+    // A link that carries the invite code opens on "Create account" with it filled in.
+    const invited = await open({ width: 390, height: 780 });
+    await invited.goto(`${base}/#invite=friends-only`);
+    await invited.waitForSelector('#auth:not([hidden])');
+    assert.equal(await invited.getAttribute('#tabRegister', 'aria-selected'), 'true');
+    assert.equal(await invited.inputValue('#inviteCode'), 'friends-only');
+    assert.equal(new URL(invited.url()).hash, '', 'the code does not stay in the address bar');
+
+    // Changing the password signs the other device out.
+    await ana.click('.account summary');
+    await ana.fill('#currentPassword', 'correct horse battery');
+    await ana.fill('#newPassword', 'a different password');
+    await ana.click('#passwordForm button[type=submit]');
+    await ana.waitForFunction(() => /Password changed/.test(document.querySelector('#passwordNote').textContent));
 
     assert.deepEqual(errors, [], 'no errors in either browser console');
     console.log('e2e: all checks passed');

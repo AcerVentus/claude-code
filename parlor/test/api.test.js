@@ -324,7 +324,8 @@ test('calls: an offline contact is rung by push, and can answer after opening th
     await a.next('ringing');
     a.say({ type: 'end', callId: 'call-push-0002' });
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(s.pushes.map((p) => p.payload.kind), ['ring', 'ring', 'missed']);
+    // "answered" replaces the ring notification on devices that were rung while closed.
+    assert.deepEqual(s.pushes.map((p) => p.payload.kind), ['ring', 'answered', 'ring', 'missed']);
     a.close();
   } finally {
     await s.stop();
@@ -386,14 +387,17 @@ test('call links: a guest can ring the owner, and nothing else', async () => {
     assert.equal(joined.body.user.guest, true);
     assert.equal(joined.body.user.displayName, 'Sam');
     assert.equal(joined.body.host.username, 'ana');
+    assert.deepEqual(joined.body.contacts, [], 'a guest sees nothing about the host beyond their name');
 
     // A guest cannot use the rest of the service.
     assert.equal((await guest.call('/api/contacts/request', { username: 'ben' })).status, 403);
     assert.equal((await guest.call('/api/link', { action: 'create' })).status, 403);
 
     const a = ana.socket();
+    await a.opened;
     const g = guest.socket();
-    await Promise.all([a.opened, g.opened]);
+    await g.opened;
+    assert.deepEqual((await g.next('hello')).online, [], 'a guest is not told whether the host is online');
 
     g.say({ type: 'call', callId: 'call-guest-0001', to: benId, video: true });
     assert.equal((await g.next('ended')).reason, 'unavailable');
@@ -416,17 +420,157 @@ test('call links: a guest can ring the owner, and nothing else', async () => {
     assert.equal((await guest.call('/api/me')).status, 401);
     assert.equal((await client(s.base).call(`/api/join/${token}`)).status, 404);
 
-    // Someone with an account who opens the link is connected straight away.
+    // Someone with an account who opens the link sends a request; the owner still decides.
     const cat = client(s.base);
-    await cat.call('/api/register', { username: 'cat', password: 'password-three' });
+    const catId = (await cat.call('/api/register', { username: 'cat', password: 'password-three' })).body.user.id;
     assert.equal((await cat.call(`/api/join/${next}`)).body.signedIn, true);
-    const linked = await cat.call(`/api/join/${next}`, {});
-    assert.deepEqual(linked.body.contacts.map((c) => c.username), ['ana']);
+    const asked = await cat.call(`/api/join/${next}`, {});
+    assert.deepEqual(asked.body.contacts, []);
+    assert.deepEqual(asked.body.outgoing.map((c) => c.username), ['ana']);
+    assert.deepEqual((await ana.call('/api/me')).body.incoming.map((c) => c.username), ['cat']);
+    await ana.call('/api/contacts/respond', { userId: catId, accept: true });
+    assert.deepEqual((await cat.call('/api/me')).body.contacts.map((c) => c.username), ['ana']);
 
     assert.equal((await ana.call('/api/link', { action: 'disable' })).body.link, null);
     assert.equal((await client(s.base).call(`/api/join/${next}`)).status, 404);
     a.close();
     g.close();
+  } finally {
+    await s.stop();
+  }
+});
+
+test('hostile requests get an error, not a crash', async () => {
+  const s = await start();
+  try {
+    const net = require('node:net');
+    const { port } = s.app.server.address();
+    const raw = (text) =>
+      new Promise((resolve) => {
+        const socket = net.connect(port, '127.0.0.1', () => socket.write(text));
+        let out = '';
+        socket.on('data', (chunk) => (out += chunk));
+        socket.on('close', () => resolve(out.split('\r\n')[0]));
+        socket.on('error', () => resolve('error'));
+        setTimeout(() => socket.destroy(), 1000);
+      });
+    const upgrade = 'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n';
+    assert.match(await raw('GET /%00 HTTP/1.1\r\nHost: x\r\n\r\n'), / 400 /);
+    assert.match(await raw('GET /icon.svg%00.png HTTP/1.1\r\nHost: x\r\n\r\n'), / 400 /);
+    assert.match(await raw('GET //[ HTTP/1.1\r\nHost: x\r\n\r\n'), / 400 /);
+    assert.match(await raw(`GET //[ HTTP/1.1\r\nHost: x\r\n${upgrade}\r\n`), / 401 /);
+    const big = JSON.stringify({ username: 'x'.repeat(40000) });
+    assert.match(
+      await raw(`POST /api/login HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${big.length}\r\n\r\n${big}`),
+      / 413 /,
+    );
+
+    const { ana, ben, benId } = await pair(s.base);
+    for (const userId of ['__proto__', 'constructor', 'nobody-real', 'x'.repeat(5000)]) {
+      assert.equal((await ana.call('/api/contacts/remove', { userId })).status, 404);
+      assert.equal((await ana.call('/api/contacts/respond', { userId, accept: true })).status, 404);
+    }
+    assert.ok(!('nobody-real' in s.app.store.data.contacts), 'made-up ids leave nothing behind');
+    assert.deepEqual((await ana.call('/api/me')).body.contacts.map((c) => c.username), ['ben']);
+
+    const a = ana.socket();
+    await a.opened;
+    for (const msg of [{ type: 'call', callId: 'call-proto-0001', to: '__proto__' }, { type: 'signal', callId: {} }, { type: 'resume' }, { type: 'accept', callId: 'constructor' }]) {
+      a.say(msg);
+    }
+    a.say({ type: 'ping' });
+    await a.next('pong');
+    a.close();
+    assert.equal((await ben.call('/api/me')).status, 200, 'the server is still up');
+    assert.ok(benId);
+  } finally {
+    await s.stop();
+  }
+});
+
+test('sessions: signing out, or changing the password, cuts off other devices', async () => {
+  const s = await start();
+  try {
+    const phone = client(s.base);
+    const laptop = client(s.base);
+    await phone.call('/api/register', { username: 'ana', password: 'password-one' });
+    await laptop.call('/api/login', { username: 'ana', password: 'password-one' });
+
+    // Signing out closes that session's live connection too.
+    const live = laptop.socket();
+    await live.opened;
+    const closed = new Promise((resolve) => live.on('close', resolve));
+    await laptop.call('/api/logout', {});
+    await closed;
+    assert.equal((await laptop.call('/api/me')).status, 401);
+    assert.equal((await phone.call('/api/me')).status, 200);
+
+    await laptop.call('/api/login', { username: 'ana', password: 'password-one' });
+    assert.equal((await phone.call('/api/password', { current: 'wrong-password', next: 'password-two' })).status, 403);
+    assert.equal((await phone.call('/api/password', { current: 'password-one', next: 'short' })).status, 400);
+    assert.equal((await phone.call('/api/password', { current: 'password-one', next: 'password-two' })).status, 200);
+    assert.equal((await phone.call('/api/me')).status, 200, 'the device that changed it stays signed in');
+    assert.equal((await laptop.call('/api/me')).status, 401, 'every other device is signed out');
+    assert.equal((await laptop.call('/api/login', { username: 'ana', password: 'password-one' })).status, 401);
+    assert.equal((await laptop.call('/api/login', { username: 'ana', password: 'password-two' })).status, 200);
+
+    await phone.call('/api/logout-all', {});
+    assert.equal((await phone.call('/api/me')).status, 401);
+    assert.equal((await laptop.call('/api/me')).status, 401);
+
+    // A session past its lifetime stops working even if the browser kept the cookie.
+    await laptop.call('/api/login', { username: 'ana', password: 'password-two' });
+    for (const session of Object.values(s.app.store.data.sessions)) session.at -= 366 * 24 * 60 * 60 * 1000;
+    assert.equal((await laptop.call('/api/me')).status, 401);
+  } finally {
+    await s.stop();
+  }
+});
+
+test('privacy: pending requests reveal no display name; guessing is throttled', async () => {
+  const s = await start({ inviteCode: 'friends-only' });
+  try {
+    const ana = client(s.base);
+    const eve = client(s.base);
+    await ana.call('/api/register', { username: 'ana', password: 'password-one', displayName: 'Ana Ruiz', inviteCode: 'friends-only' });
+    await eve.call('/api/register', { username: 'eve', password: 'password-two', displayName: 'Eve', inviteCode: 'friends-only' });
+    const asked = await eve.call('/api/contacts/request', { username: 'ana' });
+    assert.deepEqual(asked.body.outgoing.map((u) => u.displayName), ['ana']);
+    assert.ok(!JSON.stringify(asked.body).includes('Ana Ruiz'));
+
+    // Wrong invite codes and taken usernames both count against the same limit.
+    const stranger = client(s.base);
+    let last;
+    for (let i = 0; i < 45; i += 1) {
+      last = await stranger.call('/api/register', { username: `guess${i}`, password: 'password-nine', inviteCode: `guess-${i}` });
+    }
+    assert.equal(last.status, 429);
+
+    // Rate limits follow the address the proxy reports, not one the client made up.
+    const fails = [];
+    for (let i = 0; i < 25; i += 1) {
+      fails.push((await stranger.call('/api/login', { username: 'ana', password: 'nope-nope' }, { 'X-Forwarded-For': `10.0.0.${i}, 203.0.113.9` })).status);
+    }
+    assert.equal(fails.at(-1), 429);
+    // …and someone else's failures do not lock the real owner out.
+    assert.equal((await ana.call('/api/login', { username: 'ana', password: 'password-one' }, { 'X-Forwarded-For': '198.51.100.7' })).status, 200);
+  } finally {
+    await s.stop();
+  }
+});
+
+test('relay credentials are per person and expire', async () => {
+  const s = await start({ iceServers: [], turn: { urls: ['turn:turn.example.com:3478'], secret: 'shared-secret' }, relayOnly: true });
+  try {
+    const ana = client(s.base);
+    const me = (await ana.call('/api/register', { username: 'ana', password: 'password-one' })).body;
+    assert.equal(me.relayOnly, true);
+    assert.equal(me.iceServers.length, 1);
+    const [expiry, id] = me.iceServers[0].username.split(':');
+    assert.equal(id, me.user.id);
+    assert.ok(Number(expiry) > Date.now() / 1000 && Number(expiry) < Date.now() / 1000 + 7 * 3600);
+    const expected = require('node:crypto').createHmac('sha1', 'shared-secret').update(me.iceServers[0].username).digest('base64');
+    assert.equal(me.iceServers[0].credential, expected);
   } finally {
     await s.stop();
   }

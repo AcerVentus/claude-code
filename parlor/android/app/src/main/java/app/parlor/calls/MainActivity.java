@@ -62,6 +62,9 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingRequest;
     private long firstPageLoss;
     private int pageLosses;
+    private boolean inCall;
+    /** How many times in a row the server could not be reached. */
+    private int failures;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,7 +80,9 @@ public class MainActivity extends Activity {
         web = createWebView();
         setContentView(web);
 
-        if (serverUrl == null || ACTION_CHANGE_SERVER.equals(getIntent().getAction())) {
+        boolean changeServer = savedInstanceState == null && ACTION_CHANGE_SERVER.equals(getIntent().getAction());
+        setIntent(new Intent(this, MainActivity.class)); // act on the shortcut once, not on every restart
+        if (serverUrl == null || changeServer) {
             showConnect(null);
         } else {
             openServer();
@@ -93,6 +98,9 @@ public class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         // Lets the ringtone and the other person's audio play without a tap first.
         settings.setMediaPlaybackRequiresUserGesture(false);
+        // The page has no business reading files or other apps' content.
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
         CookieManager.getInstance().setAcceptCookie(true);
         // Keep the page's process as important as the app itself, also while
         // Parlor is in the background waiting for a call.
@@ -107,8 +115,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        setIntent(intent);
-        if (ACTION_CHANGE_SERVER.equals(intent.getAction())) showConnect(null);
+        boolean changeServer = ACTION_CHANGE_SERVER.equals(intent.getAction());
+        setIntent(new Intent(this, MainActivity.class));
+        if (changeServer) showConnect(null);
     }
 
     @Override
@@ -163,9 +172,15 @@ public class MainActivity extends Activity {
     }
 
     private void showConnect(String error) {
+        showConnect(error, 0);
+    }
+
+    /** retrySeconds > 0 makes the page try the saved server again by itself. */
+    private void showConnect(String error, int retrySeconds) {
         Uri.Builder page = Uri.parse(CONNECT_PAGE).buildUpon();
         if (serverUrl != null) page.appendQueryParameter("url", serverUrl);
         if (error != null) page.appendQueryParameter("error", error);
+        if (retrySeconds > 0) page.appendQueryParameter("retry", String.valueOf(retrySeconds));
         web.loadUrl(page.build().toString());
     }
 
@@ -177,12 +192,18 @@ public class MainActivity extends Activity {
         return originOf(Uri.parse(text));
     }
 
-    /** A pasted call link (…/j/&lt;token&gt;) should open that call page, not just the server. */
+    /**
+     * A pasted call link (…/j/&lt;token&gt;) should open that call page, and a link that
+     * carries an invite code (…/#invite=CODE) should keep it, not just the server.
+     */
     static String callLinkPath(String input) {
-        java.util.regex.Matcher match = java.util.regex.Pattern
-                .compile("/j/[\\w-]{16,64}(?=$|[?#])")
-                .matcher(input == null ? "" : input.trim());
-        return match.find() ? match.group() : "/";
+        String text = input == null ? "" : input.trim();
+        java.util.regex.Matcher call = java.util.regex.Pattern
+                .compile("/j/[\\w-]{16,64}(?=$|[?#])").matcher(text);
+        if (call.find()) return call.group();
+        java.util.regex.Matcher invite = java.util.regex.Pattern
+                .compile("#invite=([\\w-]{1,100})$").matcher(text);
+        return invite.find() ? "/#invite=" + invite.group(1) : "/";
     }
 
     /**
@@ -247,6 +268,25 @@ public class MainActivity extends Activity {
             CookieManager.getInstance().flush();
         }
 
+        /** Catches what shouldOverrideUrlLoading does not see (a form post, a redirect). */
+        @Override
+        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            Uri uri = Uri.parse(url);
+            String scheme = uri.getScheme();
+            boolean page = "http".equals(scheme) || "https".equals(scheme) || "file".equals(scheme);
+            if (!page || isServer(uri) || isConnectPage(uri)) return;
+            view.stopLoading();
+            web.post(() -> {
+                if (serverUrl == null) showConnect(null);
+                else web.loadUrl(serverUrl + "/");
+            });
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            if (isServer(Uri.parse(url))) failures = 0; // the server answered
+        }
+
         /**
          * The page runs in its own process, which Android may end to free memory
          * (or which may crash). Unless the app handles that, Android closes the
@@ -279,8 +319,11 @@ public class MainActivity extends Activity {
         private void unreachable(Uri uri) {
             if (isConnectPage(uri)) return;
             final String host = uri.getHost() == null ? "the server" : uri.getHost();
+            // Try again by itself, waiting longer each time: 5, 10, 20, 40, 60 seconds.
+            failures += 1;
+            final int retry = Math.min(60, 5 << Math.min(failures - 1, 4));
             // Posted, so the failed load finishes before the next one starts.
-            web.post(() -> showConnect(getString(R.string.error_unreachable, host)));
+            web.post(() -> showConnect(getString(R.string.error_unreachable, host), retry));
         }
     }
 
@@ -348,6 +391,8 @@ public class MainActivity extends Activity {
             PermissionRequest request = pendingRequest;
             pendingRequest = null;
             grantWhatIsAllowed(request);
+            // The call can now keep the newly granted microphone or camera in the background.
+            if (inCall) startKeepAlive();
         }
     }
 
@@ -374,28 +419,45 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void changeServer() {
-            runOnUiThread(() -> showConnect(null));
+            runOnUiThread(() -> {
+                if (onOwnPages()) showConnect(null);
+            });
         }
 
         @JavascriptInterface
         public void callState(final String state, final String name, final boolean video) {
-            runOnUiThread(() -> onCallState(state, name, video));
+            runOnUiThread(() -> {
+                if (onOwnPages()) onCallState(state, name, video);
+            });
         }
+    }
+
+    /** True while the page showing is the chosen server or the app's own connect page. */
+    private boolean onOwnPages() {
+        String current = web.getUrl();
+        if (current == null) return false;
+        Uri uri = Uri.parse(current);
+        return isServer(uri) || isConnectPage(uri);
     }
 
     // ----------------------------------------------------------------- calls
 
     private void onCallState(String state, String name, boolean video) {
-        boolean inCall = !"idle".equals(state);
-        if (inCall) {
+        boolean ringingOrTalking = !"idle".equals(state);
+        boolean talking = "active".equals(state);
+        if (talking != inCall) {
+            inCall = talking;
+            if (serverUrl != null) startKeepAlive();
+        }
+        if (ringingOrTalking) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
         // Let a call (and only a call) show over the lock screen.
         if (Build.VERSION.SDK_INT >= 27) {
-            setShowWhenLocked(inCall);
-            setTurnScreenOn(inCall);
+            setShowWhenLocked(ringingOrTalking);
+            setTurnScreenOn(ringingOrTalking);
         }
         if ("incoming".equals(state)) {
             if (!resumed) postCallNotification(name == null || name.isEmpty() ? "Someone" : name, video);
@@ -453,7 +515,8 @@ public class MainActivity extends Activity {
 
     private void startKeepAlive() {
         try {
-            startService(new Intent(this, KeepAliveService.class));
+            startService(new Intent(this, KeepAliveService.class)
+                    .putExtra(KeepAliveService.EXTRA_IN_CALL, inCall));
         } catch (RuntimeException ignored) {
             // Android refused (for example, the app is not in the foreground). Calls
             // will still ring while Parlor is on screen.

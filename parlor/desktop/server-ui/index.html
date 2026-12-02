@@ -19,7 +19,7 @@
   <main>
     <section class="card">
       <h2>Share this link</h2>
-      <p class="muted">People open it on their phone or computer, or paste it into the Parlor app.</p>
+      <p class="muted">People open it on their phone or computer, or paste it into the Parlor app. It lets them create an account, so send it only to people you want here.</p>
       <div class="link-row">
         <output id="link" class="link">Getting your link…</output>
         <button id="copy" class="btn primary" type="button" disabled>Copy</button>
@@ -41,8 +41,9 @@
       <form id="form">
         <label class="field">
           <span>Invite code</span>
-          <input id="inviteCode" autocomplete="off" spellcheck="false" placeholder="Leave empty to let anyone with the link sign up">
+          <input id="inviteCode" autocomplete="off" spellcheck="false" placeholder="Empty: anyone who finds the address can sign up">
         </label>
+        <p class="muted small">Needed to create an account. It is already inside the link above, so the people you send the link to never type it. Change it to stop that link working for new sign-ups.</p>
 
         <fieldset>
           <legend>Address</legend>
@@ -60,6 +61,7 @@
           <input id="publicUrl" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://calls.example.com">
         </label>
 
+        <label class="choice"><input id="publicStun" type="checkbox"> <span>Use public helper servers (Google, Cloudflare) so calls can connect directly. They see each caller's network address, nothing else. Without them, most calls between different networks will not connect.</span></label>
         <label class="choice"><input id="keepAwake" type="checkbox"> <span>Keep this computer awake while the server runs</span></label>
         <label class="choice"><input id="openAtLogin" type="checkbox"> <span>Start the server when I sign in to this computer</span></label>
 

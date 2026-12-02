@@ -57,8 +57,17 @@ jobs:
       - name: Install the packaging tools
         run: npm ci --no-audit --no-fund
 
+      # cloudflared is pinned to one release and checked against the SHA-256
+      # recorded in parlor/desktop/cloudflared.lock.json.
       - name: Download cloudflared to bundle with the server
-        run: npm run fetch-cloudflared
+        run: |
+          if grep -q '"version": ""' cloudflared.lock.json; then
+            echo "::warning::cloudflared is not pinned yet; recording the current release."
+            npm run fetch-cloudflared -- --update
+            cat cloudflared.lock.json
+          else
+            npm run fetch-cloudflared
+          fi
 
       - name: Build the calling app installer
         run: npm run dist:client
@@ -94,6 +103,13 @@ jobs:
             --client "/Applications/Parlor.app/Contents/MacOS/Parlor" \
             --public
 
+      # So anyone can check that a file they were sent is the one built here.
+      - name: Record the installers' checksums
+        run: |
+          cd dist
+          files="$(ls client/Parlor-Setup.exe server/Parlor-Server-Setup.exe client/Parlor.pkg server/Parlor-Server.pkg 2>/dev/null)"
+          if command -v sha256sum > /dev/null; then sha256sum $files | tee SHA256SUMS.txt; else shasum -a 256 $files | tee SHA256SUMS.txt; fi
+
       - name: Upload the Windows installers
         if: runner.os == 'Windows' && matrix.upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -102,6 +118,7 @@ jobs:
           path: |
             parlor/desktop/dist/client/Parlor-Setup.exe
             parlor/desktop/dist/server/Parlor-Server-Setup.exe
+            parlor/desktop/dist/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
 
@@ -113,6 +130,7 @@ jobs:
           path: |
             parlor/desktop/dist/client/Parlor.pkg
             parlor/desktop/dist/server/Parlor-Server.pkg
+            parlor/desktop/dist/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
 
@@ -128,6 +146,18 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false
+
+      # The Gradle launcher is a binary checked into the repository. Make sure
+      # it is exactly the one Gradle published.
+      - name: Check the Gradle launcher
+        run: |
+          expected="$(curl -fsSL https://services.gradle.org/distributions/gradle-8.14.3-wrapper.jar.sha256)"
+          actual="$(sha256sum gradle/wrapper/gradle-wrapper.jar | cut -d' ' -f1)"
+          echo "gradle-wrapper.jar sha256=$actual"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::gradle-wrapper.jar does not match the checksum Gradle publishes ($expected)"
+            exit 1
+          fi
 
       # With the PARLOR_KEYSTORE_* repository secrets set, every build is signed
       # with the same key, so updates install over older versions. Without them
@@ -145,8 +175,11 @@ jobs:
             printf '%s' "$PARLOR_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/parlor.jks"
             export PARLOR_KEYSTORE_FILE="$RUNNER_TEMP/parlor.jks"
           fi
+          trap 'rm -f "$RUNNER_TEMP/parlor.jks"' EXIT # the key does not outlive this step
           ./gradlew --no-daemon --console=plain assembleRelease assembleDebug
           cp app/build/outputs/apk/release/app-release.apk Parlor.apk
+          sha256sum Parlor.apk | tee Parlor.apk.sha256
+          sha256sum "$HOME"/.gradle/wrapper/dists/gradle-8.11.1-bin/*/gradle-8.11.1-bin.zip || true
 
       - name: Check the APK
         run: |
@@ -159,7 +192,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Parlor-Android
-          path: parlor/android/Parlor.apk
+          path: |
+            parlor/android/Parlor.apk
+            parlor/android/Parlor.apk.sha256
           if-no-files-found: error
           compression-level: 0
 

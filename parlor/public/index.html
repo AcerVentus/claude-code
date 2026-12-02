@@ -160,6 +160,25 @@
         <ul id="contacts" class="list"></ul>
         <p id="emptyContacts" class="empty" hidden>No contacts yet. Add someone by their username to make your first call.</p>
       </section>
+
+      <details class="card account">
+        <summary>Account and security</summary>
+        <form id="passwordForm">
+          <label class="field">
+            <span>Current password</span>
+            <input id="currentPassword" type="password" autocomplete="current-password" maxlength="200" required>
+          </label>
+          <label class="field">
+            <span>New password</span>
+            <input id="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+          </label>
+          <p id="passwordNote" class="hint" role="status" hidden></p>
+          <div class="link-actions">
+            <button class="btn" type="submit">Change password</button>
+            <button id="btnLogoutAll" class="btn quiet" type="button">Sign out on all devices</button>
+          </div>
+        </form>
+      </details>
     </div>
   </main>
 
@@ -182,7 +201,7 @@
 
     <button id="btnSecure" class="secure-pill" type="button" hidden>
       <svg class="icon"><use href="#i-lock"/></svg>
-      <span>End-to-end encrypted</span>
+      <span id="secureState">Encrypted</span>
     </button>
 
     <div class="controls controls-live">
@@ -194,13 +213,25 @@
 
     <div id="securePanel" class="secure-panel" role="dialog" aria-labelledby="secureTitle" hidden>
       <div class="secure-card">
-        <h2 id="secureTitle"><svg class="icon"><use href="#i-lock"/></svg> End-to-end encrypted</h2>
+        <h2 id="secureTitle"><svg class="icon"><use href="#i-lock"/></svg> <span id="secureTitleText">Encrypted</span></h2>
         <p id="secureBody"></p>
         <p id="secureKnown" class="secure-known"></p>
         <p id="secureHow"></p>
         <div id="secureCode" class="secure-code" aria-label="Safety code"></div>
         <p id="secureCipher" class="secure-cipher"></p>
-        <button id="btnSecureClose" class="btn primary wide" type="button">Done</button>
+        <button id="btnVerify" class="btn primary wide" type="button">The codes match — mark as verified</button>
+        <button id="btnSecureClose" class="btn wide" type="button">Close</button>
+      </div>
+    </div>
+
+    <div id="keyWarning" class="secure-panel" role="alertdialog" aria-labelledby="keyWarningTitle" hidden>
+      <div class="secure-card">
+        <h2 id="keyWarningTitle">Check before you continue</h2>
+        <p id="keyWarningBody"></p>
+        <p id="keyWarningHow"></p>
+        <div id="keyWarningCode" class="secure-code" aria-label="Safety code"></div>
+        <button id="btnKeyHangUp" class="btn primary wide" type="button">Hang up</button>
+        <button id="btnKeyContinue" class="btn wide" type="button">Continue anyway</button>
       </div>
     </div>
 

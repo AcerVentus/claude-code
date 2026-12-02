@@ -8,6 +8,7 @@
  * share it. Closing the window leaves the server running.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -35,10 +36,16 @@ let generation = 0; // bumps on every restart so stale callbacks are ignored
 //       "own"    the host exposes the port some other way
 let settings = {
   port: 3000,
+  // Needed to create an account. Travels inside the link the host shares, so
+  // invited people never type it, but someone who only knows the server's
+  // address (from a call link, say) cannot sign up.
   inviteCode: '',
   mode: 'quick',
   tunnelToken: '',
   publicUrl: '',
+  // Public STUN servers (Google, Cloudflare) tell each device its own public
+  // address so calls can connect directly. They see that address, nothing else.
+  publicStun: true,
   keepAwake: true,
   openAtLogin: false,
 };
@@ -51,6 +58,7 @@ const state = {
   tunnel: 'off', // off | starting | up | error
   message: '',
   accounts: 0,
+  shareUrl: '', // publicUrl plus the invite code, ready to send
 };
 
 const userData = () => app.getPath('userData');
@@ -59,16 +67,30 @@ const settingsFile = () => path.join(userData(), 'settings.json');
 // ------------------------------------------------------------- settings
 
 function loadSettings() {
+  let saved = null;
   try {
-    const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
-    if (saved.tunnelTokenEnc && safeStorage.isEncryptionAvailable()) {
-      saved.tunnelToken = safeStorage.decryptString(Buffer.from(saved.tunnelTokenEnc, 'base64'));
-    }
-    delete saved.tunnelTokenEnc;
-    settings = { ...settings, ...saved };
+    saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
   } catch {
     /* first run */
   }
+  if (!saved) {
+    // First run: closed to strangers from the start.
+    settings.inviteCode = crypto.randomBytes(9).toString('base64url');
+    saveSettings();
+    return;
+  }
+  if (saved.tunnelTokenEnc) {
+    // If the system keychain can't give the token back, lose only the token,
+    // never the other settings (the invite code above all).
+    try {
+      saved.tunnelToken = safeStorage.decryptString(Buffer.from(saved.tunnelTokenEnc, 'base64'));
+    } catch {
+      saved.tunnelToken = '';
+      state.message = 'The saved tunnel token could not be read. Paste it again in Settings.';
+    }
+  }
+  delete saved.tunnelTokenEnc;
+  settings = { ...settings, ...saved };
 }
 
 function saveSettings() {
@@ -95,15 +117,29 @@ function cleanPublicUrl(input) {
 
 // ---------------------------------------------------------------- state
 
+function countAccounts() {
+  return server ? Object.values(server.store.data.users).filter((user) => !user.guest).length : 0;
+}
+
 function publish() {
-  state.accounts = server ? Object.keys(server.store.data.users).length : 0;
+  state.accounts = countAccounts();
+  state.shareUrl = state.publicUrl && settings.inviteCode
+    ? `${state.publicUrl}/#invite=${encodeURIComponent(settings.inviteCode)}`
+    : state.publicUrl;
   try {
-    fs.writeFileSync(path.join(userData(), 'state.json'), JSON.stringify(state));
+    fs.writeFileSync(path.join(userData(), 'state.json'), JSON.stringify(state), { mode: 0o600 });
   } catch {
     /* diagnostics only */
   }
   if (win && !win.isDestroyed()) win.webContents.send('state', viewModel());
   if (tray) tray.setToolTip(state.publicUrl ? `Parlor Server — ${state.publicUrl}` : 'Parlor Server');
+}
+
+// New sign-ups don't announce themselves; keep the count in the window current.
+function watchAccounts() {
+  setInterval(() => {
+    if (countAccounts() !== state.accounts) publish();
+  }, 5000).unref();
 }
 
 function viewModel() {
@@ -154,6 +190,13 @@ function portIsFree(port) {
 }
 
 async function pickPort(preferred) {
+  // A fixed address is forwarded to one particular port by something outside
+  // this app. Quietly moving to another port would leave that address serving
+  // whatever other program holds the port, so refuse instead.
+  if (settings.mode !== 'quick') {
+    if (await portIsFree(preferred)) return preferred;
+    throw new Error(`Port ${preferred} is being used by another program. Close that program and start Parlor Server again.`);
+  }
   for (let port = preferred; port < preferred + 20; port += 1) {
     if (await portIsFree(port)) return port;
   }
@@ -227,6 +270,7 @@ async function start() {
       dataDir: path.join(userData(), 'data'),
       inviteCode: settings.inviteCode,
       getPublicUrl: () => state.publicUrl,
+      ...(settings.publicStun ? {} : { iceServers: [] }),
     });
     await new Promise((resolve, reject) => {
       server.server.once('error', reject);
@@ -235,7 +279,6 @@ async function start() {
     state.running = true;
     state.port = port;
     state.localUrl = `http://localhost:${port}`;
-    state.message = '';
     publish();
     openTunnel(run);
   } catch (err) {
@@ -297,6 +340,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: false, // Chromium would otherwise fetch dictionaries from Google
     },
   });
   if (!process.argv.includes('--hidden')) win.once('ready-to-show', () => win.show());
@@ -334,7 +378,7 @@ function buildMenus() {
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: 'Open Parlor Server', click: showWindow },
-        { label: 'Copy share link', click: () => state.publicUrl && clipboard.writeText(state.publicUrl) },
+        { label: 'Copy share link', click: () => state.shareUrl && clipboard.writeText(state.shareUrl) },
         { type: 'separator' },
         { label: 'Stop server and quit', click: quit },
       ]),
@@ -350,11 +394,14 @@ function setupIpc() {
   ipcMain.handle('ui:state', (event) => (fromUi(event) ? viewModel() : null));
 
   ipcMain.on('ui:copy-link', (event) => {
-    if (fromUi(event) && state.publicUrl) clipboard.writeText(state.publicUrl);
+    if (fromUi(event) && state.shareUrl) clipboard.writeText(state.shareUrl);
   });
 
   ipcMain.on('ui:open-local', (event) => {
-    if (fromUi(event) && state.localUrl) shell.openExternal(state.localUrl);
+    if (!fromUi(event) || !state.localUrl) return;
+    // Carry the invite code along, so the host can create their own account.
+    const invite = settings.inviteCode ? `/#invite=${encodeURIComponent(settings.inviteCode)}` : '';
+    shell.openExternal(state.localUrl + invite);
   });
 
   ipcMain.on('ui:open-data', (event) => {
@@ -367,8 +414,9 @@ function setupIpc() {
     const next = {
       ...settings,
       mode,
-      inviteCode: String(input.inviteCode || '').trim().slice(0, 100),
+      inviteCode: String(input.inviteCode || '').trim().replace(/[^\w-]/g, '').slice(0, 100),
       publicUrl: mode === 'quick' ? '' : cleanPublicUrl(input.publicUrl),
+      publicStun: Boolean(input.publicStun),
       keepAwake: Boolean(input.keepAwake),
       openAtLogin: Boolean(input.openAtLogin),
     };
@@ -377,7 +425,7 @@ function setupIpc() {
     const typed = String(input.tunnelToken || '').trim();
     if (typed && !/^•+$/.test(typed)) next.tunnelToken = typed;
 
-    const restart = ['mode', 'inviteCode', 'publicUrl', 'tunnelToken'].some((key) => next[key] !== settings[key]);
+    const restart = ['mode', 'inviteCode', 'publicUrl', 'tunnelToken', 'publicStun'].some((key) => next[key] !== settings[key]);
     settings = next;
     saveSettings();
     applyKeepAwake();
@@ -415,6 +463,7 @@ if (!app.requestSingleInstanceLock()) {
     buildMenus();
     applyKeepAwake();
     createWindow();
+    watchAccounts();
     await start();
   });
 }

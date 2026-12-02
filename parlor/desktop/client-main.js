@@ -10,7 +10,8 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, session, shell, systemPreferences } = require('electron');
+const { pathToFileURL } = require('node:url');
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, session, shell, systemPreferences } = require('electron');
 
 app.setName('Parlor');
 if (process.env.PARLOR_DATA_DIR) app.setPath('userData', process.env.PARLOR_DATA_DIR);
@@ -25,7 +26,9 @@ const isMac = process.platform === 'darwin';
 let win = null;
 let tray = null;
 let quitting = false;
-let settings = { serverUrl: '', openAtLogin: false };
+// mediaAllowed: the servers this person has agreed may use the camera and microphone.
+let settings = { serverUrl: '', openAtLogin: false, mediaAllowed: [] };
+let failures = 0; // how many times in a row the server could not be reached
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
@@ -39,13 +42,13 @@ function loadSettings() {
 
 function saveSettings() {
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
-  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
+  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2), { mode: 0o600 });
 }
 
 // Written for troubleshooting and for the installer smoke test.
 function writeState(state) {
   try {
-    fs.writeFileSync(path.join(app.getPath('userData'), 'state.json'), JSON.stringify(state));
+    fs.writeFileSync(path.join(app.getPath('userData'), 'state.json'), JSON.stringify(state), { mode: 0o600 });
   } catch {
     /* diagnostics only */
   }
@@ -68,10 +71,14 @@ function normalizeServerUrl(input) {
   return url.origin;
 }
 
-// A pasted call link (…/j/<token>) should open that call page, not just the server.
-function callLinkPath(input) {
-  const match = /\/j\/[\w-]{16,64}(?=$|[?#])/.exec(String(input || '').trim());
-  return match ? match[0] : '';
+// A pasted call link (…/j/<token>) should open that call page, and a link that
+// carries an invite code (…/#invite=CODE) should keep it, not just the server.
+function landingPath(input) {
+  const text = String(input || '').trim();
+  const call = /\/j\/[\w-]{16,64}(?=$|[?#])/.exec(text);
+  if (call) return call[0];
+  const invite = /#invite=([\w-]{1,100})$/.exec(text);
+  return invite ? `/#invite=${invite[1]}` : '';
 }
 
 function isServerUrl(candidate) {
@@ -83,19 +90,22 @@ function isServerUrl(candidate) {
   }
 }
 
+// Exactly the app's own page, not any file that happens to share its name.
 function isConnectPage(candidate) {
   try {
     const url = new URL(candidate);
-    return url.protocol === 'file:' && path.basename(url.pathname) === 'connect.html';
+    return url.protocol === 'file:' && url.pathname === pathToFileURL(CONNECT_PAGE).pathname;
   } catch {
     return false;
   }
 }
 
-function showConnect(error) {
+// retrySeconds > 0 makes the page try the saved server again by itself.
+function showConnect(error, retrySeconds = 0) {
   const query = {};
   if (settings.serverUrl) query.url = settings.serverUrl;
   if (error) query.error = error;
+  if (retrySeconds > 0) query.retry = String(retrySeconds);
   win.loadFile(CONNECT_PAGE, { query });
 }
 
@@ -129,6 +139,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Chromium would otherwise fetch spelling dictionaries from Google.
+      spellcheck: false,
       // Keep the connection to the server alive while the window is hidden.
       backgroundThrottling: false,
     },
@@ -147,24 +159,42 @@ function createWindow() {
 
   contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3) return; // -3: we navigated away ourselves
-    writeState({ ok: false, url, error: description });
+    writeState({ ok: false, page: 'error', error: description });
     if (isConnectPage(url)) return;
+    // Try again by itself, waiting longer each time (5, 10, 20, 40, 60 s), so
+    // an app started before the network was up, or while the host was off,
+    // comes back without anyone pressing Connect.
+    failures += 1;
+    const retry = Math.min(60, 5 * 2 ** Math.min(failures - 1, 4));
     // Wait for Chromium to finish putting up its own error page; replacing it
     // mid-flight can leave the window not repainting.
-    setTimeout(() => showConnect(`Can't reach ${hostOf(url)}. Check the link, or ask the host whether the server is running.`), 150);
+    setTimeout(() => showConnect(`Can't reach ${hostOf(url)}. Check the link, or ask the host whether the server is running.`, retry), 150);
   });
 
   contents.on('did-finish-load', () => {
-    writeState({ ok: true, url: contents.getURL(), title: contents.getTitle() });
+    const url = contents.getURL();
+    const onServer = isServerUrl(url);
+    if (onServer) failures = 0;
+    // For troubleshooting. Which page, never the full address: a call link's
+    // address is a secret.
+    writeState({
+      ok: true,
+      page: onServer ? 'server' : isConnectPage(url) ? 'connect' : 'other',
+      server: onServer ? settings.serverUrl : '',
+      title: contents.getTitle(),
+    });
   });
 
   // The window only ever shows the server or the connect page. Anything else
   // opens in the normal browser.
-  contents.on('will-navigate', (event, url) => {
+  const stayHome = (event, url) => {
     if (isServerUrl(url) || isConnectPage(url)) return;
     event.preventDefault();
     if (/^https?:/i.test(url)) shell.openExternal(url);
-  });
+  };
+  contents.on('will-navigate', stayHome);
+  // The same for a server that answers with a redirect to somewhere else.
+  contents.on('will-redirect', stayHome);
   contents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -181,13 +211,40 @@ function hostOf(url) {
   }
 }
 
+// A browser asks before a site may use the camera and microphone; so does this
+// app, once for each server. The answer is remembered.
+async function mediaConsent() {
+  if (settings.mediaAllowed.includes(settings.serverUrl)) return true;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    buttons: ['Allow', "Don't allow"],
+    defaultId: 0,
+    cancelId: 1,
+    message: `Allow ${hostOf(settings.serverUrl)} to use your camera and microphone?`,
+    detail: 'Parlor needs them for calls. Only allow this for a server run by someone you trust.',
+  });
+  if (response !== 0) return false;
+  settings.mediaAllowed = [...settings.mediaAllowed, settings.serverUrl];
+  saveSettings();
+  return true;
+}
+
 function setupPermissions() {
   const ses = session.defaultSession;
 
-  ses.setPermissionCheckHandler((_contents, permission, origin) => isServerUrl(origin) && ALLOWED_PERMISSIONS.has(permission));
+  ses.setPermissionCheckHandler((_contents, permission, origin) => {
+    if (!isServerUrl(origin) || !ALLOWED_PERMISSIONS.has(permission)) return false;
+    return permission !== 'media' || settings.mediaAllowed.includes(settings.serverUrl);
+  });
 
   ses.setPermissionRequestHandler(async (_contents, permission, callback, details) => {
     if (!isServerUrl(details.requestingUrl) || !ALLOWED_PERMISSIONS.has(permission)) return callback(false);
+    if (permission === 'media') {
+      // Never behind the person's back: the window has to be on screen, and
+      // they have to have said yes to this server.
+      if (!win || !win.isVisible() || win.isMinimized()) return callback(false);
+      if (!(await mediaConsent())) return callback(false);
+    }
     if (permission === 'media' && isMac) {
       // macOS asks the person once per app; without this the camera stays black.
       const types = details.mediaTypes || [];
@@ -277,8 +334,8 @@ function setupIpc() {
     if (!url) return showConnect('That doesn\'t look like a Parlor link. It should start with https://');
     settings.serverUrl = url;
     saveSettings();
-    const path = callLinkPath(input);
-    if (path) win.loadURL(url + path).catch(() => {});
+    const landing = landingPath(input);
+    if (landing) win.loadURL(url + landing).catch(() => {});
     else openServer();
   });
 

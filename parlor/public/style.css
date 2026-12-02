@@ -647,6 +647,13 @@ input::placeholder { color: var(--muted); opacity: 0.8; }
 
 .secure-cipher:empty { display: none; }
 
+#keyWarning { z-index: 3; }
+#keyWarning h2 { color: var(--danger); }
+
+.account summary { font-weight: 600; cursor: pointer; }
+.account form { margin-top: 14px; }
+.account .link-actions { margin-left: 0; gap: 8px; }
+
 .labelled {
   display: flex;
   flex-direction: column;
