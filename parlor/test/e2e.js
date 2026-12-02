@@ -104,6 +104,29 @@ async function main() {
     await videoPlaying(ben, '#remoteVideo');
     await videoPlaying(ana, '#selfVideo');
     await ana.waitForFunction(() => /^0:0[1-9]/.test(document.querySelector('#callTimer').textContent));
+
+    // The picture keeps its true shape: Ana's tall phone screen shows Ben's wide
+    // camera whole, with bars, instead of cropping it to fill the screen.
+    const shape = await ana.evaluate(() => {
+      const video = document.querySelector('#remoteVideo');
+      const box = video.getBoundingClientRect();
+      const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
+      const self = document.querySelector('#selfVideo');
+      const selfBox = self.getBoundingClientRect();
+      return {
+        fit: getComputedStyle(video).objectFit,
+        source: video.videoWidth / video.videoHeight,
+        screen: box.width / box.height,
+        shownWidth: Math.round(video.videoWidth * scale),
+        boxWidth: Math.round(box.width),
+        selfSource: self.videoWidth / self.videoHeight,
+        selfShown: selfBox.width / selfBox.height,
+      };
+    });
+    assert.equal(shape.fit, 'contain');
+    assert.ok(shape.source > 1 && shape.screen < 1, 'a wide picture on a tall screen');
+    assert.equal(shape.shownWidth, shape.boxWidth, 'the full width of the picture is on screen');
+    assert.ok(Math.abs(shape.selfSource - shape.selfShown) < 0.03, `own preview has the camera's shape (${shape.selfSource} vs ${shape.selfShown})`);
     await shot(ana, '6-in-call-phone');
     await shot(ben, '6-in-call-desktop');
 

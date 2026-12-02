@@ -459,7 +459,9 @@ input::placeholder { color: var(--muted); opacity: 0.8; }
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* The whole picture, at its true shape. A tall phone picture on a wide
+     screen gets bars at the sides; it is never cropped or stretched to fill. */
+  object-fit: contain;
   background: #0b0d0c;
   opacity: 0;
   transition: opacity 0.25s ease;
@@ -527,9 +529,14 @@ input::placeholder { color: var(--muted); opacity: 0.8; }
   position: absolute;
   right: 16px;
   top: calc(16px + env(safe-area-inset-top));
-  width: min(28vw, 180px);
+  /* Takes the shape of the camera's own picture (set from the video when it
+     starts, see fitSelfView), within these limits. */
+  width: auto;
+  height: auto;
+  max-width: min(34vw, 200px);
+  max-height: min(34vh, 220px);
   aspect-ratio: 3 / 4;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 14px;
   background: #1d201e;
   box-shadow: 0 6px 24px rgb(0 0 0 / 45%);
@@ -540,7 +547,7 @@ input::placeholder { color: var(--muted); opacity: 0.8; }
 .call.mirror-self .self { transform: scaleX(-1); }
 
 @media (min-width: 720px) {
-  .self { top: auto; bottom: 24px; aspect-ratio: 4 / 3; width: 220px; }
+  .self { top: auto; bottom: 24px; aspect-ratio: 4 / 3; max-width: 240px; max-height: 240px; }
 }
 
 .controls {

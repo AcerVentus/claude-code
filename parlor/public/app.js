@@ -1651,6 +1651,20 @@
 
   let cameraCount = 0;
 
+  // Your own preview takes the shape of your camera's picture: tall on a phone
+  // held upright, wide on a laptop, and it follows when a phone is turned.
+  function fitSelfView() {
+    const video = $('selfVideo');
+    if (!video.videoWidth || !video.videoHeight) return;
+    const wide = video.videoWidth >= video.videoHeight;
+    video.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+    // Give the longer side its limit and let the other follow from the shape.
+    video.style.width = wide ? 'min(34vw, 200px)' : 'auto';
+    video.style.height = wide ? 'auto' : 'min(34vh, 220px)';
+  }
+  $('selfVideo').addEventListener('loadedmetadata', fitSelfView);
+  $('selfVideo').addEventListener('resize', fitSelfView);
+
   async function countCameras() {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
