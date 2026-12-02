@@ -173,13 +173,22 @@ public class MainActivity extends Activity {
         return match.find() ? match.group() : "/";
     }
 
-    /** Only https servers are accepted: cameras and microphones need a secure page. */
+    /**
+     * Only https servers are accepted: cameras and microphones need a secure page.
+     * The one exception is http://localhost, which browsers also treat as secure;
+     * it is what scripts/emulator-test.js uses to reach a server on the computer.
+     */
     static String originOf(Uri uri) {
-        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return null;
+        if (uri == null || uri.getScheme() == null) return null;
+        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
         String host = uri.getHost();
         if (host == null || host.isEmpty()) return null;
+        host = host.toLowerCase(Locale.ROOT);
+        boolean local = host.equals("localhost") || host.equals("127.0.0.1");
+        if (!scheme.equals("https") && !(scheme.equals("http") && local)) return null;
         int port = uri.getPort();
-        return "https://" + host.toLowerCase(Locale.ROOT) + (port > 0 && port != 443 ? ":" + port : "");
+        boolean defaultPort = port <= 0 || port == (scheme.equals("https") ? 443 : 80);
+        return scheme + "://" + host + (defaultPort ? "" : ":" + port);
     }
 
     private boolean isServer(Uri uri) {

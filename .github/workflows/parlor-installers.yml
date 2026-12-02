@@ -212,11 +212,9 @@ jobs:
           npm ci --no-audit --no-fund
           npm install --no-save --no-audit --no-fund playwright@1.63.0
           npx playwright install --with-deps chromium > /dev/null
-          curl -fsSL -o "$RUNNER_TEMP/cloudflared" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-          chmod +x "$RUNNER_TEMP/cloudflared"
           mkdir -p "$RUNNER_TEMP/phone-screens"
           adb install -r -g android/app/build/outputs/apk/debug/app-debug.apk
-          CLOUDFLARED="$RUNNER_TEMP/cloudflared" SHOTS="$RUNNER_TEMP/phone-screens" node android/scripts/emulator-test.js
+          SHOTS="$RUNNER_TEMP/phone-screens" node android/scripts/emulator-test.js
 
       - name: Upload screenshots of the app on the emulator
         if: always()

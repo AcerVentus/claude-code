@@ -17,7 +17,9 @@
  * binary during development.
  */
 
+const dns = require('node:dns');
 const fs = require('node:fs');
+const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
@@ -91,6 +93,49 @@ async function getConfig(base) {
   return typeof body.inviteRequired === 'boolean' ? body : null;
 }
 
+// A tunnel's name is created seconds before we ask for it. A computer that
+// looks it up too early remembers "no such name" for a long time, so ask
+// public DNS servers directly instead of going through the system's cache.
+const resolver = new dns.promises.Resolver();
+resolver.setServers(['1.1.1.1', '8.8.8.8']);
+
+async function publicAddress(hostname) {
+  try {
+    return (await resolver.resolve4(hostname))[0];
+  } catch {
+    /* direct DNS may be blocked on this network; ask over https instead */
+  }
+  try {
+    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${hostname}&type=A`, {
+      headers: { accept: 'application/dns-json' },
+    });
+    const answer = ((await res.json()).Answer || []).find((record) => record.type === 1);
+    return answer ? answer.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function getPublicConfig(base) {
+  const { hostname } = new URL(base);
+  const address = await publicAddress(hostname);
+  if (!address) return getConfig(base); // last resort: the system's own lookup
+  const text = await new Promise((resolve, reject) => {
+    const req = https.get(
+      `${base}/api/config`,
+      { lookup: (_host, _options, callback) => callback(null, [{ address, family: 4 }]), timeout: 15000 },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => (res.statusCode === 200 ? resolve(data) : reject(new Error(`HTTP ${res.statusCode}`))));
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('timed out')));
+    req.on('error', reject);
+  });
+  return typeof JSON.parse(text).inviteRequired === 'boolean';
+}
+
 async function main() {
   if (!opts.server || !opts.client) throw new Error('Pass --server and --client.');
 
@@ -110,7 +155,7 @@ async function main() {
       return state && state.publicUrl ? state : null;
     });
     // A brand-new tunnel name can take a little while to resolve everywhere.
-    await waitFor(`${live.publicUrl} to answer from the internet`, 120, () => getConfig(live.publicUrl));
+    await waitFor(`${live.publicUrl} to answer from the internet`, 150, () => getPublicConfig(live.publicUrl));
     console.log(`ok  public link works: ${live.publicUrl}`);
   }
 

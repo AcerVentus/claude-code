@@ -2,13 +2,16 @@
 
 /*
  * Runs the Android app on an emulator (or a phone plugged in over USB) and
- * checks that it really works: it connects to a Parlor server through a public
- * https link, signs up, holds a video call with a desktop browser, and rings
- * with a notification when a call arrives while the app is in the background.
+ * checks that it really works: it connects to a Parlor server, signs up, holds
+ * a video call with a desktop browser, and rings with a notification when a
+ * call arrives while the app is in the background.
+ *
+ * The server runs on this computer; "adb reverse" makes it reachable from the
+ * phone as http://localhost, so no public link is needed.
  *
  * Needs: adb with one device attached, a debug build of the app installed
- * (the debug build lets this script drive the page inside the app),
- * cloudflared, and Playwright with Chromium.
+ * (the debug build lets this script drive the page inside the app), and
+ * Playwright with Chromium.
  *
  *   adb install -r -g app/build/outputs/apk/debug/app-debug.apk
  *   node scripts/emulator-test.js
@@ -22,7 +25,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium, _android: android } = require('playwright');
-const { createApp, startTunnel } = require('../../server');
+const { createApp } = require('../../server');
 
 const PKG = 'app.parlor.calls';
 const SHOTS = process.env.SHOTS;
@@ -80,23 +83,12 @@ async function main() {
   const app = createApp({ dataDir, push: false });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const port = app.server.address().port;
-  let tunnel = null;
   let browser = null;
   let device = null;
 
   try {
-    // The app only talks to https servers, so give this one a public link.
-    const publicUrl = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('No public link after 90s')), 90000);
-      tunnel = startTunnel({
-        port,
-        bin: process.env.CLOUDFLARED || 'cloudflared',
-        onUrl: (url) => (clearTimeout(timer), resolve(url)),
-        onError: reject,
-      });
-    });
-    await waitFor(`${publicUrl} to answer`, 120, async () => (await fetch(`${publicUrl}/api/config`)).ok);
-    console.log(`ok  server is live at ${publicUrl}`);
+    const serverUrl = `http://localhost:${port}`;
+    adb('reverse', `tcp:${port}`, `tcp:${port}`);
 
     // --- the phone: first launch, enter the link, create an account
     adb('logcat', '-c');
@@ -115,7 +107,7 @@ async function main() {
 
     await ana.waitForSelector('#url');
     phoneShot('1-connect');
-    await ana.fill('#url', publicUrl.replace('https://', '')); // people often paste it without https://
+    await ana.fill('#url', serverUrl);
     await ana.click('button[type=submit]');
     await register(ana, 'ana', 'Ana Ruiz');
     assert.ok(await ana.evaluate(() => Boolean(window.parlorShell)), 'page sees the app bridge');
@@ -137,7 +129,7 @@ async function main() {
     });
     const ben = await (await browser.newContext()).newPage();
     ben.setDefaultTimeout(45000);
-    await ben.goto(`http://localhost:${port}`);
+    await ben.goto(serverUrl);
     await register(ben, 'ben', 'Ben Okafor');
 
     await ben.fill('#addUsername', 'ana');
@@ -203,7 +195,11 @@ async function main() {
     }
     if (device) await device.close().catch(() => {});
     if (browser) await browser.close().catch(() => {});
-    if (tunnel) tunnel.kill();
+    try {
+      adb('reverse', '--remove-all');
+    } catch {
+      /* no device */
+    }
     await app.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
