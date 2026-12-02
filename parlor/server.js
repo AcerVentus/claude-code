@@ -21,6 +21,7 @@ const scrypt = promisify(crypto.scrypt);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const COOKIE = 'parlor_sid';
 const SESSION_MAX_AGE_S = 60 * 60 * 24 * 365;
+const GUEST_MAX_AGE_S = 60 * 60 * 12;
 const RING_TIMEOUT_MS = 45_000;
 const GRACE_MS = 30_000;
 const MAX_BODY = 16 * 1024;
@@ -54,7 +55,7 @@ class Store {
   constructor(dir) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.file = path.join(dir, 'db.json');
-    this.data = { users: {}, sessions: {}, contacts: {}, requests: [], push: {} };
+    this.data = { users: {}, sessions: {}, contacts: {}, requests: [], push: {}, links: {} };
     if (fs.existsSync(this.file)) {
       Object.assign(this.data, JSON.parse(fs.readFileSync(this.file, 'utf8')));
     }
@@ -79,7 +80,12 @@ class Store {
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const newId = () => crypto.randomBytes(9).toString('base64url');
-const publicUser = (u) => ({ id: u.id, username: u.username, displayName: u.displayName });
+const publicUser = (u) => ({
+  id: u.id,
+  username: u.username,
+  displayName: u.displayName,
+  ...(u.guest ? { guest: true } : {}),
+});
 
 function safeEqual(a, b) {
   const x = Buffer.from(sha256(String(a)));
@@ -214,6 +220,9 @@ function createApp(opts = {}) {
   const dataDir = opts.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
   const inviteCode = opts.inviteCode ?? process.env.INVITE_CODE ?? '';
   const iceServers = opts.iceServers || parseIceServers(process.env.ICE_SERVERS);
+  // The address people reach this server on, when the host knows it (a tunnel
+  // link, say). Call links are built from it.
+  const getPublicUrl = opts.getPublicUrl || (() => process.env.PUBLIC_URL || '');
   const ringTimeoutMs = opts.ringTimeoutMs || RING_TIMEOUT_MS;
   const graceMs = opts.graceMs || GRACE_MS;
 
@@ -224,6 +233,7 @@ function createApp(opts = {}) {
 
   const loginFails = makeCounter(10 * 60 * 1000);
   const signups = makeCounter(60 * 60 * 1000);
+  const guestJoins = makeCounter(60 * 60 * 1000);
 
   const sockets = new Map(); // userId -> Set<WebSocket>
   const calls = new Map(); // callId -> call
@@ -261,7 +271,39 @@ function createApp(opts = {}) {
       outgoing: users(db.requests.filter((r) => r.from === user.id).map((r) => r.to)),
       iceServers,
       vapidPublicKey: push ? push.publicKey : null,
+      link: user.guest ? null : linkOf(user.id),
+      publicUrl: getPublicUrl(),
+      host: user.guest && db.users[user.host] ? publicUser(db.users[user.host]) : null,
     };
+  }
+
+  // ----------------------------------------------------- call links, guests
+  //
+  // A call link lets someone without an account call its owner from a browser.
+  // Opening it creates a short-lived guest who can ring that one person and do
+  // nothing else.
+
+  const linkOf = (userId) => Object.keys(db.links).find((token) => db.links[token].userId === userId) || null;
+
+  function removeGuest(id) {
+    const guest = db.users[id];
+    if (!guest || !guest.guest) return;
+    const call = calls.get(userCall.get(id));
+    if (call) endCall(call, 'disconnected');
+    for (const ws of [...socketsOf(id)]) ws.close();
+    delete db.users[id];
+    delete db.contacts[id];
+    delete db.push[id];
+    for (const [key, session] of Object.entries(db.sessions)) {
+      if (session.userId === id) delete db.sessions[key];
+    }
+    store.save();
+  }
+
+  function purgeGuests(shouldGo) {
+    for (const user of Object.values(db.users)) {
+      if (user.guest && shouldGo(user)) removeGuest(user.id);
+    }
   }
 
   // ------------------------------------------------------------ realtime
@@ -486,7 +528,7 @@ function createApp(opts = {}) {
     const token = crypto.randomBytes(32).toString('base64url');
     db.sessions[sha256(token)] = { userId: user.id, at: Date.now() };
     store.save();
-    setCookie(req, res, token, SESSION_MAX_AGE_S);
+    setCookie(req, res, token, user.guest ? GUEST_MAX_AGE_S : SESSION_MAX_AGE_S);
   }
 
   function setCookie(req, res, value, maxAge) {
@@ -563,7 +605,8 @@ function createApp(opts = {}) {
       return stateFor(user);
     },
 
-    'POST /api/logout': async ({ req, res }) => {
+    'POST /api/logout': async ({ req, res, user }) => {
+      if (user && user.guest) removeGuest(user.id);
       const token = parseCookies(req.headers.cookie)[COOKIE];
       if (token) {
         delete db.sessions[sha256(token)];
@@ -626,6 +669,66 @@ function createApp(opts = {}) {
       return stateFor(user);
     },
 
+    // Create, replace or turn off the caller's own call link.
+    'POST /api/link': async ({ user, body }) => {
+      const current = linkOf(user.id);
+      if (current) {
+        delete db.links[current];
+        purgeGuests((guest) => guest.host === user.id);
+      }
+      if (body.action !== 'disable') {
+        db.links[crypto.randomBytes(16).toString('base64url')] = { userId: user.id, at: Date.now() };
+      }
+      store.save();
+      return stateFor(user);
+    },
+
+    'GET /api/join/:token': async ({ user, params }) => {
+      const host = hostOfLink(params.token);
+      return {
+        host: publicUser(host),
+        signedIn: Boolean(user && !user.guest),
+        self: Boolean(user && user.id === host.id),
+      };
+    },
+
+    'POST /api/join/:token': async ({ req, res, user, body, params }) => {
+      const host = hostOfLink(params.token);
+
+      // Someone with an account: the link stands in for an accepted contact request.
+      if (user && !user.guest) {
+        if (user.id !== host.id && !areContacts(user.id, host.id)) {
+          link(user.id, host.id);
+          store.save();
+          sendUser(host.id, { type: 'contacts-changed' });
+          sendUser(user.id, { type: 'contacts-changed' });
+        }
+        return stateFor(user);
+      }
+
+      const ip = clientIp(req);
+      if (guestJoins.count(ip) >= 30) throw new HttpError(429, 'Too many tries from this network. Wait a while and try again.');
+      const name = cleanName(body.name, '');
+      if (!name) throw new HttpError(400, 'Enter your name so they know who is calling.');
+      if (user) removeGuest(user.id); // joining again, perhaps under another name
+      if (Object.values(db.users).filter((u) => u.guest).length >= 200) {
+        throw new HttpError(503, 'Too many guests right now. Try again in a little while.');
+      }
+      guestJoins.add(ip);
+      const guest = {
+        id: newId(),
+        username: `guest-${crypto.randomBytes(3).toString('hex')}`,
+        displayName: name,
+        guest: true,
+        host: host.id,
+        at: Date.now(),
+      };
+      db.users[guest.id] = guest;
+      db.contacts[guest.id] = [host.id]; // one way: the guest may ring the host, nothing more
+      startSession(req, res, guest);
+      return stateFor(guest);
+    },
+
     'POST /api/push/subscribe': async ({ user, body }) => {
       const sub = body.subscription;
       if (!push) throw new HttpError(503, 'Notifications are not available on this server.');
@@ -648,7 +751,23 @@ function createApp(opts = {}) {
     },
   };
 
-  const PUBLIC_ROUTES = new Set(['GET /api/config', 'POST /api/register', 'POST /api/login', 'POST /api/logout']);
+  function hostOfLink(token) {
+    const entry = db.links[token];
+    const host = entry && db.users[entry.userId];
+    if (!host) throw new HttpError(404, 'This call link is no longer active. Ask for a new one.');
+    return host;
+  }
+
+  const PUBLIC_ROUTES = new Set([
+    'GET /api/config',
+    'POST /api/register',
+    'POST /api/login',
+    'POST /api/logout',
+    'GET /api/join/:token',
+    'POST /api/join/:token',
+  ]);
+  // Everything else is off limits to guests.
+  const GUEST_ROUTES = new Set([...PUBLIC_ROUTES, 'GET /api/me']);
 
   function readJson(req) {
     return new Promise((resolve, reject) => {
@@ -682,7 +801,10 @@ function createApp(opts = {}) {
   }
 
   async function handleApi(req, res, pathname) {
-    const key = `${req.method} ${pathname}`;
+    const params = {};
+    const join = /^\/api\/join\/([\w-]{16,64})$/.exec(pathname);
+    if (join) params.token = join[1];
+    const key = `${req.method} ${join ? '/api/join/:token' : pathname}`;
     const route = routes[key];
     try {
       if (!route) throw new HttpError(404, 'Not found.');
@@ -696,7 +818,8 @@ function createApp(opts = {}) {
       }
       const user = sessionUser(req);
       if (!user && !PUBLIC_ROUTES.has(key)) throw new HttpError(401, 'Sign in first.');
-      sendJson(res, 200, await route({ req, res, body, user }));
+      if (user && user.guest && !GUEST_ROUTES.has(key)) throw new HttpError(403, 'Guests can only make their call.');
+      sendJson(res, 200, await route({ req, res, body, user, params }));
     } catch (err) {
       if (err instanceof HttpError) return sendJson(res, err.status, { error: err.message });
       console.error(err);
@@ -717,7 +840,7 @@ function createApp(opts = {}) {
     } catch {
       rel = '/';
     }
-    if (rel === '/') rel = '/index.html';
+    if (rel === '/' || /^\/j\/[\w-]{16,64}$/.test(rel)) rel = '/index.html'; // call links open the app
     const file = path.join(PUBLIC_DIR, rel);
     if (!file.startsWith(PUBLIC_DIR + path.sep)) {
       res.writeHead(403);
@@ -740,6 +863,8 @@ function createApp(opts = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
+    // Once a browser has reached us over https, it should never fall back to http.
+    if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
     res.setHeader(
       'Content-Security-Policy',
@@ -783,6 +908,14 @@ function createApp(opts = {}) {
     });
   });
 
+  // Guests are temporary. None survive a restart, and idle ones are cleared out.
+  purgeGuests(() => true);
+  const guestSweep = setInterval(() => {
+    const cutoff = Date.now() - GUEST_MAX_AGE_S * 1000;
+    purgeGuests((guest) => guest.at < cutoff && !isOnline(guest.id));
+  }, 30 * 60 * 1000);
+  guestSweep.unref();
+
   // Drop sockets whose other end vanished without saying goodbye. The pings
   // also keep idle connections open through tunnels and proxies.
   const heartbeat = setInterval(() => {
@@ -799,6 +932,7 @@ function createApp(opts = {}) {
 
   function close() {
     clearInterval(heartbeat);
+    clearInterval(guestSweep);
     for (const call of [...calls.values()]) endCall(call, 'disconnected');
     for (const ws of wss.clients) ws.terminate();
     if (store.timer) store.flush();
@@ -844,7 +978,8 @@ function startTunnel({ port, bin = 'cloudflared', token = '', onUrl = () => {}, 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
-  const app = createApp();
+  let publicUrl = process.env.PUBLIC_URL || '';
+  const app = createApp({ getPublicUrl: () => publicUrl });
   let tunnel = null;
 
   app.server.listen(port, host, () => {
@@ -856,6 +991,7 @@ if (require.main === module) {
         token: process.env.TUNNEL_TOKEN || '',
         onUrl: (url) => {
           if (!url) return console.log('\n  The tunnel is connected. Parlor is live at your tunnel\'s address.\n');
+          publicUrl = url;
           console.log(`\n  Share this link — it works from anywhere:\n\n    ${url}\n`);
           console.log('  The address changes each time you restart. See README.md for a permanent one.\n');
         },

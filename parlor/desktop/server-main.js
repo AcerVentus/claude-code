@@ -223,7 +223,11 @@ async function start() {
   try {
     const port = await pickPort(Number(settings.port) || 3000);
     if (run !== generation) return;
-    server = createApp({ dataDir: path.join(userData(), 'data'), inviteCode: settings.inviteCode });
+    server = createApp({
+      dataDir: path.join(userData(), 'data'),
+      inviteCode: settings.inviteCode,
+      getPublicUrl: () => state.publicUrl,
+    });
     await new Promise((resolve, reject) => {
       server.server.once('error', reject);
       server.server.listen(port, '127.0.0.1', resolve);

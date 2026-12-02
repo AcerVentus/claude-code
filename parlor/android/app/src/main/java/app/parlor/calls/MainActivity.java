@@ -9,6 +9,7 @@ import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
@@ -63,6 +64,11 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         serverUrl = prefs().getString(KEY_SERVER, null);
         createCallChannel();
+
+        // Debug builds can be inspected and driven from a computer (see scripts/emulator-test.js).
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
 
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.window));
@@ -135,7 +141,11 @@ public class MainActivity extends Activity {
     }
 
     private void openServer() {
-        web.loadUrl(serverUrl + "/");
+        openServer("/");
+    }
+
+    private void openServer(String path) {
+        web.loadUrl(serverUrl + path);
         startKeepAlive();
         askForNotifications();
     }
@@ -153,6 +163,14 @@ public class MainActivity extends Activity {
         if (text.isEmpty()) return null;
         if (!text.matches("(?i)^[a-z][a-z0-9+.-]*://.*")) text = "https://" + text;
         return originOf(Uri.parse(text));
+    }
+
+    /** A pasted call link (…/j/&lt;token&gt;) should open that call page, not just the server. */
+    static String callLinkPath(String input) {
+        java.util.regex.Matcher match = java.util.regex.Pattern
+                .compile("/j/[\\w-]{16,64}(?=$|[?#])")
+                .matcher(input == null ? "" : input.trim());
+        return match.find() ? match.group() : "/";
     }
 
     /** Only https servers are accepted: cameras and microphones need a secure page. */
@@ -300,7 +318,7 @@ public class MainActivity extends Activity {
                 }
                 serverUrl = url;
                 prefs().edit().putString(KEY_SERVER, url).apply();
-                openServer();
+                openServer(callLinkPath(input));
             });
         }
 

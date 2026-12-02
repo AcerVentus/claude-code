@@ -68,6 +68,12 @@ function normalizeServerUrl(input) {
   return url.origin;
 }
 
+// A pasted call link (…/j/<token>) should open that call page, not just the server.
+function callLinkPath(input) {
+  const match = /\/j\/[\w-]{16,64}(?=$|[?#])/.exec(String(input || '').trim());
+  return match ? match[0] : '';
+}
+
 function isServerUrl(candidate) {
   if (!settings.serverUrl) return false;
   try {
@@ -271,7 +277,9 @@ function setupIpc() {
     if (!url) return showConnect('That doesn\'t look like a Parlor link. It should start with https://');
     settings.serverUrl = url;
     saveSettings();
-    openServer();
+    const path = callLinkPath(input);
+    if (path) win.loadURL(url + path).catch(() => {});
+    else openServer();
   });
 
   ipcMain.on('shell:change-server', (event) => {

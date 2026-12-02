@@ -25,6 +25,7 @@
     <symbol id="i-hangup" viewBox="0 0 24 24"><g transform="rotate(135 12 12)"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></g></symbol>
     <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4.5 9a8 8 0 0 1 14-2.5L20 8M19.5 15a8 8 0 0 1-14 2.5L4 16"/><path d="M20 3.5V8h-4.5M4 20.5V16h4.5"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5 9.5 17 19 7.5"/></symbol>
   </svg>
 
@@ -63,6 +64,28 @@
       <p id="shellBar" class="shell-bar" hidden>
         Connected to <span id="shellHost"></span> ·
         <button id="btnChangeServer" class="link" type="button">Change server</button>
+      </p>
+    </div>
+  </main>
+
+  <!-- Arriving from someone's call link -->
+  <main id="join" class="auth" hidden>
+    <div class="auth-card">
+      <img class="brand-mark" src="/icon.svg" alt="" width="56" height="56">
+      <h1 id="joinTitle">Join a call</h1>
+      <p id="joinLede" class="lede"></p>
+
+      <form id="joinForm" class="join-form" novalidate>
+        <label class="field">
+          <span>Your name</span>
+          <input id="joinName" name="name" autocomplete="name" maxlength="40" placeholder="So they know who is calling" required>
+        </label>
+        <p id="joinError" class="form-error" role="alert" hidden></p>
+        <button id="joinVideo" class="btn primary wide with-icon" type="submit"><svg class="icon"><use href="#i-video"/></svg> Video call</button>
+        <button id="joinVoice" class="btn wide with-icon" type="button"><svg class="icon"><use href="#i-phone"/></svg> Voice call</button>
+      </form>
+      <p class="shell-bar">
+        <button id="joinSignIn" class="link" type="button">I have a Parlor account</button>
       </p>
     </div>
   </main>
@@ -106,6 +129,24 @@
         <p class="hint">They accept, and then either of you can call the other. Your username is <strong id="meUsername"></strong>.</p>
       </section>
 
+      <section class="card">
+        <h2>Your call link</h2>
+        <p class="hint first">Send it to anyone. They click it and call you from their browser, with no account and nothing to install.</p>
+        <div id="linkOn" hidden>
+          <div class="add-form">
+            <output id="linkUrl" class="link-url"></output>
+            <button id="btnCopyLink" class="btn primary" type="button">Copy</button>
+          </div>
+          <p id="linkLocalNote" class="hint" hidden>You are on the host computer, so this address only works here. Open Parlor through its public link to get one you can send.</p>
+          <div class="link-actions">
+            <button id="btnShareLink" class="btn quiet" type="button" hidden>Share…</button>
+            <button id="btnResetLink" class="btn quiet" type="button">Replace link</button>
+            <button id="btnDisableLink" class="btn quiet" type="button">Turn off</button>
+          </div>
+        </div>
+        <button id="btnCreateLink" class="btn primary" type="button" hidden>Create my call link</button>
+      </section>
+
       <section id="requestsSection" hidden>
         <h2 class="section-title">Requests</h2>
         <ul id="requests" class="list"></ul>
@@ -139,11 +180,28 @@
 
     <video id="selfVideo" class="self" autoplay playsinline muted></video>
 
+    <button id="btnSecure" class="secure-pill" type="button" hidden>
+      <svg class="icon"><use href="#i-lock"/></svg>
+      <span>End-to-end encrypted</span>
+    </button>
+
     <div class="controls controls-live">
       <button id="btnMic" class="round" type="button" aria-label="Mute microphone" aria-pressed="false"><svg class="icon"><use href="#i-mic"/></svg></button>
       <button id="btnCam" class="round" type="button" aria-label="Turn camera off" aria-pressed="false"><svg class="icon"><use href="#i-video"/></svg></button>
       <button id="btnFlip" class="round" type="button" aria-label="Switch camera" hidden><svg class="icon"><use href="#i-flip"/></svg></button>
       <button id="btnHang" class="round danger" type="button" aria-label="End call"><svg class="icon"><use href="#i-hangup"/></svg></button>
+    </div>
+
+    <div id="securePanel" class="secure-panel" role="dialog" aria-labelledby="secureTitle" hidden>
+      <div class="secure-card">
+        <h2 id="secureTitle"><svg class="icon"><use href="#i-lock"/></svg> End-to-end encrypted</h2>
+        <p id="secureBody"></p>
+        <p id="secureKnown" class="secure-known"></p>
+        <p id="secureHow"></p>
+        <div id="secureCode" class="secure-code" aria-label="Safety code"></div>
+        <p id="secureCipher" class="secure-cipher"></p>
+        <button id="btnSecureClose" class="btn primary wide" type="button">Done</button>
+      </div>
     </div>
 
     <div class="controls controls-incoming">

@@ -110,6 +110,20 @@ async function main() {
       assert.ok(receiving, 'remote stream has one audio and one video track');
     }
 
+    // Both sides verified each other's signed call setup and show the same safety code.
+    const safetyCode = (page) =>
+      page.evaluate(() => [...document.querySelectorAll('#secureCode span')].map((n) => n.textContent).join(' '));
+    for (const page of [ana, ben]) {
+      await page.click('#btnSecure');
+      await page.waitForFunction(() => /DTLS/.test(document.querySelector('#secureCipher').textContent));
+      assert.match(await page.textContent('#secureKnown'), /first call/);
+    }
+    assert.match(await safetyCode(ana), /^(\d{5} ){7}\d{5}$/);
+    assert.equal(await safetyCode(ana), await safetyCode(ben));
+    console.log(`    negotiated: ${await ana.textContent('#secureCipher')}`);
+    await shot(ana, '6-encryption');
+    for (const page of [ana, ben]) await page.click('#btnSecureClose');
+
     // Ben turns his camera off; Ana's screen falls back to his avatar.
     await ben.click('#btnCam');
     await ana.waitForSelector('#call:not(.has-remote-video)');
@@ -149,6 +163,10 @@ async function main() {
     await ana.click('#btnCam');
     await ben.waitForSelector('#call.has-remote-video');
     await videoPlaying(ben, '#remoteVideo');
+    // Second call between the same two devices: each recognises the other's key.
+    await ben.click('#btnSecure');
+    assert.match(await ben.textContent('#secureKnown'), /same device key/);
+    await ben.click('#btnSecureClose');
     await ben.click('#btnHang');
     await ana.waitForSelector('#call', { state: 'hidden' });
 
@@ -169,6 +187,82 @@ async function main() {
     await ana.fill('#password', 'correct horse battery');
     await ana.click('#authSubmit');
     await ana.waitForSelector('#contacts .row[data-user="ben"]');
+
+    // Call link: someone with no account opens it, types a name, and calls.
+    await ana.click('#btnCreateLink');
+    await ana.waitForSelector('#linkOn:not([hidden])');
+    const callLink = await ana.textContent('#linkUrl');
+    assert.match(callLink, new RegExp(`^${base}/j/[\\w-]{16,}$`));
+    await shot(ana, '9-call-link');
+    const sam = await open({ width: 390, height: 780 });
+    await sam.goto(callLink);
+    await sam.waitForSelector('#join:not([hidden])');
+    assert.equal(await sam.textContent('#joinTitle'), 'Call Ana Ruiz');
+    await sam.fill('#joinName', 'Sam');
+    await shot(sam, '9-guest-join');
+    await sam.click('#joinVideo');
+    await ana.waitForSelector('#call[data-phase="incoming"]');
+    assert.equal(await ana.textContent('#callName'), 'Sam');
+    assert.match(await ana.textContent('#callStatus'), /guest using your call link/);
+    await ana.click('#btnAccept');
+    await sam.waitForSelector('#call[data-phase="active"].has-remote-video');
+    await videoPlaying(sam, '#remoteVideo');
+    await videoPlaying(ana, '#remoteVideo');
+    await sam.click('#btnSecure');
+    assert.match(await sam.textContent('#secureKnown'), /joined as a guest/);
+    await sam.click('#btnSecureClose');
+    await ana.click('#btnHang');
+    await sam.waitForSelector('#call', { state: 'hidden' });
+    await sam.waitForSelector('#join:not([hidden])');
+    // The guest can call again without retyping anything.
+    await sam.click('#joinVoice');
+    await ana.waitForSelector('#call[data-phase="incoming"]');
+    assert.match(await ana.textContent('#callStatus'), /^Incoming voice call/);
+    await ana.click('#btnDecline');
+    await sam.waitForFunction(() =>
+      [...document.querySelectorAll('.toast span')].some((n) => n.textContent === 'Ana Ruiz declined.'),
+    );
+    // A guest never appears among the owner's contacts.
+    assert.equal(await ana.locator('#contacts .row').count(), 1);
+    await sam.context().close();
+
+    // Someone between the two devices rewrites the call setup to put themselves
+    // in the middle: Ben's app must refuse to connect.
+    await ben.context().close();
+    const victim = await open({ width: 1100, height: 720 });
+    await victim.routeWebSocket(/\/ws$/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) => {
+        let out = message;
+        try {
+          const msg = JSON.parse(message);
+          if (msg.type === 'signal' && msg.data && msg.data.description) {
+            msg.data.description.sdp = msg.data.description.sdp.replace(
+              /(a=fingerprint:\S+ )([0-9A-F]{2})/i,
+              (_all, prefix, byte) => prefix + (byte === '00' ? '01' : '00'),
+            );
+            out = JSON.stringify(msg);
+          }
+        } catch {
+          /* not JSON */
+        }
+        ws.send(out);
+      });
+    });
+    await victim.goto(base);
+    await victim.fill('#username', 'ben');
+    await victim.fill('#password', 'correct horse battery');
+    await victim.click('#authSubmit');
+    await victim.waitForSelector('#contacts .row[data-user="ana"] .avatar.online');
+    await ana.click('#contacts button[aria-label^="Video call"]');
+    await victim.waitForSelector('#call[data-phase="incoming"]');
+    await victim.click('#btnAccept');
+    await victim.waitForSelector('#call', { state: 'hidden' });
+    await victim.waitForFunction(() =>
+      [...document.querySelectorAll('.toast span')].some((n) => n.textContent.startsWith('Call blocked.')),
+    );
+    await ana.waitForSelector('#call', { state: 'hidden' });
+    await shot(victim, '8-tampered-call-blocked');
 
     assert.deepEqual(errors, [], 'no errors in either browser console');
     console.log('e2e: all checks passed');

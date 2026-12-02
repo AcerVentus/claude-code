@@ -367,6 +367,71 @@ test('calls: a dropped socket can reclaim its call; a vanished one ends it', asy
   }
 });
 
+test('call links: a guest can ring the owner, and nothing else', async () => {
+  const s = await start();
+  try {
+    const { ana, anaId, benId } = await pair(s.base);
+    assert.equal((await ana.call('/api/me')).body.link, null);
+    const token = (await ana.call('/api/link', { action: 'create' })).body.link;
+    assert.match(token, /^[\w-]{16,}$/);
+
+    const guest = client(s.base);
+    const info = await guest.call(`/api/join/${token}`);
+    assert.equal(info.body.host.username, 'ana');
+    assert.equal(info.body.signedIn, false);
+    assert.equal((await guest.call(`/api/join/${token}`, { name: '  ' })).status, 400);
+
+    const joined = await guest.call(`/api/join/${token}`, { name: 'Sam' });
+    assert.equal(joined.status, 200);
+    assert.equal(joined.body.user.guest, true);
+    assert.equal(joined.body.user.displayName, 'Sam');
+    assert.equal(joined.body.host.username, 'ana');
+
+    // A guest cannot use the rest of the service.
+    assert.equal((await guest.call('/api/contacts/request', { username: 'ben' })).status, 403);
+    assert.equal((await guest.call('/api/link', { action: 'create' })).status, 403);
+
+    const a = ana.socket();
+    const g = guest.socket();
+    await Promise.all([a.opened, g.opened]);
+
+    g.say({ type: 'call', callId: 'call-guest-0001', to: benId, video: true });
+    assert.equal((await g.next('ended')).reason, 'unavailable');
+
+    g.say({ type: 'call', callId: 'call-guest-0002', to: anaId, video: true });
+    const incoming = await a.next('incoming');
+    assert.equal(incoming.call.peer.displayName, 'Sam');
+    assert.equal(incoming.call.peer.guest, true);
+    a.say({ type: 'accept', callId: 'call-guest-0002' });
+    await g.next('accepted');
+    g.say({ type: 'end', callId: 'call-guest-0002' });
+    await a.next('ended');
+
+    // The guest never shows up among the owner's contacts.
+    assert.deepEqual((await ana.call('/api/me')).body.contacts.map((c) => c.username), ['ben']);
+
+    // Replacing the link cuts off the old one and everyone who came in through it.
+    const next = (await ana.call('/api/link', { action: 'create' })).body.link;
+    assert.notEqual(next, token);
+    assert.equal((await guest.call('/api/me')).status, 401);
+    assert.equal((await client(s.base).call(`/api/join/${token}`)).status, 404);
+
+    // Someone with an account who opens the link is connected straight away.
+    const cat = client(s.base);
+    await cat.call('/api/register', { username: 'cat', password: 'password-three' });
+    assert.equal((await cat.call(`/api/join/${next}`)).body.signedIn, true);
+    const linked = await cat.call(`/api/join/${next}`, {});
+    assert.deepEqual(linked.body.contacts.map((c) => c.username), ['ana']);
+
+    assert.equal((await ana.call('/api/link', { action: 'disable' })).body.link, null);
+    assert.equal((await client(s.base).call(`/api/join/${next}`)).status, 404);
+    a.close();
+    g.close();
+  } finally {
+    await s.stop();
+  }
+});
+
 test('static files are served and paths cannot escape the public folder', async () => {
   const s = await start();
   try {
@@ -375,6 +440,8 @@ test('static files are served and paths cannot escape the public folder', async 
     assert.match(home.headers.get('content-security-policy'), /default-src 'self'/);
     assert.match(await home.text(), /<title>Parlor<\/title>/);
     assert.equal((await fetch(s.base + '/sw.js')).status, 200);
+    const linkPage = await fetch(s.base + '/j/abcdefghijklmnopqrstuv');
+    assert.match(await linkPage.text(), /<title>Parlor<\/title>/, 'call links open the app');
     const escape = await fetch(s.base + '/..%2fserver.js');
     assert.notEqual(escape.status, 200);
     await escape.arrayBuffer();

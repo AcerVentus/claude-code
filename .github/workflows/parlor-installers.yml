@@ -13,10 +13,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: parlor-installers-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   desktop:
     name: Desktop apps (${{ matrix.name }})
@@ -112,7 +108,7 @@ jobs:
   android:
     name: Android app
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: parlor/android
@@ -138,7 +134,7 @@ jobs:
             printf '%s' "$PARLOR_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/parlor.jks"
             export PARLOR_KEYSTORE_FILE="$RUNNER_TEMP/parlor.jks"
           fi
-          ./gradlew --no-daemon --console=plain assembleRelease
+          ./gradlew --no-daemon --console=plain assembleRelease assembleDebug
           cp app/build/outputs/apk/release/app-release.apk Parlor.apk
 
       - name: Check the APK
@@ -155,3 +151,49 @@ jobs:
           path: parlor/android/Parlor.apk
           if-no-files-found: error
           compression-level: 0
+
+      # Everything below runs the app for real: on an Android 14 emulator it
+      # connects to a Parlor server, signs up, holds a video call with a desktop
+      # browser, and rings while in the background. It uses the debug build,
+      # which is the same code with page inspection switched on.
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start an Android 14 emulator
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-34;google_apis;x86_64"
+          (yes || true) | "$sdk/sdkmanager" --install "$image" emulator platform-tools > /dev/null
+          echo no | "$sdk/avdmanager" create avd --force --name parlor --package "$image"
+          nohup emulator -avd parlor -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -camera-front emulated -camera-back emulated \
+            > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          timeout 480 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 3; done'
+          adb shell input keyevent 82
+          adb shell getprop ro.build.version.release
+
+      - name: Use the app on the emulator
+        working-directory: parlor
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium > /dev/null
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          mkdir -p "$RUNNER_TEMP/phone-screens"
+          adb install -r -g android/app/build/outputs/apk/debug/app-debug.apk
+          CLOUDFLARED="$RUNNER_TEMP/cloudflared" SHOTS="$RUNNER_TEMP/phone-screens" node android/scripts/emulator-test.js
+
+      - name: Upload screenshots of the app on the emulator
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Parlor-Android-screens
+          path: ${{ runner.temp }}/phone-screens
+          if-no-files-found: ignore
