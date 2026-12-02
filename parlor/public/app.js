@@ -121,6 +121,7 @@
     state.vapidPublicKey = data.vapidPublicKey;
     state.link = data.link;
     state.hasPassword = data.hasPassword !== false;
+    state.admin = Boolean(data.admin);
     state.relayOnly = Boolean(data.relayOnly);
     state.publicUrl = data.publicUrl;
     state.host = data.host;
@@ -390,6 +391,111 @@
     showAuth('login');
   });
 
+  // -------------------------------------------------------- administrator
+  //
+  // Shown only to the administrator: every account, and the log of calls.
+
+  const when = (ms) => (ms ? new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
+
+  function lasted(call) {
+    if (!call.answeredAt) return '';
+    const seconds = Math.max(0, Math.round((call.endedAt - call.answeredAt) / 1000));
+    return seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
+  }
+
+  const OUTCOMES = {
+    answered: 'answered',
+    missed: 'not answered',
+    declined: 'declined',
+    cancelled: 'cancelled by the caller',
+    disconnected: 'connection lost',
+  };
+
+  async function loadAdmin() {
+    try {
+      renderAdmin(await api('/api/admin/overview'));
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  async function adminDo(path, body, question) {
+    if (question && !window.confirm(question)) return;
+    try {
+      const result = await api(path, body);
+      if (result.user) applyState(result);
+    } catch (err) {
+      toast(err.message);
+    }
+    loadAdmin();
+  }
+
+  function renderAdmin(data) {
+    const online = data.accounts.filter((u) => u.online).length;
+    $('adminSummary').textContent = `${data.accounts.length} accounts, ${online} online. ${data.inProgress.length} call${data.inProgress.length === 1 ? '' : 's'} in progress. ${data.guests} guest${data.guests === 1 ? '' : 's'} from call links right now.`;
+
+    $('adminAccounts').replaceChildren(
+      ...data.accounts.map((u) => {
+        const facts = [
+          u.online ? 'online now' : `last seen ${when(u.lastSeen)}`,
+          `joined ${when(u.createdAt)}`,
+          `${u.contacts} contact${u.contacts === 1 ? '' : 's'}`,
+        ];
+        if (u.admin) facts.push('administrator');
+        if (!u.hasPassword) facts.push('no password (joined with the invite code)');
+        const item = el(
+          'li',
+          { 'data-user': u.username },
+          el('div', { class: 'row-name', text: `${u.displayName} (@${u.username})` }),
+          el('div', { class: 'row-sub', text: facts.join(' · ') }),
+        );
+        if (u.id === state.me.id) return item;
+
+        const actions = el('div', { class: 'admin-actions' });
+        const showButtons = () => {
+          actions.replaceChildren(
+            u.isContact ? null : el('button', { class: 'btn', type: 'button', text: 'Add to my contacts', onclick: () => adminDo('/api/admin/contact', { userId: u.id }) }),
+            el('button', { class: 'btn', type: 'button', text: 'Set password', onclick: askPassword }),
+            el('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: () => adminDo('/api/admin/signout', { userId: u.id }, `Sign ${u.displayName} out on all their devices?`) }),
+            el('button', { class: 'btn danger-text', type: 'button', text: 'Remove', onclick: () => adminDo('/api/admin/remove', { userId: u.id }, `Remove ${u.displayName}'s account for good? They disappear from everyone's contacts.`) }),
+          );
+        };
+        // Typed in place: some of the apps have no pop-up to ask with.
+        const askPassword = () => {
+          const input = el('input', { type: 'text', 'aria-label': `New password for ${u.displayName}`, placeholder: 'New password, 8 or more characters', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+          actions.replaceChildren(
+            input,
+            el('button', { class: 'btn primary', type: 'button', text: 'Save', onclick: () => adminDo('/api/admin/password', { userId: u.id, next: input.value }) }),
+            el('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: showButtons }),
+          );
+          input.focus();
+        };
+        showButtons();
+        item.append(actions);
+        return item;
+      }),
+    );
+
+    $('adminNoCalls').hidden = data.calls.length > 0;
+    $('adminCalls').replaceChildren(
+      ...data.calls.map((call) => {
+        const facts = [call.video ? 'Video' : 'Voice', OUTCOMES[call.outcome] || call.outcome, lasted(call), when(call.at)];
+        if (call.guest) facts.push('caller was a call-link guest');
+        return el(
+          'li',
+          {},
+          el('div', { class: 'row-name', text: `${call.fromName || call.fromUser} → ${call.toName || call.toUser}` }),
+          el('div', { class: 'row-sub', text: facts.filter(Boolean).join(' · ') }),
+        );
+      }),
+    );
+  }
+
+  $('adminCard').addEventListener('toggle', () => {
+    if ($('adminCard').open) loadAdmin();
+  });
+  $('btnAdminRefresh').addEventListener('click', loadAdmin);
+
   // ----------------------------------------------------------------- home
 
   function linkUrl() {
@@ -447,6 +553,7 @@
     if (!state.me || state.me.guest) return;
     renderLink();
     // Someone who joined with only the invite code has no password yet.
+    $('adminCard').hidden = !state.admin;
     $('fieldCurrentPassword').hidden = !state.hasPassword;
     $('btnPassword').textContent = state.hasPassword ? 'Change password' : 'Set a password';
     $('passwordHelp').hidden = state.hasPassword;
@@ -616,6 +723,7 @@
       backoff = 1000;
       $('offlineBanner').hidden = true;
       send({ type: 'visibility', visible: document.visibilityState === 'visible' });
+      while (unsentEnds.length) send({ type: 'end', callId: unsentEnds.shift() });
       const c = state.call;
       // A call that is under way has to be reclaimed on the new connection
       // before anything more can be sent for it.
@@ -665,6 +773,11 @@
       if (state.call) holdWakeLock();
       if (shell && state.call && state.call.phase === 'incoming') ring.start('incoming');
     }
+  });
+
+  // Closing the tab or the app mid-call hangs up, so the other person is not left waiting.
+  window.addEventListener('pagehide', () => {
+    if (state.call) hangUp();
   });
 
   window.addEventListener('online', () => {
@@ -1094,6 +1207,9 @@
     c.pc = pc;
     c.polite = polite;
     c.remoteStream = new MediaStream();
+    // The caller sets up the direct line for "I hung up" now, so it is part of
+    // the first offer; the answering side joins it when that offer arrives.
+    if (!polite) openControl(c);
 
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) post(c, () => ({ candidate }));
@@ -1148,6 +1264,42 @@
     // Generous at first: the other person may still be answering a camera or
     // microphone prompt. Tightened once their side has actually responded.
     armConnectTimer(c, 90000);
+  }
+
+  // Hanging up is announced twice: through the server, and straight to the
+  // other device over this channel, which rides on the call's own encrypted
+  // connection. If the server path is down at that moment, the other person is
+  // still told at once instead of watching "Reconnecting…" until a timeout.
+  function openControl(c) {
+    if (c.control) return;
+    try {
+      c.control = c.pc.createDataChannel('control', { negotiated: true, id: 0 });
+    } catch {
+      return; // the call works without it; hang-up then relies on the server alone
+    }
+    c.control.onmessage = (event) => {
+      if (event.data === 'bye') peerHungUp(c);
+    };
+    // The channel closing while we are still on the call means the other side
+    // shut its end: they hung up, or closed the page.
+    c.control.onclose = () => {
+      if (c.phase === 'active') peerHungUp(c);
+    };
+  }
+
+  function peerHungUp(c) {
+    if (state.call !== c) return;
+    sendEnd(c.id); // make sure the server frees both of us, even if their message to it was lost
+    endLocal(c, `${c.peer.displayName} ended the call.`);
+  }
+
+  // "This call is over", to the server. If the connection is down right now it
+  // is sent as soon as it is back, so nobody is left marked as busy.
+  const unsentEnds = [];
+
+  function sendEnd(callId) {
+    if (wsOpen()) send({ type: 'end', callId });
+    else unsentEnds.push(callId);
   }
 
   function armConnectTimer(c, ms) {
@@ -1300,6 +1452,7 @@
       await pc.setRemoteDescription(desc);
       if (c.phase !== 'active') armConnectTimer(c, 30000);
       if (desc.type === 'offer') {
+        openControl(c);
         await attachLocalTracks(c);
         await pc.setLocalDescription();
         sendDescription(c);
@@ -1328,7 +1481,15 @@
   function hangUp(message, options) {
     const c = state.call;
     if (!c) return;
-    if (c.rang) send({ type: 'end', callId: c.id });
+    if (c.rang) sendEnd(c.id);
+    try {
+      if (c.control && c.control.readyState === 'open') {
+        c.control.send('bye');
+        c.sayingBye = true; // give it a moment to leave before the connection is closed
+      }
+    } catch {
+      /* the server message still goes out */
+    }
     endLocal(c, message, options);
   }
 
@@ -1344,14 +1505,14 @@
           ? `${name} can't be reached right now. Try again a little later.`
           : `${name} can't be reached right now. They need Parlor open, or notifications turned on.`,
         missed: `${name} didn't answer.`,
-        hangup: 'Call ended.',
+        hangup: `${name} ended the call.`,
         disconnected: 'Call ended — the connection was lost.',
         lost: 'Call ended — the connection was lost.',
       },
       callee: {
         cancelled: missed,
         missed,
-        hangup: 'Call ended.',
+        hangup: `${name} ended the call.`,
         disconnected: c.phase === 'incoming' ? missed : 'Call ended — the connection was lost.',
         lost: 'Call ended — the connection was lost.',
       },
@@ -1369,8 +1530,10 @@
       clearInterval(timer);
     }
     if (c.pc) {
-      c.pc.onconnectionstatechange = null;
-      c.pc.close();
+      const pc = c.pc;
+      pc.onconnectionstatechange = null;
+      if (c.sayingBye) setTimeout(() => pc.close(), 300);
+      else pc.close();
     }
     stopStream(c.localStream);
     $('remoteVideo').srcObject = null;

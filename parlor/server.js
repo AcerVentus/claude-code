@@ -20,7 +20,9 @@ const scrypt = promisify(crypto.scrypt);
 
 // The version people see. The package files and the Android build carry the
 // same number; a test keeps them in step.
-const VERSION = '1.0';
+const VERSION = '1.1';
+const ADMIN_USERNAME = 'admin';
+const CALL_LOG_LIMIT = 2000;
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const COOKIE = 'parlor_sid';
@@ -63,7 +65,7 @@ class Store {
   constructor(dir) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.file = path.join(dir, 'db.json');
-    this.data = { users: {}, sessions: {}, contacts: {}, requests: [], push: {}, links: {} };
+    this.data = { users: {}, sessions: {}, contacts: {}, requests: [], push: {}, links: {}, calls: [] };
     if (fs.existsSync(this.file)) {
       Object.assign(this.data, JSON.parse(fs.readFileSync(this.file, 'utf8')));
     }
@@ -315,6 +317,7 @@ function createApp(opts = {}) {
     return {
       user: publicUser(user),
       hasPassword: Boolean(user.hash),
+      admin: Boolean(user.admin),
       // A guest gets no view of the host beyond their name: not their presence.
       contacts: user.guest ? [] : users(contactsOf(user.id)).map((c) => ({ ...c, online: isOnline(c.id) })),
       incoming: users(db.requests.filter((r) => r.to === user.id).map((r) => r.from)),
@@ -338,6 +341,41 @@ function createApp(opts = {}) {
   // nothing else.
 
   const linkOf = (userId) => Object.keys(db.links).find((token) => db.links[token].userId === userId) || null;
+
+  function touch(id) {
+    const user = db.users[id];
+    if (user && !user.guest) {
+      user.seen = Date.now();
+      store.save();
+    }
+  }
+
+  // Removes a person and every trace that points at them.
+  function removeUser(id) {
+    const user = db.users[id];
+    if (!user) return;
+    const call = calls.get(userCall.get(id));
+    if (call) endCall(call, 'disconnected');
+    const mine = linkOf(id);
+    if (mine) {
+      delete db.links[mine];
+      purgeGuests((guest) => guest.host === id);
+    }
+    for (const ws of [...socketsOf(id)]) ws.close(4001, 'account removed');
+    for (const other of contactsOf(id)) {
+      db.contacts[other] = contactsOf(other).filter((x) => x !== id);
+      sendUser(other, { type: 'contacts-changed' });
+    }
+    db.requests = db.requests.filter((r) => r.from !== id && r.to !== id);
+    delete db.users[id];
+    delete db.contacts[id];
+    delete db.push[id];
+    store.byName.delete(user.username);
+    for (const [key, session] of Object.entries(db.sessions)) {
+      if (session.userId === id) delete db.sessions[key];
+    }
+    store.save();
+  }
 
   function removeGuest(id) {
     const guest = db.users[id];
@@ -408,9 +446,13 @@ function createApp(opts = {}) {
     clearTimeout(call.grace.to);
 
     const msg = { type: 'ended', callId: call.id, reason };
-    sendSock(call.fromSock, msg);
+    // To every connection both people have, not only the two the call was
+    // using (one of those may have dropped and been replaced a moment ago),
+    // and exactly once to each.
+    const listeners = new Set([...socketsOf(call.from), ...socketsOf(call.to), call.fromSock, call.toSock]);
+    for (const ws of listeners) sendSock(ws, msg);
+    logCall(call, reason);
     if (call.state === 'ringing') {
-      sendUser(call.to, msg);
       if (call.pushed) {
         // Same tag as the ring notification, so this replaces it on devices
         // that were rung while closed.
@@ -420,9 +462,31 @@ function createApp(opts = {}) {
           { TTL: reason === 'declined' ? 60 : 24 * 60 * 60 },
         );
       }
-    } else {
-      sendSock(call.toSock, msg);
     }
+  }
+
+  // The call log the administrator can read: who, when, how long, how it
+  // ended. Never anything of what was said; the server has no access to that.
+  function logCall(call, reason) {
+    const from = db.users[call.from];
+    const to = db.users[call.to];
+    db.calls.push({
+      id: call.id,
+      from: call.from,
+      to: call.to,
+      fromName: from ? from.displayName : '',
+      fromUser: from ? from.username : '',
+      toName: to ? to.displayName : '',
+      toUser: to ? to.username : '',
+      guest: Boolean(from && from.guest),
+      video: call.video,
+      at: call.at,
+      answeredAt: call.answeredAt || null,
+      endedAt: Date.now(),
+      outcome: call.state === 'active' ? 'answered' : reason,
+    });
+    if (db.calls.length > CALL_LOG_LIMIT) db.calls.splice(0, db.calls.length - CALL_LOG_LIMIT);
+    store.save();
   }
 
   function startCall(ws, msg) {
@@ -445,6 +509,7 @@ function createApp(opts = {}) {
       from,
       to: target.id,
       video: Boolean(msg.video),
+      at: Date.now(),
       state: 'ringing',
       fromSock: ws,
       toSock: null,
@@ -488,6 +553,7 @@ function createApp(opts = {}) {
         if (!call || call.to !== me || call.state !== 'ringing') return;
         clearTimeout(call.ringTimer);
         call.state = 'active';
+        call.answeredAt = Date.now();
         call.toSock = ws;
         sendSock(call.fromSock, { type: 'accepted', callId: call.id });
         if (call.pushed) {
@@ -552,6 +618,7 @@ function createApp(opts = {}) {
     }
     mine.add(ws);
     if (!wasOnline) broadcastPresence(id, true);
+    touch(id);
 
     const call = calls.get(userCall.get(id));
     const me = db.users[id];
@@ -570,6 +637,7 @@ function createApp(opts = {}) {
       if (!set.size) {
         sockets.delete(id);
         broadcastPresence(id, false);
+        touch(id);
       }
     }
     const call = calls.get(userCall.get(id));
@@ -698,7 +766,7 @@ function createApp(opts = {}) {
         throw new HttpError(400, 'Use a password of at least 8 characters.');
       }
       checkInvite(body.inviteCode);
-      if (store.byName.has(username)) throw new HttpError(409, 'That username is taken.');
+      if (username === ADMIN_USERNAME || store.byName.has(username)) throw new HttpError(409, 'That username is taken.');
 
       const salt = crypto.randomBytes(16).toString('hex');
       const user = {
@@ -836,6 +904,75 @@ function createApp(opts = {}) {
       return stateFor(user);
     },
 
+    // ---- the administrator: everyone's account, and the call log
+
+    'GET /api/admin/overview': async ({ user }) => {
+      requireAdmin(user);
+      const name = (id) => (db.users[id] ? db.users[id].displayName : '');
+      return {
+        accounts: Object.values(db.users)
+          .filter((u) => !u.guest)
+          .map((u) => ({
+            id: u.id,
+            username: u.username,
+            displayName: u.displayName,
+            admin: Boolean(u.admin),
+            createdAt: u.at,
+            lastSeen: u.seen || null,
+            online: isOnline(u.id),
+            hasPassword: Boolean(u.hash),
+            contacts: contactsOf(u.id).length,
+            isContact: areContacts(user.id, u.id),
+          }))
+          .sort((a, b) => a.username.localeCompare(b.username)),
+        calls: db.calls.slice(-300).reverse(),
+        inProgress: [...calls.values()].map((call) => ({
+          from: name(call.from),
+          to: name(call.to),
+          video: call.video,
+          state: call.state,
+          at: call.at,
+        })),
+        guests: Object.values(db.users).filter((u) => u.guest).length,
+      };
+    },
+
+    'POST /api/admin/remove': async ({ user, body }) => {
+      requireAdmin(user);
+      const target = adminTarget(user, body.userId);
+      removeUser(target.id);
+      return {};
+    },
+
+    'POST /api/admin/signout': async ({ user, body }) => {
+      requireAdmin(user);
+      const target = adminTarget(user, body.userId);
+      endSessions((_key, session) => session.userId === target.id);
+      return {};
+    },
+
+    'POST /api/admin/password': async ({ user, body }) => {
+      requireAdmin(user);
+      const target = adminTarget(user, body.userId);
+      const next = String(body.next || '');
+      if (next.length < 8 || next.length > 200) throw new HttpError(400, 'Use a password of at least 8 characters.');
+      target.salt = crypto.randomBytes(16).toString('hex');
+      target.hash = await hashPassword(next, target.salt);
+      store.save();
+      endSessions((_key, session) => session.userId === target.id);
+      return {};
+    },
+
+    // Puts someone straight into the administrator's contacts, without a request.
+    'POST /api/admin/contact': async ({ user, body }) => {
+      requireAdmin(user);
+      const target = adminTarget(user, body.userId);
+      link(user.id, target.id);
+      store.save();
+      sendUser(target.id, { type: 'contacts-changed' });
+      return stateFor(user);
+    },
+
     // Create, replace or turn off the caller's own call link.
     'POST /api/link': async ({ user, body }) => {
       const current = linkOf(user.id);
@@ -922,6 +1059,45 @@ function createApp(opts = {}) {
       store.save();
       return {};
     },
+  };
+
+  function requireAdmin(user) {
+    if (!user.admin) throw new HttpError(403, 'Only the administrator can do that.');
+  }
+
+  function adminTarget(admin, id) {
+    const target = own(db.users, id);
+    if (!target || target.guest) throw new HttpError(404, 'That account is not here any more.');
+    if (target.id === admin.id) throw new HttpError(400, 'That is your own account.');
+    return target;
+  }
+
+  // Creates the administrator account, or changes its password. The password
+  // is given on the machine that runs the server (the server app's Settings,
+  // or ADMIN_PASSWORD); it is never part of the program itself.
+  async function setAdminPassword(password) {
+    const next = String(password || '');
+    if (next.length < 8 || next.length > 200) throw new Error('Use a password of at least 8 characters.');
+    let admin = store.byName.get(ADMIN_USERNAME);
+    if (admin && admin.hash && safeEqual(await hashPassword(next, admin.salt), admin.hash)) {
+      admin.admin = true;
+      return; // unchanged: leave the administrator signed in
+    }
+    if (!admin) {
+      admin = { id: newId(), username: ADMIN_USERNAME, displayName: 'Admin', at: Date.now() };
+      db.users[admin.id] = admin;
+      store.byName.set(ADMIN_USERNAME, admin);
+    }
+    admin.admin = true;
+    admin.salt = crypto.randomBytes(16).toString('hex');
+    admin.hash = await hashPassword(next, admin.salt);
+    store.save();
+    endSessions((_key, session) => session.userId === admin.id);
+  }
+
+  const hasAdmin = () => {
+    const admin = store.byName.get(ADMIN_USERNAME);
+    return Boolean(admin && admin.admin && admin.hash);
   };
 
   function hostOfLink(token) {
@@ -1169,7 +1345,12 @@ function createApp(opts = {}) {
     signupTries.reset();
   }
 
-  return { server, store, close, setInviteCode, stats };
+  const adminPassword = opts.adminPassword ?? process.env.ADMIN_PASSWORD;
+  const ready = adminPassword
+    ? setAdminPassword(adminPassword).catch((err) => console.error(`Administrator account: ${err.message}`))
+    : Promise.resolve();
+
+  return { server, store, close, setInviteCode, setAdminPassword, hasAdmin, ready, stats };
 }
 
 // ------------------------------------------------------------------- main

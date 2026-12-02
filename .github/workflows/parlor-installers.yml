@@ -62,8 +62,18 @@ jobs:
       # registry's own signature on each one.
       - name: Verify where every package came from
         run: |
-          # The registry's signature service occasionally answers with garbage; ask again before giving up.
-          verify() { for attempt in 1 2 3 4; do npm audit signatures && return 0; sleep 15; done; return 1; }
+          # Checked with one fixed, current npm and a clean cache on every
+          # platform, so the result does not depend on whichever npm (and
+          # whichever stale signing-key cache) a build machine happens to have.
+          # The registry's signature service occasionally answers with garbage,
+          # so ask again a few times before failing the build.
+          verify() {
+            for attempt in 1 2 3 4 5; do
+              npx --yes npm@12.2.3 audit signatures --cache "$RUNNER_TEMP/npm-signature-cache" && return 0
+              sleep 30
+            done
+            return 1
+          }
           (cd .. && verify)
           verify
           echo "Packages that end up inside the apps:"

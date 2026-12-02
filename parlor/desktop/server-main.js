@@ -166,6 +166,7 @@ function viewModel() {
     state,
     settings: { ...settings, tunnelToken: settings.tunnelToken ? '••••••••' : '' },
     hasToken: Boolean(settings.tunnelToken),
+    hasAdmin: Boolean(server && server.hasAdmin()),
     version: VERSION,
   };
 }
@@ -521,6 +522,18 @@ function setupIpc() {
     settings = next;
     saveSettings();
     if (codeChanged && server && !restart) server.setInviteCode(settings.inviteCode);
+
+    // The administrator's password goes straight to the server, which keeps
+    // only a hash of it. It is not written to the settings file.
+    let adminError = '';
+    const adminPassword = String(input.adminPassword || '');
+    if (adminPassword && server) {
+      try {
+        await server.setAdminPassword(adminPassword);
+      } catch (err) {
+        adminError = err.message;
+      }
+    }
     applyKeepAwake();
     app.setLoginItemSettings({ openAtLogin: settings.openAtLogin, args: ['--hidden'] });
     if (restart) {
@@ -528,7 +541,7 @@ function setupIpc() {
       await start();
     }
     publish();
-    return viewModel();
+    return { ...viewModel(), adminError };
   });
 }
 

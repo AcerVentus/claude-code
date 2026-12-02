@@ -1,6 +1,6 @@
 {
   "name": "parlor-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Desktop apps for Parlor: the calling app and the server.",
   "private": true,
   "license": "MIT",

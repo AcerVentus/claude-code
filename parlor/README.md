@@ -1,6 +1,6 @@
 # Parlor
 
-Version 1.0
+Version 1.1
 
 Self-hosted video calling. One person runs a small server on their computer;
 everyone else calls each other from a phone, tablet or computer.
@@ -144,6 +144,28 @@ anyone who finds the address sign up.
 Under **Account and security** on the contacts screen, each person can change
 their password (which signs out their other devices) or sign out everywhere.
 
+## The administrator
+
+There is one administrator account, with the username **Admin**. It does not
+exist until you give it a password on the computer that runs the server: in the
+server app under **Settings → Administrator password**, or with the
+`ADMIN_PASSWORD` environment variable when running from source. The password is
+never part of the program or this repository; the server keeps only a hash.
+
+Signed in as Admin, the contacts screen gains an **Administration** section:
+
+- **Accounts:** everyone registered, when they joined, when they were last
+  seen, whether they are online, how many contacts they have.
+- **Call log:** who called whom, voice or video, when, how it ended and how
+  long it lasted, for the last 2,000 calls.
+- **Actions:** add anyone to the administrator's own contacts without a
+  request, set a new password for someone, sign someone out everywhere, or
+  remove an account.
+
+The administrator cannot see or hear calls, and neither can the server; that is
+what the encryption below is for. Everyone can read in their own **Account and
+security** section that the administrator sees accounts and the call log.
+
 ## Encryption
 
 **What is always true.** Audio and video are encrypted on one device and
@@ -190,7 +212,7 @@ all the outside parties involved:
 
 | Who | What they receive | Avoidable? |
 | --- | --- | --- |
-| **The host's server** | Accounts (passwords only as scrypt hashes), contact lists, who calls whom and when, call setup messages including network addresses. Not call audio or video. | No: that is the server's job. Run it yourself. |
+| **The host's server** | Accounts (passwords only as scrypt hashes), contact lists, call setup messages including network addresses, and a log of calls (who, when, how long) that the administrator can read. Not call audio or video. | No: that is the server's job. Run it yourself. |
 | **Cloudflare**, with either tunnel option | Everything sent to the server passes through Cloudflare, which decrypts and re-encrypts it: sign-ins, contact lists, call setup. Not call audio or video. | Yes: "My own setup" with HTTPS ending on your computer. |
 | **Google and Cloudflare STUN servers** | The public network address of each device, at the start of each call. Nothing else. | Yes: untick the helper-servers box in Settings (or `ICE_SERVERS='[]'`). Most calls between different networks will then need a TURN relay. |
 | **The person you are talking to** | Your network address, once the call is accepted. This is how a direct call works. | Yes: `ICE_RELAY_ONLY=1` with a TURN relay sends everything through the relay instead. |
@@ -205,7 +227,7 @@ desktop app asks before a server may use the camera and microphone, and never
 grants them while its window is hidden.
 
 Data on disk: the server keeps `db.json` (accounts, contacts, call-link tokens,
-hashed sessions) readable only by your user account. The server app keeps the
+hashed sessions, the call log) readable only by your user account. The server app keeps the
 tunnel token in the system keychain where there is one.
 
 ## When calls won't connect: add a TURN relay
@@ -248,6 +270,7 @@ which must be installed. `npm start` runs without a tunnel at
 | `ICE_RELAY_ONLY` | off | `1` sends all call media through the TURN relay, so the two people never learn each other's network address. |
 | `TUNNEL_TOKEN` | none | A Cloudflare tunnel token; `npm run tunnel` then serves that tunnel's fixed address. |
 | `PUBLIC_URL` | none | The address people reach the server on, used to build call links when you browse from the host itself. |
+| `ADMIN_PASSWORD` | none | Creates the **Admin** account (or changes its password) at start. See [The administrator](#the-administrator). |
 | `DATA_DIR` | `./data` | Where accounts and contacts are stored. Back this folder up; delete it to start over. |
 | `VAPID_SUBJECT` | `mailto:parlor@example.com` | Contact address sent to browser push services. Set it to a real `mailto:` address if notifications don't arrive. |
 

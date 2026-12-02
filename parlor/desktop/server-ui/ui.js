@@ -91,6 +91,9 @@
     $('linkNote').textContent = settings.mode === 'quick'
       ? 'This free link changes whenever the server restarts, and everyone will need the new one. Set a permanent address in Settings to avoid that.'
       : '';
+    $('adminStatus').textContent = model.hasAdmin
+      ? 'The administrator account is set up. Sign in to Parlor with the username Admin and this password to see all accounts and the call log. Type a new password here to change it.'
+      : 'Not set up yet. Type a password and Save, then sign in to Parlor with the username Admin to see all accounts and the call log.';
     $('accounts').textContent = state.accounts;
     $('accountsLabel').textContent = state.accounts === 1 ? 'account' : 'accounts';
     $('openLocal').disabled = !state.running;
@@ -129,6 +132,7 @@
       inviteCode: $('inviteCode').value,
       tunnelToken: $('tunnelToken').value,
       publicUrl: $('publicUrl').value,
+      adminPassword: $('adminPassword').value,
       publicStun: $('publicStun').checked,
       keepAwake: $('keepAwake').checked,
       openAtLogin: $('openAtLogin').checked,
@@ -137,10 +141,12 @@
     if (model) {
       formFilled = false;
       render(model);
+      $('adminPassword').value = '';
+      $('saved').textContent = model.adminError ? `Saved, except the administrator password: ${model.adminError}` : 'Saved.';
       $('saved').hidden = false;
       setTimeout(() => {
         $('saved').hidden = true;
-      }, 2000);
+      }, model.adminError ? 9000 : 2000);
     }
   });
 

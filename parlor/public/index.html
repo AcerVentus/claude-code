@@ -184,6 +184,20 @@
             <button id="btnLogoutAll" class="btn quiet" type="button">Sign out on all devices</button>
           </div>
         </form>
+        <p class="hint">The administrator of this server can see the list of accounts and a log of calls: who called whom, when and for how long. Never what was said or shown; calls are encrypted between the two devices.</p>
+      </details>
+
+      <details id="adminCard" class="card account admin" hidden>
+        <summary>Administration</summary>
+        <div class="admin-head">
+          <p id="adminSummary" class="hint"></p>
+          <button id="btnAdminRefresh" class="btn quiet" type="button">Refresh</button>
+        </div>
+        <h3>Accounts</h3>
+        <ul id="adminAccounts" class="admin-list"></ul>
+        <h3>Call log</h3>
+        <ul id="adminCalls" class="admin-list"></ul>
+        <p id="adminNoCalls" class="hint" hidden>No calls yet.</p>
       </details>
     </div>
   </main>

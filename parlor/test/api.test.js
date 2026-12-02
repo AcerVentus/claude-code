@@ -648,9 +648,101 @@ test('joining with just a name is only offered where there is an invite code', a
   }
 });
 
+test('administrator: sees every account and the call log, and can manage accounts', async () => {
+  const s = await start({ adminPassword: 'the-admin-password' });
+  try {
+    await s.app.ready;
+    const { ana, ben, anaId, benId } = await pair(s.base);
+
+    // Nobody can take the administrator's name, and ordinary people get no admin access.
+    assert.equal((await client(s.base).call('/api/register', { username: 'Admin', password: 'password-nine' })).status, 409);
+    assert.equal((await ana.call('/api/admin/overview')).status, 403);
+    assert.equal((await ana.call('/api/admin/remove', { userId: benId })).status, 403);
+    assert.equal((await client(s.base).call('/api/admin/overview')).status, 401);
+
+    // One answered call and one missed call, for the log.
+    const a = ana.socket();
+    const b = ben.socket();
+    await Promise.all([a.opened, b.opened]);
+    a.say({ type: 'call', callId: 'call-log-00001', to: benId, video: true });
+    await b.next('incoming');
+    b.say({ type: 'accept', callId: 'call-log-00001' });
+    await a.next('accepted');
+    a.say({ type: 'end', callId: 'call-log-00001' });
+    await b.next('ended');
+    b.say({ type: 'call', callId: 'call-log-00002', to: anaId, video: false });
+    await a.next('incoming');
+    b.say({ type: 'end', callId: 'call-log-00002' });
+    await a.next('ended');
+
+    // Signing in as Admin (any capitalisation) with the password set on the server.
+    const admin = client(s.base);
+    assert.equal((await admin.call('/api/login', { username: 'Admin', password: 'wrong-password' })).status, 401);
+    const me = await admin.call('/api/login', { username: 'Admin', password: 'the-admin-password' });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.admin, true);
+    assert.equal((await ana.call('/api/me')).body.admin, false);
+
+    const seen = (await admin.call('/api/admin/overview')).body;
+    assert.deepEqual(seen.accounts.map((u) => u.username), ['admin', 'ana', 'ben']);
+    const anaRow = seen.accounts.find((u) => u.username === 'ana');
+    assert.equal(anaRow.online, true);
+    assert.equal(anaRow.contacts, 1);
+    assert.ok(anaRow.createdAt && anaRow.lastSeen);
+    assert.ok(!JSON.stringify(seen).includes('"hash"') && !JSON.stringify(seen).includes('"salt"'), 'never password data');
+    assert.deepEqual(
+      seen.calls.map((c) => [c.fromUser, c.toUser, c.video, c.outcome]),
+      [['ben', 'ana', false, 'cancelled'], ['ana', 'ben', true, 'answered']],
+    );
+    assert.ok(seen.calls[1].answeredAt >= seen.calls[1].at && seen.calls[1].endedAt >= seen.calls[1].answeredAt);
+
+    // Straight into the administrator's contacts, then a call like anyone else's.
+    const linked = await admin.call('/api/admin/contact', { userId: anaId });
+    assert.deepEqual(linked.body.contacts.map((c) => c.username), ['ana']);
+    assert.ok((await ana.call('/api/me')).body.contacts.some((c) => c.username === 'admin'));
+
+    // Set someone's password, sign them out, remove them.
+    assert.equal((await admin.call('/api/admin/password', { userId: benId, next: 'short' })).status, 400);
+    assert.equal((await admin.call('/api/admin/password', { userId: benId, next: 'a-new-password' })).status, 200);
+    assert.equal((await ben.call('/api/me')).status, 401, 'their devices are signed out');
+    assert.equal((await ben.call('/api/login', { username: 'ben', password: 'a-new-password' })).status, 200);
+    assert.equal((await admin.call('/api/admin/signout', { userId: benId })).status, 200);
+    assert.equal((await ben.call('/api/me')).status, 401);
+
+    assert.equal((await admin.call('/api/admin/remove', { userId: me.body.user.id })).status, 400, 'not their own account');
+    assert.equal((await admin.call('/api/admin/remove', { userId: benId })).status, 200);
+    assert.equal((await ben.call('/api/login', { username: 'ben', password: 'a-new-password' })).status, 401);
+    assert.deepEqual((await ana.call('/api/me')).body.contacts.map((c) => c.username), ['admin'], 'gone from other people\'s contacts');
+    assert.deepEqual((await admin.call('/api/admin/overview')).body.accounts.map((u) => u.username), ['admin', 'ana']);
+    assert.equal((await client(s.base).call('/api/register', { username: 'ben', password: 'password-nine' })).status, 200, 'the name is free again');
+
+    // Changing the administrator's password on the server signs the old session out.
+    await s.app.setAdminPassword('another-admin-password');
+    assert.equal((await admin.call('/api/admin/overview')).status, 401);
+    assert.equal((await admin.call('/api/login', { username: 'admin', password: 'another-admin-password' })).status, 200);
+    a.close();
+    b.close();
+  } finally {
+    await s.stop();
+  }
+});
+
+test('administrator: there is none until a password is set on the server', async () => {
+  const s = await start();
+  try {
+    assert.equal(s.app.hasAdmin(), false);
+    assert.equal((await client(s.base).call('/api/login', { username: 'admin', password: '' })).status, 401);
+    await assert.rejects(s.app.setAdminPassword('short'));
+    await s.app.setAdminPassword('long-enough-password');
+    assert.equal(s.app.hasAdmin(), true);
+  } finally {
+    await s.stop();
+  }
+});
+
 test('one version number everywhere', async () => {
   const { VERSION } = require('../server');
-  assert.equal(VERSION, '1.0');
+  assert.equal(VERSION, '1.1');
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.equal(JSON.parse(read('package.json')).version, `${VERSION}.0`);
   assert.equal(JSON.parse(read('desktop/package.json')).version, `${VERSION}.0`);

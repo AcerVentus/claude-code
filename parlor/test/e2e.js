@@ -47,7 +47,8 @@ async function videoPlaying(page, selector) {
 
 async function main() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'parlor-e2e-'));
-  const app = createApp({ dataDir, push: false });
+  const app = createApp({ dataDir, push: false, adminPassword: 'the-admin-password' });
+  await app.ready;
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://localhost:${app.server.address().port}`;
 
@@ -162,7 +163,7 @@ async function main() {
     await ana.waitForSelector('#call', { state: 'hidden' });
     await ben.waitForSelector('#call', { state: 'hidden' });
     await ben.waitForSelector('.toast');
-    assert.equal(await ben.textContent('.toast span'), 'Call ended.');
+    assert.equal(await ben.textContent('.toast span'), 'Ana Ruiz ended the call.');
 
     // Voice call the other way, declined.
     await ben.click('#contacts button[aria-label^="Voice call"]');
@@ -187,7 +188,22 @@ async function main() {
     await ben.click('#btnSecure');
     assert.match(await ben.textContent('#secureKnown'), /same device key/);
     await ben.click('#btnSecureClose');
+
+    // Ben's connection to the server is down at the moment he hangs up. Ana is
+    // told directly, at once, and is not left on "Reconnecting…".
+    for (const { ws, server } of ben.sockets.splice(0)) {
+      await ws.close();
+      await server.close();
+    }
+    await ben.waitForSelector('#offlineBanner:not([hidden])', { state: 'attached' });
+    const hungUpAt = Date.now();
     await ben.click('#btnHang');
+    await ana.waitForSelector('#call', { state: 'hidden', timeout: 5000 });
+    assert.ok(Date.now() - hungUpAt < 5000, 'the other person is disconnected within moments');
+    await ana.waitForFunction(() =>
+      [...document.querySelectorAll('.toast span')].some((n) => n.textContent === 'Ben Okafor ended the call.'),
+    );
+    await ben.waitForSelector('#offlineBanner', { state: 'hidden' }); // Ben is back in touch with the server
     await ana.waitForSelector('#call', { state: 'hidden' });
 
     // Caller gives up before an answer: the other side sees a missed call.
@@ -372,7 +388,40 @@ async function main() {
     await ana.click('#passwordForm button[type=submit]');
     await ana.waitForFunction(() => /Password changed/.test(document.querySelector('#passwordNote').textContent));
 
-    assert.deepEqual(errors, [], 'no errors in either browser console');
+    // The administrator signs in and sees every account and the call log.
+    const admin = await open({ width: 1100, height: 900 });
+    await admin.goto(base);
+    await admin.fill('#username', 'Admin');
+    await admin.fill('#password', 'the-admin-password');
+    await admin.click('#authSubmit');
+    await admin.waitForSelector('#home:not([hidden])');
+    assert.equal(await ana.isHidden('#adminCard'), true, 'ordinary people see no administration');
+    await admin.click('#adminCard summary');
+    await admin.waitForSelector('#adminAccounts li[data-user="ana"]');
+    const listed = await admin.locator('#adminAccounts li').evaluateAll((items) => items.map((li) => li.dataset.user));
+    assert.deepEqual(listed, ['admin', 'ana', 'ben']);
+    assert.match(await admin.textContent('#adminAccounts li[data-user="ana"]'), /online now/);
+    const log = await admin.locator('#adminCalls li').allTextContents();
+    assert.ok(log.length >= 8, 'the calls made in this test are in the log');
+    assert.ok(log.some((line) => /Ana Ruiz → Ben Okafor/.test(line) && /Video · answered/.test(line)));
+    assert.ok(log.some((line) => /declined/.test(line)));
+    assert.ok(log.some((line) => /Sam → Ana Ruiz/.test(line) && /call-link guest/.test(line)));
+    await shot(admin, '10-administration');
+    // Straight into the administrator's contacts.
+    await admin.click('#adminAccounts li[data-user="ana"] button:has-text("Add to my contacts")');
+    await admin.waitForSelector('#contacts .row[data-user="ana"]');
+    await ana.waitForSelector('#contacts .row[data-user="admin"]');
+    // Setting someone's password, typed in place.
+    await admin.click('#adminAccounts li[data-user="ben"] button:has-text("Set password")');
+    await admin.fill('#adminAccounts li[data-user="ben"] input', 'reset by the admin');
+    await admin.click('#adminAccounts li[data-user="ben"] button:has-text("Save")');
+    await third.waitForSelector('#auth:not([hidden])'); // Ben's device is signed out
+    await third.fill('#username', 'ben');
+    await third.fill('#password', 'reset by the admin');
+    await third.click('#authSubmit');
+    await third.waitForSelector('#home:not([hidden])');
+
+    assert.deepEqual(errors.filter((line) => !/status of 401/.test(line)), [], 'no errors in any browser console');
     console.log('e2e: all checks passed');
   } finally {
     await browser.close();

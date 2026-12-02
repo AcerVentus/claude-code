@@ -60,6 +60,12 @@
         </label>
         <p class="muted small">Set your own code here if you prefer, then Save. It takes effect at once, without restarting. Empty means anyone who finds the address can sign up.</p>
 
+        <label class="field">
+          <span>Administrator password</span>
+          <input id="adminPassword" type="password" autocomplete="new-password" spellcheck="false" placeholder="8 or more characters">
+        </label>
+        <p id="adminStatus" class="muted small"></p>
+
         <fieldset>
           <legend>Address</legend>
           <label class="choice"><input type="radio" name="mode" value="quick"> <span><strong>Free link</strong> — no setup. A new link every time the server starts.</span></label>

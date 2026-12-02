@@ -89,7 +89,27 @@ async function main() {
     assert.equal(drops, 0, 'the person signed in throughout never lost their connection');
     assert.equal(await resident.page.evaluate(() => fetch('/api/me').then((res) => res.status)), 200);
     assert.equal(state().localUrl, address);
-    console.log('invite codes: all checks passed');
+    // The administrator's password is set here, on the server, and nowhere else.
+    assert.match(await host.textContent('#adminStatus'), /Not set up yet/);
+    await host.fill('#adminPassword', 'short');
+    await host.click('#save');
+    await host.waitForFunction(() => /except the administrator password/.test(document.querySelector('#saved').textContent));
+    await host.fill('#adminPassword', 'the-admin-password');
+    await host.click('#save');
+    await host.waitForFunction(() => /is set up/.test(document.querySelector('#adminStatus').textContent));
+    assert.ok(!fs.readFileSync(path.join(tmp, 'settings.json'), 'utf8').includes('the-admin-password'), 'not kept in the settings file');
+    assert.ok(!fs.readFileSync(path.join(tmp, 'data', 'db.json'), 'utf8').includes('the-admin-password'), 'only a hash is stored');
+    const admin = await browser.newPage();
+    await admin.goto(address);
+    await admin.fill('#username', 'Admin');
+    await admin.fill('#password', 'the-admin-password');
+    await admin.click('#authSubmit');
+    await admin.waitForSelector('#home:not([hidden])');
+    await admin.click('#adminCard summary');
+    await admin.waitForSelector('#adminAccounts li[data-user="admin"]');
+    assert.ok((await admin.locator('#adminAccounts li').count()) >= 5, 'every account is listed');
+
+    console.log('invite codes and administrator: all checks passed');
   } finally {
     await browser.close();
     await app.close();
