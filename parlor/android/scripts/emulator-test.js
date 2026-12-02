@@ -24,12 +24,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { chromium, _android: android } = require('playwright');
+const { chromium } = require('playwright');
 const { createApp } = require('../../server');
 
 const PKG = 'app.parlor.calls';
 const SHOTS = process.env.SHOTS;
 const PASSWORD = 'correct horse battery';
+const DEVTOOLS_PORT = 9347;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -52,6 +53,21 @@ async function waitFor(what, seconds, check) {
     await sleep(1000);
   }
   throw new Error(`Timed out after ${seconds}s waiting for ${what}`);
+}
+
+// Connects to the page inside the app. Android lets a computer inspect the
+// web view of a debug build through a socket named after the app's process.
+async function attachToApp() {
+  const pid = await waitFor('the app to be running', 20, () => adb('shell', 'pidof', PKG).trim());
+  adb('forward', `tcp:${DEVTOOLS_PORT}`, `localabstract:webview_devtools_remote_${pid}`);
+  const connection = await waitFor('the page inside the app', 30, () =>
+    chromium.connectOverCDP(`http://127.0.0.1:${DEVTOOLS_PORT}`),
+  );
+  const page = await waitFor('the page inside the app to appear', 30, () =>
+    connection.contexts().flatMap((context) => context.pages())[0],
+  );
+  page.setDefaultTimeout(45000);
+  return { connection, page };
 }
 
 async function register(page, username, displayName) {
@@ -84,7 +100,7 @@ async function main() {
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const port = app.server.address().port;
   let browser = null;
-  let device = null;
+  let app2 = null;
 
   try {
     const serverUrl = `http://localhost:${port}`;
@@ -99,16 +115,18 @@ async function main() {
     }
     adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
 
-    [device] = await android.devices();
-    assert.ok(device, 'adb shows a device');
-    const view = await device.webView({ pkg: PKG });
-    const ana = await view.page();
-    ana.setDefaultTimeout(45000);
-
-    await ana.waitForSelector('#url');
+    app2 = await attachToApp();
+    await app2.page.waitForSelector('#url');
     phoneShot('1-connect');
-    await ana.fill('#url', serverUrl);
-    await ana.click('button[type=submit]');
+    await app2.page.fill('#url', serverUrl);
+    // Going from the app's own page to the server replaces the page we are
+    // attached to, so reconnect afterwards.
+    await app2.page.click('button[type=submit]').catch(() => {});
+    await sleep(3000);
+    await app2.connection.close().catch(() => {});
+    app2 = await attachToApp();
+    const ana = app2.page;
+    console.log(`    app is showing ${ana.url()}`);
     await register(ana, 'ana', 'Ana Ruiz');
     assert.ok(await ana.evaluate(() => Boolean(window.parlorShell)), 'page sees the app bridge');
     console.log('ok  app connected to the server and created an account');
@@ -193,7 +211,7 @@ async function main() {
         /* no device */
       }
     }
-    if (device) await device.close().catch(() => {});
+    if (app2) await app2.connection.close().catch(() => {});
     if (browser) await browser.close().catch(() => {});
     try {
       adb('reverse', '--remove-all');
@@ -210,7 +228,9 @@ main().then(
   (err) => {
     console.error(err);
     try {
-      console.error(adb('logcat', '-d', '-t', '200', '*:W').split('\n').filter((line) => /parlor|chromium|AndroidRuntime|WebView/i.test(line)).slice(-60).join('\n'));
+      console.error(`app process: ${adb('shell', `pidof ${PKG} || true`).trim() || 'not running'}`);
+      console.error(adb('logcat', '-b', 'crash', '-d').split('\n').slice(-60).join('\n'));
+      console.error(adb('logcat', '-d', '*:W').split('\n').filter((line) => /parlor|AndroidRuntime|chromium/i.test(line)).slice(-40).join('\n'));
     } catch {
       /* no device */
     }
