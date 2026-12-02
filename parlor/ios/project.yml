@@ -1,0 +1,62 @@
+# The Xcode project is generated from this file (https://github.com/yonaskolb/XcodeGen):
+#
+#   brew install xcodegen && xcodegen generate && open Parlor.xcodeproj
+#
+# Every build also publishes a ready-made copy of the project, so a Mac without
+# XcodeGen can simply download and open it.
+name: Parlor
+options:
+  bundleIdPrefix: app.parlor
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  Parlor:
+    type: application
+    platform: iOS
+    sources:
+      - path: Parlor
+      # The "enter your server link" page is shared with the other apps.
+      - path: ../shell/connect.html
+        buildPhase: resources
+    scheme:
+      gatherCoverageData: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.parlor.calls
+        MARKETING_VERSION: "1.2"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: Parlor/Info.plist
+      properties:
+        CFBundleDisplayName: Parlor
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        NSCameraUsageDescription: Parlor uses the camera for video calls.
+        NSMicrophoneUsageDescription: Parlor uses the microphone for calls.
+        # Everything must be https, except a server on this same device
+        # (localhost), which is how the app is tested in the simulator.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        # Lets the sound of a call that is under way continue if the app is
+        # put in the background.
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight

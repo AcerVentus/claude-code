@@ -35,9 +35,10 @@ Each push builds these on GitHub's Windows, macOS and Linux machines
 | `Parlor-Setup.exe` | callers, Windows | The calling app. |
 | `Parlor.pkg` | callers, macOS | The calling app for Mac (Apple silicon and Intel). |
 | `Parlor.apk` | callers, Android 8+ | The calling app. |
+| `Parlor-unsigned.ipa`, `Parlor-iOS-Xcode-project.zip` | callers, iPhone and iPad (iOS 15+) | The calling app, which Apple requires you to sign yourself. See [iPhone and iPad](#iphone-and-ipad). |
 
-iPhones and iPads use the browser: open the host's link in Safari, then
-Share → Add to Home Screen.
+On an iPhone or iPad the quickest way in needs no installing: open the host's
+link in Safari, then Share → Add to Home Screen.
 
 ### The host
 
@@ -60,6 +61,45 @@ join, add each other by username, and call. See [Getting in](#getting-in).
 The apps stay running when you close their window so calls keep ringing:
 on Windows from the tray, on Mac from the Dock, on Android in the background
 (while Parlor is still among your recent apps).
+
+### iPhone and iPad
+
+There are two ways to have Parlor on an iPhone, and the first is the better one
+for most people.
+
+**1. From Safari (recommended).** Open the host's link in Safari, tap **Share →
+Add to Home Screen**, and open Parlor from the new icon. Nothing to install or
+renew, and from iOS 16.4 it can ring for incoming calls while closed (turn on
+notifications when it offers).
+
+**2. The app.** Apple lets an iPhone run only apps that are signed for it, by
+the App Store or with the Apple ID of the person installing. So there is no
+file to download and tap, as there is on Android. Every build publishes the app
+ready for signing, in the `Parlor-iOS` artifact:
+
+- **With a Mac.** Install Xcode from the App Store. Unzip
+  `Parlor-iOS-Xcode-project.zip` and open `Parlor-iOS/ios/Parlor.xcodeproj`. In
+  Xcode's settings, under **Accounts**, add your Apple ID (a free one works).
+  Select the **Parlor** target → **Signing & Capabilities**, choose your name
+  as the **Team**, and change the **Bundle Identifier** to something of your
+  own, such as `app.parlor.calls.yourname`. Connect the iPhone by cable, pick it
+  at the top of the window, and press **Run**. The first time, the phone asks
+  you to switch on **Developer Mode** (Settings → Privacy & Security) and to
+  trust your Apple ID (Settings → General → VPN & Device Management).
+- **Without a Mac.** A sideloading tool such as AltStore or Sideloadly, on a
+  Windows PC or a Mac, signs `Parlor-unsigned.ipa` with your Apple ID and puts
+  it on the phone. These tools are not Apple's and ask for your Apple ID, so
+  consider using a separate Apple ID made for the purpose.
+
+With a free Apple ID the app stops opening after **7 days** and has to be
+installed again the same way (AltStore can renew it for you); your account and
+contacts are kept. A paid Apple Developer membership (US$99 a year) makes that
+a year, and allows TestFlight, which installs the app from a link.
+
+The app is the same Parlor in its own window: it remembers the server, uses the
+camera and microphone, and keeps the screen on during calls. It does **not**
+ring while closed. Apple offers that only to App Store and TestFlight apps, so
+for calls you might miss, use the Safari way above.
 
 ### These installers are not signed
 
@@ -336,6 +376,8 @@ which must be installed. `npm start` runs without a tunnel at
   calling app, `server-main.js` the server app.
 - `android/` — the Android app (a WebView with camera, microphone and
   background ringing).
+- `ios/` — the iPhone and iPad app (a web view with camera and microphone).
+  The Xcode project is generated from `ios/project.yml`.
 - `shell/` — the "enter your server link" page the apps share.
 
 ## Tests
@@ -355,7 +397,10 @@ Playwright (`npm install --no-save playwright && npx playwright install chromium
 The installer workflow goes further on each platform: it installs the Windows
 and Mac apps and checks that the server app serves and gets a working public
 link and that the calling app loads from it, and it runs the Android app on an
-emulator through a real call with a desktop browser.
+emulator through a real call with a desktop browser. The iPhone app is built
+and run in Apple's iPhone simulator, which has no camera: it is checked for
+starting, loading Parlor from a server, remembering it, and finding its way
+back after the server was away, but not through a call.
 
 ## Limits
 

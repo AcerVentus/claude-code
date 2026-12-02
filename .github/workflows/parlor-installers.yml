@@ -1,8 +1,8 @@
 name: "Parlor installers"
 
-# Builds the Parlor installers (parlor/desktop, parlor/android) on real
-# Windows, macOS and Linux machines, installs the desktop ones, and checks that
-# the installed apps start and work. This workflow does not call Claude.
+# Builds the Parlor installers (parlor/desktop, parlor/android, parlor/ios) on
+# real Windows, macOS and Linux machines, installs the desktop ones, and checks
+# that the installed apps start and work. This workflow does not call Claude.
 on:
   push:
     paths:
@@ -392,3 +392,84 @@ jobs:
           name: Parlor-Android-screens
           path: ${{ runner.temp }}/phone-screens
           if-no-files-found: ignore
+
+  ios:
+    name: iPhone app
+    # The same Intel Mac the desktop installers come from; see the note there.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: parlor/ios
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      # The Xcode project is generated from project.yml.
+      - name: Generate the Xcode project
+        run: |
+          xcodebuild -version
+          brew install --quiet xcodegen
+          xcodegen --version
+          xcodegen generate
+
+      - name: Build the app for the iPhone simulator
+        run: |
+          xcodebuild -project Parlor.xcodeproj -scheme Parlor -configuration Debug \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+
+      # Runs the app for real on a simulated iPhone: first start, loading
+      # Parlor from a server, remembering it, and recovering when it was away.
+      - name: Use the app in the iPhone simulator
+        run: |
+          (cd .. && npm ci --no-audit --no-fund)
+          mkdir -p "$RUNNER_TEMP/iphone-screens"
+          SHOTS="$RUNNER_TEMP/iphone-screens" node scripts/simulator-test.js \
+            build/Build/Products/Debug-iphonesimulator/Parlor.app
+
+      - name: Upload screenshots of the app in the simulator
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Parlor-iOS-screens
+          path: ${{ runner.temp }}/iphone-screens
+          if-no-files-found: ignore
+
+      # Apple only lets an iPhone run apps signed for it, and signing needs the
+      # Apple ID of whoever installs the app. So this publishes the app
+      # unsigned, for a signing tool to finish, and the ready-made Xcode
+      # project, for a Mac to build and sign in one step.
+      - name: Build the app for real iPhones (unsigned)
+        run: |
+          xcodebuild -project Parlor.xcodeproj -scheme Parlor -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet build
+          app=build/Build/Products/Release-iphoneos/Parlor.app
+          test -f "$app/connect.html"
+          lipo -archs "$app/Parlor"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :CFBundleShortVersionString" \
+            -c "Print :MinimumOSVersion" "$app/Info.plist"
+          mkdir -p out/Payload
+          cp -R "$app" out/Payload/
+          (cd out && zip -qry Parlor-unsigned.ipa Payload && rm -rf Payload)
+
+      - name: Package the Xcode project
+        run: |
+          mkdir -p out/stage/Parlor-iOS/ios out/stage/Parlor-iOS/shell
+          cp -R Parlor Parlor.xcodeproj project.yml out/stage/Parlor-iOS/ios/
+          cp ../shell/connect.html out/stage/Parlor-iOS/shell/
+          (cd out/stage && zip -qry ../Parlor-iOS-Xcode-project.zip Parlor-iOS)
+          rm -rf out/stage
+          (cd out && shasum -a 256 Parlor-unsigned.ipa Parlor-iOS-Xcode-project.zip | tee SHA256SUMS.txt)
+
+      - name: Upload the iPhone app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Parlor-iOS
+          path: parlor/ios/out/
+          if-no-files-found: error
+          compression-level: 0
+
