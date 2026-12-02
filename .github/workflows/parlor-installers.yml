@@ -177,7 +177,7 @@ jobs:
           ./gradlew --no-daemon --console=plain assembleRelease assembleDebug
           cp app/build/outputs/apk/release/app-release.apk Parlor.apk
           sha256sum Parlor.apk | tee Parlor.apk.sha256
-          sha256sum "$HOME"/.gradle/wrapper/dists/gradle-8.11.1-bin/*/gradle-8.11.1-bin.zip || true
+          echo "Gradle publishes this checksum for the pinned distribution: $(curl -fsSL https://services.gradle.org/distributions/gradle-8.11.1-bin.zip.sha256)"
 
       - name: Check the APK
         run: |
@@ -210,7 +210,9 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
-          image="system-images;android-34;google_apis;x86_64"
+          # The plain Android image, without Google Play services: those restart
+          # themselves on a freshly booted phone and take running apps with them.
+          image="system-images;android-34;default;x86_64"
           # The tool that creates the virtual phone and the emulator disagree
           # about the default folder, so name it for both.
           export ANDROID_AVD_HOME="$HOME/.android/avd"

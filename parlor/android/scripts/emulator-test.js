@@ -55,13 +55,24 @@ async function waitFor(what, seconds, check) {
 }
 
 // Connects to the page inside the app (possible because it is a debug build).
+// A phone that has only just booted sometimes closes apps while it finishes
+// setting itself up; if ours has gone, open it again.
 async function attachToApp() {
-  const [device] = await android.devices();
-  assert.ok(device, 'adb shows a device');
-  const view = await device.webView({ pkg: PKG }, { timeout: 45000 });
-  const page = await view.page();
-  page.setDefaultTimeout(45000);
-  return { device, page };
+  for (let attempt = 1; ; attempt += 1) {
+    const [device] = await android.devices();
+    assert.ok(device, 'adb shows a device');
+    try {
+      if (!adb('shell', `pidof ${PKG} || true`).trim()) adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
+      const view = await device.webView({ pkg: PKG }, { timeout: 30000 });
+      const page = await view.page();
+      page.setDefaultTimeout(45000);
+      return { device, page };
+    } catch (err) {
+      await device.close().catch(() => {});
+      if (attempt === 3) throw err;
+      console.log(`    could not reach the app (${err.message.split('\n')[0]}); trying again`);
+    }
+  }
 }
 
 // What is on the phone's screen, as text. Printed when something goes wrong.
