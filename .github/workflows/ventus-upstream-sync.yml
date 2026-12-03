@@ -8,6 +8,10 @@ name: Ventus upstream sync
 # If Ventus does not fit the new release, nothing is committed and the run fails, so
 # that GitHub notifies the repository's owner. It fails again every day until Ventus
 # is fixed: the browser is behind on security fixes for as long as this is red.
+#
+# It also builds when the pinned Firefox has no Ventus release yet, so a build that
+# failed for a passing reason (GitHub out of Mac runners, a download that timed out)
+# is tried again the next day instead of being forgotten.
 
 on:
   schedule:
@@ -32,7 +36,7 @@ jobs:
     permissions:
       contents: write
     outputs:
-      updated: ${{ steps.push.outputs.pushed }}
+      build: ${{ steps.release.outputs.build }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
 
@@ -53,12 +57,25 @@ jobs:
           git add ventus-browser/upstream.json
           git commit --file "$RUNNER_TEMP/message"
           git push origin HEAD:main
-          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Is this version released?
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$(python3 ventus-browser/scripts/upstream.py info | sed -n 's/^tag=//p')"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Ventus $tag is released. Nothing to build."
+          else
+            echo "There is no release $tag yet: building it."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
 
   build:
     name: Build and release
     needs: check
-    if: needs.check.outputs.updated == 'true'
+    if: needs.check.outputs.build == 'true'
     permissions:
       contents: write
       # For the build's test jobs, which read the build's packages.

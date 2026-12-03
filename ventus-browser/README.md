@@ -110,7 +110,9 @@ Every day, [`ventus-upstream-sync.yml`](../.github/workflows/ventus-upstream-syn
 
 If step 3 fails because Firefox changed something Ventus depends on, nothing is
 committed and the run fails, which GitHub reports to the repository owner by email.
-It fails again each day until Ventus is fixed. Two things to know about the schedule:
+It fails again each day until Ventus is fixed. If step 5 fails for a passing reason,
+such as GitHub having no Mac runner free, the next day's run builds again, because the
+pinned Firefox still has no Ventus release. Two things to know about the schedule:
 GitHub only runs it from the `main` branch, and it pauses scheduled jobs in a
 repository that has had no activity for 60 days (it emails first; one click resumes them).
 
