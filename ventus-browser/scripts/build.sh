@@ -8,8 +8,8 @@
 # on a small machine. Runs on Linux (x86-64): Windows and macOS are cross-compiled, the
 # way Mozilla builds its own releases.
 #
-# Needs python3, gpg, tar, xz, curl and a C compiler for Python packages. Everything
-# else is downloaded: the Firefox source (verified against Mozilla's signature), the
+# Needs python3, gpg, tar, xz, curl and, for Windows, msiextract (the msitools
+# package), which unpacks Microsoft's SDK. Everything else is downloaded: the Firefox source (verified against Mozilla's signature), the
 # compilers and SDKs (by Firefox's own bootstrap) and Rust (by rustup).
 #
 # Optional environment:

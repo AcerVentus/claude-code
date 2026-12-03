@@ -82,6 +82,13 @@ jobs:
           echo "VENTUS_WORK=$work" >> "$GITHUB_ENV"
           df -h / /mnt || true
 
+      - name: Install msitools
+        # Unpacks the Windows SDK, which Firefox's build downloads from Microsoft.
+        if: matrix.target == 'windows-x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends msitools
+
       - name: Safe Browsing key
         # Optional. Google Safe Browsing needs an API key; see ventus-browser/README.md.
         env:
