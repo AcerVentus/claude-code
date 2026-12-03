@@ -123,6 +123,13 @@ def add_policies(tree: pathlib.Path) -> None:
         raise IntegrationError(f"{build}: no longer installs into the application directory")
     with open(build, "a", encoding="utf-8") as handle:
         handle.write('\n# Ventus\nFINAL_TARGET_FILES.distribution += [\n    "policies.json",\n]\n')
+    # Building the file is not enough: the packager only takes what the package
+    # manifest lists, and it lists distribution/ for Mozilla's own builds only.
+    replace_once(
+        tree / "browser/installer/package-manifest.in",
+        "#if defined(BUILT_BY_MOZILLA)\n@RESPATH@/distribution/*\n#endif\n",
+        "#if defined(BUILT_BY_MOZILLA)\n@RESPATH@/distribution/*\n#endif\n\n; Ventus\n@RESPATH@/distribution/policies.json\n",
+    )
 
 
 def add_branding(tree: pathlib.Path, brand: dict) -> None:

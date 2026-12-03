@@ -159,6 +159,40 @@ class VentusTestCase(unittest.TestCase):
             time.sleep(0.5)
             self.m.screenshot(pathlib.Path(SCREENSHOTS) / f"{name}.png")
 
+    def windows(self) -> list:
+        """Every open window, as seen from the first one."""
+        return self.js(
+            """
+            return [...Services.wm.getEnumerator(null)].map(w => ({
+              first: w == window,
+              // A window that has only just opened has no document element yet.
+              type: w.document.documentElement?.getAttribute("windowtype") ?? null,
+              url: w.location.href.slice(0, 80),
+              ready: w.document.readyState,
+              started: !!w.gBrowserInit?.delayedStartupFinished,
+              ventus: !!w.document.documentElement?.hasAttribute("ventus"),
+              chromehidden: w.document.documentElement?.getAttribute("chromehidden") ?? null,
+            }));
+            """
+        )
+
+    def wait_for_new_windows(self, count: int, timeout: float = 45.0) -> list:
+        """Wait until `count` more browser windows have finished starting, and describe them."""
+        deadline = time.monotonic() + timeout
+        while True:
+            everything = self.windows()
+            new = [w for w in everything if not w["first"] and w["type"] == "navigator:browser"]
+            if len(new) >= count and all(w["started"] for w in new):
+                return new
+            if time.monotonic() > deadline:
+                log = "\n".join(self.browser.browser_log().splitlines()[-40:])
+                self.fail(f"expected {count} more browser window(s) to start. Open windows: {json.dumps(everything, indent=1)}\nEnd of the browser's log:\n{log}")
+            time.sleep(0.2)
+
+    def close_new_windows(self) -> None:
+        self.js("for (const w of [...Services.wm.getEnumerator(null)]) { if (w != window) { w.close(); } }")
+        self.wait("return [...Services.wm.getEnumerator(null)].length == 1;", "the extra windows to close")
+
     def assert_no_ventus_errors(self):
         errors = [
             line
@@ -208,7 +242,23 @@ class LayoutTest(VentusTestCase):
     def test_toolbar_order(self):
         ids = self.js("return [...CustomizableUI.getCustomizationTarget(document.getElementById('nav-bar')).children].map(e => e.id);")
         expected = ["ventus-sidebar-button", "back-button", "forward-button", "stop-reload-button", "urlbar-container"]
-        self.assertEqual(ids[: len(expected)], expected)
+        if ids[: len(expected)] != expected:
+            state = self.js(
+                """
+                const button = document.getElementById("ventus-sidebar-button");
+                return {
+                  children: arguments[0],
+                  placements: CustomizableUI.getWidgetIdsInArea("nav-bar"),
+                  buttonPlacement: CustomizableUI.getPlacementOfWidget("ventus-sidebar-button"),
+                  buttonParent: button ? button.parentNode?.id || button.parentNode?.localName : null,
+                  overflowing: document.getElementById("nav-bar").hasAttribute("overflowing"),
+                  toolbarVersion: Services.prefs.getIntPref("ventus.ui.toolbarVersion", 0),
+                  window: [window.innerWidth, window.innerHeight],
+                };
+                """,
+                ids,
+            )
+            self.fail(f"the toolbar's first row is not in order: {json.dumps(state, indent=1)}")
         self.assertFalse(self.js("return document.getElementById('nav-bar').hasAttribute('overflowing');"))
 
     def test_space_header_and_new_tab_row(self):
@@ -216,47 +266,35 @@ class LayoutTest(VentusTestCase):
         self.assertTrue(self.js("const b = document.getElementById('tabs-newtab-button'); return !!b && b.getBoundingClientRect().height > 0;"))
 
     def test_private_window_has_layout_but_no_spaces(self):
-        result = self.m.execute_async(
-            PRELUDE
-            + """
-            const done = arguments[arguments.length - 1];
-            const win = OpenBrowserWindow({ private: true });
-            win.addEventListener("load", () => {
-              const check = () => {
-                if (!win.gBrowserInit?.delayedStartupFinished) { return win.setTimeout(check, 50); }
+        self.js("OpenBrowserWindow({ private: true });")
+        try:
+            self.wait_for_new_windows(1)
+            result = self.js(
+                """
+                const win = [...Services.wm.getEnumerator("navigator:browser")].find(w => w != window);
                 const P = VentusGlue.forWindow(win);
-                const out = { ventus: win.document.documentElement.hasAttribute("ventus"), spaces: P?.spacesEnabled, list: win.document.getElementById("ventus-space-list")?.children.length };
-                win.close();
-                done(out);
-              };
-              check();
-            }, { once: true });
-            """
-        )
+                return { ventus: win.document.documentElement.hasAttribute("ventus"), spaces: P?.spacesEnabled, list: win.document.getElementById("ventus-space-list")?.children.length };
+                """
+            )
+        finally:
+            self.close_new_windows()
         self.assertTrue(result["ventus"])
         self.assertIs(result["spaces"], False)
 
     def test_popup_window_keeps_firefox_layout(self):
-        # A popup opened by a page, and one opened by the browser itself.
-        result = self.m.execute_async(
+        # A popup opened by the browser itself, and one opened by a page.
+        self.open_tab("wiki", select=True)
+        self.js(
             """
-            const done = arguments[arguments.length - 1];
-            const out = [];
-            const report = win => {
-              out.push(win.document.documentElement.hasAttribute("ventus"));
-              win.close();
-              if (out.length == 2) { done(out); }
-            };
-            const observer = win => {
-              if (win != window) { report(win); }
-              if (out.length == 2) { Services.obs.removeObserver(observer, "browser-delayed-startup-finished"); }
-            };
-            Services.obs.addObserver(observer, "browser-delayed-startup-finished");
             window.openDialog(AppConstants.BROWSER_CHROME_URL, "_blank", "chrome,dialog=no,location,resizable,width=500,height=400", "about:blank");
             gBrowser.selectedBrowser.messageManager.loadFrameScript("data:,content.open('about:blank','_blank','width=400,height=300')", false);
             """
         )
-        self.assertEqual(result, [False, False])
+        try:
+            popups = self.wait_for_new_windows(2)
+        finally:
+            self.close_new_windows()
+        self.assertEqual([w["ventus"] for w in popups], [False, False], popups)
 
     def test_zz_no_errors(self):
         self.assert_no_ventus_errors()
@@ -371,11 +409,15 @@ class SpacesTest(VentusTestCase):
 
 
 class CommandBarTest(VentusTestCase):
+    # The address field has left the sidebar and floats over the page.
+    FLOATING = "const b = rect(gURLBar), s = rect(document.getElementById('sidebar-container')); return gURLBar.hasAttribute('ventus-new-tab') && b.w > s.w + 100 && getComputedStyle(gURLBar).visibility == 'visible';"
+    ESCAPE = "gURLBar.inputField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));"
+
     def test_1_new_tab_opens_the_command_bar_instead_of_a_tab(self):
         self.open_tab("docs", select=True)
         before = self.js("return gBrowser.tabs.length;")
         self.js("document.getElementById('cmd_newNavigatorTab').doCommand();")
-        self.wait("return gURLBar.hasAttribute('breakout-extend');", "the command bar to open")
+        self.wait(self.FLOATING, "the command bar to open")
         state = self.js("return { tabs: gBrowser.tabs.length, focused: gURLBar.focused, value: gURLBar.value, bar: rect(gURLBar), width: window.innerWidth, sidebar: rect(document.getElementById('sidebar-container')) };")
         self.assertEqual(state["tabs"], before)
         self.assertTrue(state["focused"])
@@ -394,7 +436,7 @@ class CommandBarTest(VentusTestCase):
         self.wait("return !gURLBar.hasAttribute('ventus-new-tab');")
         before = self.js("return gBrowser.tabs.length;")
         self.js("document.getElementById('cmd_newNavigatorTab').doCommand();")
-        self.wait("return gURLBar.hasAttribute('breakout-extend');", "the command bar to open")
+        self.wait(self.FLOATING, "the command bar to open")
         self.m.execute_async(
             """
             const [address, done] = arguments;
@@ -412,14 +454,43 @@ class CommandBarTest(VentusTestCase):
         self.assertEqual(self.js("return gBrowser.selectedTab.getAttribute('ventus-space');"), "home")
         self.assertIn("Project brief", self.labels())
 
-    def test_3_escaping_leaves_the_page_alone(self):
+    def test_3_one_escape_closes_it_and_leaves_the_page_alone(self):
         before = self.js("return { tabs: gBrowser.tabs.length, label: gBrowser.selectedTab.label };")
         self.js("document.getElementById('cmd_newNavigatorTab').doCommand();")
-        self.wait("return gURLBar.hasAttribute('breakout-extend');")
+        self.wait(self.FLOATING, "the command bar to open")
+        self.js(self.ESCAPE)
+        self.wait("return !gURLBar.hasAttribute('breakout-extend') && !gURLBar.hasAttribute('ventus-new-tab');", "the command bar to close")
+        self.wait("return gURLBar.value.includes('/news');", "the page's address to come back")
+        self.assertFalse(self.js("return gURLBar.focused;"))
+        self.assertLess(self.js("return rect(gURLBar).w;"), self.js("return rect(document.getElementById('sidebar-container')).w;"))
+        self.assertEqual(self.js("return { tabs: gBrowser.tabs.length, label: gBrowser.selectedTab.label };"), before)
+
+    def test_3b_clicking_away_closes_it(self):
+        self.js("document.getElementById('cmd_newNavigatorTab').doCommand();")
+        self.wait(self.FLOATING, "the command bar to open")
         self.js("gURLBar.blur(); gBrowser.selectedBrowser.focus();")
         self.wait("return !gURLBar.hasAttribute('breakout-extend') && !gURLBar.hasAttribute('ventus-new-tab');", "the command bar to close")
         self.wait("return gURLBar.value.includes('/news');", "the page's address to come back")
-        self.assertEqual(self.js("return { tabs: gBrowser.tabs.length, label: gBrowser.selectedTab.label };"), before)
+
+    def test_3c_floats_with_nothing_to_suggest_and_with_the_sidebar_hidden(self):
+        # Firefox extends the address field only while it has suggestions to show.
+        # The command bar must not depend on that.
+        self.js("Services.prefs.setBoolPref('browser.urlbar.suggest.topsites', false); V.toggleSidebar();")
+        self.wait("return document.documentElement.getAttribute('ventus-sidebar') == 'collapsed';")
+        try:
+            self.js("document.getElementById('cmd_newNavigatorTab').doCommand();")
+            self.wait(self.FLOATING, "the command bar to open")
+            self.m.execute_async("const done = arguments[arguments.length - 1]; Promise.resolve(gURLBar.lastQueryContextPromise).then(() => done(true));")
+            state = self.js("return { open: gURLBar.view.isOpen, extended: gURLBar.hasAttribute('breakout-extend'), bar: rect(gURLBar), width: window.innerWidth, focused: gURLBar.focused };")
+            self.assertFalse(state["open"], "this test needs an empty suggestion list")
+            self.assertTrue(state["focused"])
+            self.assertAlmostEqual(state["bar"]["x"] + state["bar"]["w"] / 2, state["width"] / 2, delta=4)
+            self.shot("command-bar-empty")
+            self.js(self.ESCAPE)
+            self.wait("return !gURLBar.hasAttribute('ventus-new-tab');", "the command bar to close")
+            self.assertEqual(self.js("return getComputedStyle(gURLBar).visibility;"), "hidden")
+        finally:
+            self.js("Services.prefs.clearUserPref('browser.urlbar.suggest.topsites'); if (document.documentElement.getAttribute('ventus-sidebar') == 'collapsed') { V.toggleSidebar(); }")
 
     def test_4_pref_restores_firefoxs_new_tab(self):
         self.js("Services.prefs.setBoolPref('ventus.commandBar.newTab', false);")

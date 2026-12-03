@@ -1,0 +1,203 @@
+name: Ventus package tests
+
+# Runs the Ventus interface tests in the compiled browser on real Windows and macOS
+# machines, and makes the macOS disk images.
+#
+# Two ways in:
+#
+# - ventus-build.yml calls it once it has compiled the browser. The packages tested
+#   are exactly the ones built, and they become the release.
+# - A push that changes only the interface, the policies or the tests starts it
+#   directly. Compiling takes an hour or more, so this run takes the newest packages
+#   already built on the branch, lays the pushed interface files and policies over them
+#   (ventus-browser/scripts/refresh-package.py) and tests that. It answers "does this
+#   change work on Windows and macOS" in minutes and releases nothing. When the
+#   change touches what is compiled in, ventus-build.yml runs as well and has the
+#   final word.
+
+on:
+  push:
+    paths:
+      - "ventus-browser/src/**"
+      - "ventus-browser/policies/**"
+      - "ventus-browser/tests/**"
+      - "ventus-browser/scripts/refresh-package.py"
+      - "ventus-browser/scripts/package-macos.sh"
+      - ".github/workflows/ventus-package-test.yml"
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch, tag or commit to test. Defaults to the one the workflow runs on.
+        type: string
+        default: ""
+      this-run:
+        description: Test the packages built earlier in the calling run, as they are.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  # To find and download the packages of an earlier build.
+  actions: read
+
+jobs:
+  find:
+    name: Find the packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+      refresh: ${{ steps.find.outputs.refresh }}
+    steps:
+      - name: Find
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          THIS_RUN: ${{ inputs.this-run }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ "$THIS_RUN" = true ]; then
+            echo "run=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The newest build on this branch that still has all three packages.
+          runs="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ventus-build.yml/runs" \
+            -f branch="$BRANCH" -F per_page=30 --jq '.workflow_runs[].id')"
+          for run in $runs; do
+            names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.expired | not) | .name] | join(" ")')"
+            case " $names " in
+              *" ventus-build-windows-x64 "*) ;;
+              *) continue ;;
+            esac
+            case " $names " in
+              *" ventus-build-macos-arm64 "*) ;;
+              *) continue ;;
+            esac
+            case " $names " in
+              *" ventus-build-macos-x64 "*) ;;
+              *) continue ;;
+            esac
+            echo "Testing the packages of build run $run with this commit's interface files."
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            echo "refresh=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          done
+          echo "::notice::No compiled packages on this branch yet, so there is nothing to test here. ventus-build.yml makes them."
+
+  windows:
+    name: Test on Windows
+    needs: find
+    if: needs.find.outputs.run != ''
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: inputs.this-run
+        with:
+          name: ventus-build-windows-x64
+          path: dist
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.this-run }}
+        with:
+          name: ventus-build-windows-x64
+          path: dist
+          run-id: ${{ needs.find.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Unpack
+        shell: bash
+        env:
+          VENTUS_REFRESH: ${{ needs.find.outputs.refresh }}
+        run: |
+          mkdir app
+          unzip -q dist/ventus-*-windows-x64.zip -d app
+          test -f app/ventus/ventus.exe
+          if [ "$VENTUS_REFRESH" = 1 ]; then
+            python ventus-browser/scripts/refresh-package.py app/ventus
+          fi
+      - name: Interface tests
+        shell: bash
+        env:
+          VENTUS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: |
+          export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
+          python ventus-browser/tests/test_ui.py
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ventus-screenshots-windows
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: inputs.this-run
+        with:
+          name: ventus-release-windows-x64
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  macos:
+    name: Sign, package and test on macOS (${{ matrix.target }})
+    needs: find
+    if: needs.find.outputs.run != ''
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            runner: macos-15
+          - target: macos-x64
+            runner: macos-15-intel
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: inputs.this-run
+        with:
+          name: ventus-build-${{ matrix.target }}
+          path: dist
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.this-run }}
+        with:
+          name: ventus-build-${{ matrix.target }}
+          path: dist
+          run-id: ${{ needs.find.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Sign and make the disk image
+        env:
+          VENTUS_REFRESH: ${{ needs.find.outputs.refresh }}
+        run: ventus-browser/scripts/package-macos.sh dist/ventus-*-${{ matrix.target }}.tar.gz "$RUNNER_TEMP/out"
+      - name: Interface tests
+        env:
+          VENTUS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: |
+          binary="$(find "$RUNNER_TEMP/out/app" -path '*.app/Contents/MacOS/ventus' -type f | head -1)"
+          test -n "$binary"
+          VENTUS_BINARY="$binary" python3 ventus-browser/tests/test_ui.py
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ventus-screenshots-${{ matrix.target }}
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: inputs.this-run
+        with:
+          name: ventus-release-${{ matrix.target }}
+          path: ${{ runner.temp }}/out/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

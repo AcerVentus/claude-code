@@ -9,6 +9,10 @@
 # warns the first time the app is opened (see the README).
 #
 # Leaves the unpacked, signed app in <output directory>/app for the tests to run.
+#
+# With VENTUS_REFRESH=1 the app first gets this checkout's interface files and policies
+# (scripts/refresh-package.py), to try a change on an existing build. Such a disk image
+# is for testing, not for release.
 
 set -euo pipefail
 
@@ -28,6 +32,10 @@ if [[ ${#apps[@]} -ne 1 ]]; then
   exit 1
 fi
 app="${apps[0]}"
+
+if [[ ${VENTUS_REFRESH:-} == 1 ]]; then
+  python3 "$(dirname "$0")/refresh-package.py" "$app/Contents/Resources"
+fi
 
 xattr -cr "$app"
 codesign --force --deep --sign - "$app"

@@ -40,6 +40,7 @@ rounded card.
 | | Windows and Linux | macOS |
 | --- | --- | --- |
 | Command bar (new tab) | Ctrl+T | ⌘T |
+| Close the command bar | Esc | Esc |
 | Focus the address field | Ctrl+L | ⌘L |
 | Show or hide the sidebar | Ctrl+S | ⌘S |
 | Copy the page's address | Ctrl+Shift+C | ⌘⇧C |
@@ -169,6 +170,19 @@ VENTUS_BINARY=/tmp/ventus-dev/overlay/firefox python3 -m unittest -v tests/test_
 ```
 
 `scripts/verify.sh <workdir>` runs everything that can be checked without a build.
+
+To try a change in a compiled Ventus without compiling again, lay the interface files
+and policies over an unpacked build (the folder that holds `application.ini`):
+
+```bash
+python3 scripts/refresh-package.py /path/to/unpacked/ventus
+```
+
+The *Ventus package tests* workflow does this on every push that changes the
+interface, the policies or the tests: it takes the newest packages built on the
+branch, refreshes them and runs the tests on Windows and on Intel and Apple silicon
+Macs. That takes minutes. A change to prefs, branding or build options needs a real
+build, which the *Ventus build* workflow starts by itself.
 
 | Path | What it is |
 | --- | --- |

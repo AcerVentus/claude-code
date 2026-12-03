@@ -117,99 +117,20 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  windows:
-    name: Test on Windows
+  test:
+    name: Test
     needs: build
-    runs-on: windows-2025
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: ventus-build-windows-x64
-          path: dist
-      - name: Unpack
-        shell: bash
-        run: |
-          mkdir app
-          unzip -q dist/ventus-*-windows-x64.zip -d app
-          test -f app/ventus/ventus.exe
-      - name: Interface tests
-        shell: bash
-        env:
-          VENTUS_SCREENSHOTS: ${{ runner.temp }}/screenshots
-        run: |
-          export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
-          python ventus-browser/tests/test_ui.py
-      - name: Keep the screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ventus-screenshots-windows
-          path: ${{ runner.temp }}/screenshots
-          if-no-files-found: ignore
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ventus-release-windows-x64
-          path: dist/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-  macos:
-    name: Sign, package and test on macOS (${{ matrix.target }})
-    needs: build
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: macos-arm64
-            runner: macos-15
-          - target: macos-x64
-            runner: macos-15-intel
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: ventus-build-${{ matrix.target }}
-          path: dist
-      - name: Sign and make the disk image
-        run: ventus-browser/scripts/package-macos.sh dist/ventus-*-${{ matrix.target }}.tar.gz "$RUNNER_TEMP/out"
-      - name: Interface tests
-        env:
-          VENTUS_SCREENSHOTS: ${{ runner.temp }}/screenshots
-        run: |
-          binary="$(find "$RUNNER_TEMP/out/app" -path '*.app/Contents/MacOS/ventus' -type f | head -1)"
-          test -n "$binary"
-          VENTUS_BINARY="$binary" python3 ventus-browser/tests/test_ui.py
-      - name: Keep the screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ventus-screenshots-${{ matrix.target }}
-          path: ${{ runner.temp }}/screenshots
-          if-no-files-found: ignore
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ventus-release-${{ matrix.target }}
-          path: ${{ runner.temp }}/out/*.dmg
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ventus-package-test.yml
+    with:
+      ref: ${{ inputs.ref }}
+      this-run: true
 
   release:
     name: Publish the release
-    needs: [windows, macos]
+    needs: test
     # Releases come from the main branch only. Other branches stop at the tested
     # packages, which stay downloadable from the workflow run for 14 days.
     if: github.ref == 'refs/heads/main'

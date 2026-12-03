@@ -642,7 +642,7 @@
   }
 
   /* The address field is drawn in the top layer, so hide it with the toolbar. */
-  &:not([ventus-peek]) #urlbar:not([breakout-extend]) {
+  &:not([ventus-peek]) #urlbar:not([breakout-extend], [ventus-new-tab]) {
     visibility: hidden;
   }
 
@@ -676,11 +676,11 @@
  * Address field: a pill in the sidebar, a command bar when focused
  * ------------------------------------------------------------------------- */
 
-:root[ventus] #urlbar[breakout]:not([breakout-extend]) {
+:root[ventus] #urlbar[breakout]:not([breakout-extend], [ventus-new-tab]) {
   width: calc(var(--ventus-sidebar-width) - 2 * var(--ventus-gap)) !important;
 }
 
-:root[ventus] #urlbar:not([breakout-extend]) > .urlbar-background {
+:root[ventus] #urlbar:not([breakout-extend], [ventus-new-tab]) > .urlbar-background {
   border-radius: var(--ventus-radius) !important;
   border: 0 !important;
   outline: 0 !important;
@@ -688,25 +688,28 @@
 }
 
 /* In the pill there is only room for the site's identity and its address. */
-:root[ventus] #urlbar:not([breakout-extend]) :is(#page-action-buttons, .searchmode-switcher, #urlbar-search-mode-indicator, #urlbar-revert-button-container) {
+:root[ventus] #urlbar:not([breakout-extend], [ventus-new-tab]) :is(#page-action-buttons, .searchmode-switcher, #urlbar-search-mode-indicator, #urlbar-revert-button-container) {
   display: none !important;
 }
 
-:root[ventus] #urlbar[breakout][breakout-extend] {
+:root[ventus] #urlbar[breakout]:is([breakout-extend], [ventus-new-tab]) {
   position: fixed !important;
   inset-block-start: 18vh !important;
   inset-inline-start: 50% !important;
   translate: -50% 0;
   width: min(720px, calc(100vw - 48px)) !important;
+  /* Firefox only lets the field grow while its suggestions are open. New Tab floats it
+   * even when there is nothing to suggest yet. */
+  height: auto !important;
   margin: 0 !important;
   font-size: 1.15em;
 }
 
-:root[ventus] #urlbar[breakout][breakout-extend]:-moz-locale-dir(rtl) {
+:root[ventus] #urlbar[breakout]:is([breakout-extend], [ventus-new-tab]):-moz-locale-dir(rtl) {
   translate: 50% 0;
 }
 
-:root[ventus] #urlbar[breakout-extend] > .urlbar-background {
+:root[ventus] #urlbar:is([breakout-extend], [ventus-new-tab]) > .urlbar-background {
   inset: 0 !important;
   border-radius: 14px !important;
   border: 1px solid var(--ventus-line) !important;
@@ -714,13 +717,13 @@
   box-shadow: 0 0 0 100vmax oklch(0 0 0 / 0.18), 0 16px 48px oklch(0 0 0 / 0.3) !important;
 }
 
-:root[ventus] #urlbar[breakout-extend] > .urlbar-input-container {
+:root[ventus] #urlbar:is([breakout-extend], [ventus-new-tab]) > .urlbar-input-container {
   padding: 8px 10px !important;
   outline: 0 !important;
   border: 0 !important;
 }
 
-:root[ventus] #urlbar[breakout-extend] > .urlbarView {
+:root[ventus] #urlbar:is([breakout-extend], [ventus-new-tab]) > .urlbarView {
   padding-inline: 6px;
 }
 

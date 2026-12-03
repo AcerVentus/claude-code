@@ -61,6 +61,8 @@ jobs:
     if: needs.check.outputs.updated == 'true'
     permissions:
       contents: write
+      # For the build's test jobs, which read the build's packages.
+      actions: read
     uses: ./.github/workflows/ventus-build.yml
     with:
       ref: main

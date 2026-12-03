@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of scripts/upstream.py that need no network.
+"""Tests of scripts/upstream.py and scripts/refresh-package.py that need no network.
 
     python3 -m unittest -v tests/test_scripts.py
 
@@ -8,13 +8,17 @@ The signature test makes a throwaway GnuPG key, so it needs gpg.
 
 from __future__ import annotations
 
+import importlib.util
+import io
 import json
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -171,6 +175,80 @@ class BumpTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(pin, self.PIN)
             self.assertIsNone(message)
+
+
+def load_refresh_package():
+    spec = importlib.util.spec_from_file_location("refresh_package", ROOT / "scripts" / "refresh-package.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def firefox_style_zip(files: dict) -> bytes:
+    """A zip laid out the way Firefox writes omni.ja: the list of files comes first."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for index, (name, body) in enumerate(files.items()):
+            archive.writestr(name, body, zipfile.ZIP_DEFLATED if index % 2 else zipfile.ZIP_STORED)
+    data = buffer.getvalue()
+    end = data.rfind(b"PK\x05\x06")
+    count, size, offset = struct.unpack_from("<HII", data, end + 10)
+    listing = bytearray(data[offset : offset + size])
+    position = 0
+    for _ in range(count):
+        name_length, extra_length, comment_length = struct.unpack_from("<HHH", listing, position + 28)
+        local, = struct.unpack_from("<I", listing, position + 42)
+        struct.pack_into("<I", listing, position + 42, local + size)
+        position += 46 + name_length + extra_length + comment_length
+    tail = bytearray(data[end:])
+    struct.pack_into("<I", tail, 16, 0)
+    return bytes(listing) + data[:offset] + bytes(tail)
+
+
+class RefreshPackageTest(unittest.TestCase):
+    def setUp(self):
+        self.refresh = load_refresh_package()
+        self.app = pathlib.Path(tempfile.mkdtemp(prefix="ventus-refresh-test-"))
+        self.addCleanup(shutil.rmtree, self.app, ignore_errors=True)
+        (self.app / "browser").mkdir()
+        self.files = {
+            "chrome.manifest": b"manifest chrome/chrome.manifest\n",
+            "chrome/browser/content/browser/browser.js": b"// Firefox\n" * 500,
+            "chrome/browser/content/ventus/VentusGlue.sys.mjs": b"// an older Ventus\n",
+            "chrome/browser/content/ventus/removed.css": b"/* no longer part of Ventus */\n",
+        }
+        (self.app / "browser" / "omni.ja").write_bytes(firefox_style_zip(self.files))
+
+    def write_ini(self, version: str) -> None:
+        (self.app / "application.ini").write_text(f"[App]\nVendor=Ventus\nName=Ventus\nVersion={version}\n", encoding="utf-8")
+
+    def test_python_cannot_read_the_layout_but_the_script_can(self):
+        omni = self.app / "browser" / "omni.ja"
+        with self.assertRaises(zipfile.BadZipFile):
+            zipfile.ZipFile(omni)
+        self.assertEqual(dict(self.refresh.read_archive(omni)), self.files)
+
+    def test_replaces_the_interface_and_the_policies_only(self):
+        self.write_ini(upstream.bare_version(upstream.load_pin()["version"]))
+        with mock.patch.object(sys, "argv", ["refresh-package.py", str(self.app)]):
+            self.refresh.main()
+        with zipfile.ZipFile(self.app / "browser" / "omni.ja") as archive:
+            after = {name: archive.read(name) for name in archive.namelist()}
+        content = ROOT / "src/browser/components/ventus/content"
+        expected = {name: body for name, body in self.files.items() if "/ventus/" not in name}
+        for path in content.iterdir():
+            expected[f"chrome/browser/content/ventus/{path.name}"] = path.read_bytes()
+        self.assertEqual(after, expected)
+        self.assertEqual(
+            json.loads((self.app / "distribution" / "policies.json").read_text(encoding="utf-8")),
+            json.loads((ROOT / "policies" / "policies.json").read_text(encoding="utf-8")),
+        )
+
+    def test_refuses_a_build_of_another_firefox_version(self):
+        self.write_ini("1.0")
+        with mock.patch.object(sys, "argv", ["refresh-package.py", str(self.app)]), self.assertRaises(SystemExit) as raised:
+            self.refresh.main()
+        self.assertIn("pinned", str(raised.exception))
 
 
 if __name__ == "__main__":

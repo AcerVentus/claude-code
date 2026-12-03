@@ -118,6 +118,13 @@ case "$package" in
   *.tar.gz) extension=tar.gz ;;
   *) extension=tar.xz ;;
 esac
+# The policies are half of the hardening, and the packager leaves out whatever its
+# manifest does not list. Refuse a package that lost them.
+if [[ $extension == zip ]]; then listing="$(unzip -Z1 "$package")"; else listing="$(tar -tf "$package")"; fi
+if ! grep -q '/distribution/policies\.json$' <<<"$listing"; then
+  echo "error: $package does not contain distribution/policies.json" >&2
+  exit 1
+fi
 result="$out/ventus-$ventus_version-$target.$extension"
 cp "$package" "$result"
 echo "::endgroup::"

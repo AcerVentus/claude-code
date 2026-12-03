@@ -1151,6 +1151,16 @@ export class VentusWindow {
     return true;
   }
 
+  /** Put the command bar away and hand the keyboard back to the page. */
+  closeCommandBar() {
+    const urlbar = this.win.gURLBar;
+    urlbar.view?.close();
+    urlbar.handleRevert();
+    urlbar.blur();
+    this._endNewTabMode(false);
+    this.gBrowser.selectedBrowser.focus();
+  }
+
   _endNewTabMode(revert = true) {
     if (!this._newTabMode) {
       return;
@@ -1179,7 +1189,17 @@ export class VentusWindow {
   }
 
   _onKeyDown(event) {
-    if (event.defaultPrevented || !Services.prefs.getBoolPref(PREF_SHORTCUTS, true)) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    if (event.key == "Escape" && this._newTabMode && !event.isComposing) {
+      // One Escape closes the command bar, as in Arc. Firefox alone would take two.
+      this.closeCommandBar();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (!Services.prefs.getBoolPref(PREF_SHORTCUTS, true)) {
       return;
     }
     const accel = IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
