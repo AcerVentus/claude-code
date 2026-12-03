@@ -27,8 +27,9 @@ from marionette import Browser  # noqa: E402
 
 BINARY = os.environ.get("VENTUS_BINARY", "")
 SCREENSHOTS = os.environ.get("VENTUS_SCREENSHOTS", "")
-# Set to 1 to also print a small picture of the sidebar's top into the test output, as
-# a base64 PNG, for a machine whose screenshot files cannot be fetched.
+# Set to 1 to also print pictures of the browser's own interface (not the pages) into
+# the test output, as base64 PNGs, for a machine whose screenshot files cannot be
+# fetched.
 SHOTS_IN_LOG = os.environ.get("VENTUS_SHOTS_IN_LOG", "") == "1"
 
 # Every script starts with these: the window's Ventus controller and the Spaces list.
@@ -161,23 +162,27 @@ class VentusTestCase(unittest.TestCase):
             self.js("document.documentElement.removeAttribute('remotecontrol');")
             time.sleep(0.5)
             self.m.screenshot(pathlib.Path(SCREENSHOTS) / f"{name}.png")
+            self.log_shot(name)
 
-    def log_shot(self, name: str, width: int = 300, height: int = 230) -> None:
+    def log_shot(self, name: str, width: int = 0, height: int = 0, scale: int = 1) -> None:
+        """Print a picture of the window, or of its top left corner, into the output."""
         if not SHOTS_IN_LOG:
             return
         data = self.js(
             """
-            const [width, height] = arguments;
+            const [width, height, scale] = arguments;
+            const w = width || window.innerWidth, h = height || window.innerHeight;
             const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-            canvas.width = width * 2;
-            canvas.height = height * 2;
+            canvas.width = w * scale;
+            canvas.height = h * scale;
             const context = canvas.getContext("2d");
-            context.scale(2, 2);
-            context.drawWindow(window, 0, 0, width, height, "rgb(255, 255, 255)");
+            context.scale(scale, scale);
+            context.drawWindow(window, 0, 0, w, h, "rgb(255, 0, 255)");
             return canvas.toDataURL("image/png");
             """,
             width,
             height,
+            scale,
         )
         print(f"\nVENTUS-SHOT {name} {data.split(',', 1)[1]}", file=sys.stderr, flush=True)
 
@@ -260,7 +265,23 @@ class LayoutTest(VentusTestCase):
         self.assertGreater(g["switcher"]["y"], g["tabs"]["y"])
         self.assertGreater(g["switcher"]["bottom"], g["height"] - 40)
         self.shot("layout")
-        self.log_shot("layout")
+        self.log_shot("layout-top", 300, 230, 2)
+
+    def test_window_background_is_the_spaces_colour(self):
+        # macOS gives the window and the toolbar native backgrounds that are painted
+        # instead of a background colour. Ventus must have turned both off.
+        state = self.js(
+            """
+            return {
+              root: getComputedStyle(document.documentElement).appearance,
+              toolbox: getComputedStyle(gNavToolbox, "::after").appearance,
+              colour: getComputedStyle(document.documentElement).backgroundColor,
+            };
+            """
+        )
+        self.assertEqual(state["root"], "none", state)
+        self.assertEqual(state["toolbox"], "none", state)
+        self.assertNotIn(state["colour"], ("rgba(0, 0, 0, 0)", "transparent"), state)
 
     def test_toolbar_order(self):
         ids = self.js("return [...CustomizableUI.getCustomizationTarget(document.getElementById('nav-bar')).children].map(e => e.id);")

@@ -75,6 +75,13 @@
 
   background-color: var(--ventus-bg) !important;
   color: var(--ventus-fg) !important;
+  /* macOS paints a native window background instead of the colour above. */
+  appearance: none !important;
+}
+
+/* The same on macOS for the toolbar, which Firefox gives the native title bar look. */
+:root[ventus] #navigator-toolbox::after {
+  appearance: none !important;
 }
 
 :root[ventus] body {
