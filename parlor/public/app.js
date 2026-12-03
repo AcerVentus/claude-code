@@ -110,6 +110,7 @@
     if (!res.ok) {
       const err = new Error(data.error || 'Something went wrong.');
       err.status = res.status;
+      err.code = data.code;
       throw err;
     }
     return data;
@@ -125,6 +126,8 @@
     state.link = data.link;
     state.hasPassword = data.hasPassword !== false;
     state.roomGuest = Boolean(data.roomGuest);
+    state.roomLocked = Boolean(data.roomLocked);
+    if (!state.roomLocked) $('fieldRoomPassHome').hidden = true;
     state.admin = Boolean(data.admin);
     state.relayOnly = Boolean(data.relayOnly);
     state.publicUrl = data.publicUrl;
@@ -195,6 +198,11 @@
     $('join').hidden = true;
     $('auth').hidden = false;
     $('roomEntry').hidden = !state.roomMax;
+    // The room's password is not in the link, so it is always typed.
+    $('fieldRoomPass').hidden = !state.roomLocked;
+    $('roomNote').textContent = state.roomLocked
+      ? 'Enter the room password and you are talking with everyone who is in it. No account needed.'
+      : 'One click and you are talking with everyone who is in it. No account, nothing to set up.';
     $('fieldRoomCode').hidden = !state.inviteRequired || Boolean(inviteFromLink);
     $('roomError').hidden = true;
     $('shellBar').hidden = !shell;
@@ -439,7 +447,9 @@
 
   function renderAdmin(data) {
     const online = data.accounts.filter((u) => u.online).length;
-    const inRoom = data.room && data.room.length ? `In the room: ${data.room.map((p) => p.name).join(', ')}.` : 'Nobody is in the room.';
+    const inRoom = `${data.room && data.room.length ? `In the room: ${data.room.map((p) => p.name).join(', ')}.` : 'Nobody is in the room.'} ${
+      data.roomLocked ? 'The room has a password.' : 'The room has no password: anyone who can open this server can join it.'
+    }`;
     $('adminSummary').textContent = `${data.accounts.length} accounts, ${online} online. ${data.inProgress.length} call${data.inProgress.length === 1 ? '' : 's'} in progress. ${inRoom} ${data.guests} guest${data.guests === 1 ? '' : 's'} right now.`;
 
     $('adminAccounts').replaceChildren(
@@ -1813,17 +1823,31 @@
         toast(message);
       }
     };
+    $('roomError').hidden = true; // a fresh try: the last refusal no longer applies
     if (!window.isSecureContext) return fail('Calls need HTTPS. Open Parlor through its public link.');
     for (const button of [$('btnRoomAuth'), $('btnRoomHome')]) button.disabled = true;
     try {
-      if (!state.me) {
-        // No account needed: the invite code (it rides in the link) is enough.
-        try {
-          applyState(await api('/api/room/join', { inviteCode: $('roomCode').value || $('inviteCode').value || inviteFromLink }));
-        } catch (err) {
-          if (err.status === 403) $('fieldRoomCode').hidden = false;
-          return fail(err.message);
+      // Everyone comes in through the same door. It makes a guest of someone
+      // with no account (the invite code, which rides in the link, is enough
+      // for that) and checks the room's password, if it has one.
+      const atHome = !$('home').hidden;
+      const pass = atHome ? $('roomPassHome') : $('roomPass');
+      try {
+        applyState(
+          await api('/api/room/join', {
+            inviteCode: $('roomCode').value || $('inviteCode').value || inviteFromLink,
+            password: pass.value,
+          }),
+        );
+      } catch (err) {
+        if (err.code === 'room-password') {
+          state.roomLocked = true;
+          $(atHome ? 'fieldRoomPassHome' : 'fieldRoomPass').hidden = false;
+          pass.focus();
+        } else if (err.status === 403 && !atHome) {
+          $('fieldRoomCode').hidden = false;
         }
+        return fail(err.message);
       }
       connect();
       if (!(await socketReady())) return fail("Couldn't reach the server. Check your connection and try again.");
@@ -1868,6 +1892,15 @@
     if (state.roomGuest) showAuth();
     else $('home').hidden = false;
     if (message) toast(message, { sticky: true });
+  }
+
+  // The password was set or changed while we were in (or on our way in).
+  function roomNeedsPassword() {
+    state.roomLocked = true;
+    for (const id of ['roomPass', 'roomPassHome']) $(id).value = '';
+    leaveRoom('The room has a new password. Enter it to join again.');
+    $('fieldRoomPass').hidden = false;
+    $('fieldRoomPassHome').hidden = false;
   }
 
   // After the server connection dropped and came back: everyone was told we
@@ -1916,6 +1949,7 @@
         break;
       }
       case 'room-refused':
+        if (msg.reason === 'password') return roomNeedsPassword();
         leaveRoom(
           {
             full: `The room is full (${msg.max} people). Try again when someone has left.`,
@@ -1960,7 +1994,7 @@
         await pc.setLocalDescription();
         signal({ description: pc.localDescription });
       } catch (err) {
-        console.error(err);
+        if (pc.signalingState !== 'closed') console.error(err); // closed: we, or they, left meanwhile
       } finally {
         peer.makingOffer = false;
       }
@@ -1988,31 +2022,41 @@
   }
 
   async function onRoomSignal(peer, data) {
-    if (!room || room.peers.get(peer.id) !== peer || !data) return;
+    // We can leave the room, or this person can, while a step below is still
+    // waiting. Their connection is closed by then, and there is nothing to do.
+    const gone = () => !room || room.peers.get(peer.id) !== peer;
+    if (gone() || !data) return;
     const pc = peer.pc;
-    if (data.description) {
-      const desc = data.description;
-      const collision = desc.type === 'offer' && (peer.makingOffer || pc.signalingState !== 'stable');
-      peer.ignoreOffer = !peer.polite && collision;
-      if (peer.ignoreOffer) return;
-      await pc.setRemoteDescription(desc);
-      if (desc.type === 'offer') {
-        for (const transceiver of pc.getTransceivers()) {
-          const kind = transceiver.receiver.track.kind;
-          peer.senders[kind] = transceiver.sender;
-          transceiver.direction = 'sendrecv';
-          const track = room.stream.getTracks().find((t) => t.kind === kind) || null;
-          if (transceiver.sender.track !== track) await transceiver.sender.replaceTrack(track);
+    try {
+      if (data.description) {
+        const desc = data.description;
+        const collision = desc.type === 'offer' && (peer.makingOffer || pc.signalingState !== 'stable');
+        peer.ignoreOffer = !peer.polite && collision;
+        if (peer.ignoreOffer) return;
+        await pc.setRemoteDescription(desc);
+        if (gone()) return;
+        if (desc.type === 'offer') {
+          for (const transceiver of pc.getTransceivers()) {
+            const kind = transceiver.receiver.track.kind;
+            peer.senders[kind] = transceiver.sender;
+            transceiver.direction = 'sendrecv';
+            const track = room.stream.getTracks().find((t) => t.kind === kind) || null;
+            if (transceiver.sender.track !== track) await transceiver.sender.replaceTrack(track);
+            if (gone()) return;
+          }
+          await pc.setLocalDescription();
+          if (gone()) return;
+          peer.signal({ description: pc.localDescription });
         }
-        await pc.setLocalDescription();
-        peer.signal({ description: pc.localDescription });
+      } else if (data.candidate) {
+        try {
+          await pc.addIceCandidate(data.candidate);
+        } catch (err) {
+          if (!peer.ignoreOffer) throw err;
+        }
       }
-    } else if (data.candidate) {
-      try {
-        await pc.addIceCandidate(data.candidate);
-      } catch (err) {
-        if (!peer.ignoreOffer) throw err;
-      }
+    } catch (err) {
+      if (!gone()) throw err;
     }
   }
 
@@ -2148,6 +2192,11 @@
 
   $('btnRoomAuth').addEventListener('click', enterRoom);
   $('btnRoomHome').addEventListener('click', enterRoom);
+  for (const id of ['roomPass', 'roomPassHome', 'roomCode']) {
+    $(id).addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') enterRoom();
+    });
+  }
   $('btnRoomMic').addEventListener('click', () => toggleRoomTrack('audio'));
   $('btnRoomCam').addEventListener('click', () => toggleRoomTrack('video'));
   $('btnRoomLeave').addEventListener('click', () => leaveRoom());
@@ -2340,6 +2389,7 @@
       const config = await api('/api/config');
       state.inviteRequired = config.inviteRequired;
       state.roomMax = config.roomMax || 0;
+      state.roomLocked = Boolean(config.roomLocked);
       for (const node of document.querySelectorAll('.version')) node.textContent = config.version ? `Parlor v${config.version}` : '';
       signedIn = config.signedIn;
     } catch {

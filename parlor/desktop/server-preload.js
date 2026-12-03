@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('parlorServer', {
   copyLink: () => ipcRenderer.send('ui:copy-link'),
   newCode: () => ipcRenderer.invoke('ui:new-code'),
   copyCode: () => ipcRenderer.send('ui:copy-code'),
+  newRoomPassword: () => ipcRenderer.invoke('ui:new-room-password'),
+  copyRoomPassword: () => ipcRenderer.send('ui:copy-room-password'),
   openLocal: () => ipcRenderer.send('ui:open-local'),
   openData: () => ipcRenderer.send('ui:open-data'),
 });

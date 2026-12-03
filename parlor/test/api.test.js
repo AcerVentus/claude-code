@@ -851,13 +851,129 @@ test('room: a guest who only holds a personal call link cannot get in', async ()
   }
 });
 
+test('room password: the link alone is not enough', async () => {
+  const s = await start({ inviteCode: 'k7m2-x9pq', roomPassword: 'tea-at-four' });
+  try {
+    assert.equal((await client(s.base).call('/api/config')).body.roomLocked, true);
+
+    // A visitor with the link (and so the invite code) but not the password
+    // gets nothing: no guest identity, no session.
+    const gia = client(s.base);
+    const none = await gia.call('/api/room/join', { inviteCode: 'k7m2-x9pq', name: 'Gia' });
+    assert.equal(none.status, 403);
+    assert.equal(none.body.code, 'room-password');
+    const wrong = await gia.call('/api/room/join', { inviteCode: 'k7m2-x9pq', name: 'Gia', password: 'tea-at-five' });
+    assert.equal(wrong.status, 403);
+    assert.equal(wrong.body.code, 'room-password');
+    assert.equal(gia.cookie, '', 'no session without the password');
+    assert.equal(Object.values(s.app.store.data.users).filter((u) => u.guest).length, 0, 'and no guest was made');
+    assert.equal(s.app.stats.wrongRoomPassword, 1);
+    // The invite code is still needed as well.
+    assert.equal((await gia.call('/api/room/join', { inviteCode: 'nope', password: 'tea-at-four' })).body.code, undefined);
+
+    const joined = await gia.call('/api/room/join', { inviteCode: 'k7m2-x9pq', name: 'Gia', password: ' Tea at Four ' });
+    assert.equal(joined.status, 200);
+    assert.equal(joined.body.roomLocked, true);
+    const g = gia.socket();
+    await g.opened;
+    g.say({ type: 'room-join' });
+    const first = await g.next('room');
+
+    // Someone with an account needs it too, once per device. The socket alone
+    // does not get them in.
+    const { ana } = await pair2(s.base, 'k7m2-x9pq');
+    const a = ana.socket();
+    await a.opened;
+    a.say({ type: 'room-join' });
+    assert.equal((await a.next('room-refused')).reason, 'password');
+    assert.equal((await ana.call('/api/room/join', {})).body.code, 'room-password');
+    assert.equal((await ana.call('/api/room/join', { password: 'tea-at-four' })).status, 200);
+    assert.equal((await ana.call('/api/room/join', {})).status, 200, 'not asked again on this device');
+    a.say({ type: 'room-join' });
+    assert.equal((await a.next('room')).peers.length, 1);
+    await g.next('room-peer-joined');
+    // The same account on another device has to give it again.
+    const elsewhere = client(s.base);
+    await elsewhere.call('/api/login', { username: 'ana', password: 'password-one' });
+    assert.equal((await elsewhere.call('/api/room/join', {})).body.code, 'room-password');
+
+    // A new password puts everyone out; the old one no longer works.
+    s.app.setRoomPassword('scones-instead');
+    assert.equal((await g.next('room-refused')).reason, 'password');
+    assert.equal((await a.next('room-refused')).reason, 'password');
+    g.say({ type: 'room-join' });
+    assert.equal((await g.next('room-refused')).reason, 'password');
+    assert.equal((await gia.call('/api/room/join', { password: 'tea-at-four' })).body.code, 'room-password');
+    assert.equal((await gia.call('/api/room/join', { password: 'scones-instead' })).status, 200);
+    g.say({ type: 'room-join' });
+    assert.equal((await g.next('room')).you, first.you, 'the same guest, back in');
+
+    // The administrator sees that the room is locked and gets in without it.
+    await s.app.setAdminPassword('correct-horse-battery');
+    const admin = client(s.base);
+    await admin.call('/api/login', { username: 'admin', password: 'correct-horse-battery' });
+    assert.equal((await admin.call('/api/admin/overview')).body.roomLocked, true);
+    const ad = admin.socket();
+    await ad.opened;
+    ad.say({ type: 'room-join' });
+    assert.equal((await ad.next('room')).peers.length, 1);
+    s.app.setRoomPassword('third-time');
+    assert.equal((await g.next('room-refused')).reason, 'password');
+    g.say({ type: 'room-signal', to: (await admin.call('/api/me')).body.user.id, data: { sneaky: true } }); // goes nowhere
+
+    // No password again: open as before, and nobody is put out.
+    s.app.setRoomPassword('');
+    assert.equal((await client(s.base).call('/api/config')).body.roomLocked, false);
+    g.say({ type: 'room-join' });
+    assert.equal((await g.next('room')).peers.length, 1);
+    assert.throws(() => s.app.setRoomPassword('abc'), /4 to 100/);
+    assert.throws(() => s.app.setRoomPassword('a - b - c'), /4 to 100/);
+    for (const ws of [g, a, ad]) ws.close();
+  } finally {
+    await s.stop();
+  }
+});
+
+test('room password: it cannot be found by guessing', async () => {
+  const s = await start({ roomPassword: 'tea-at-four' });
+  try {
+    const guesser = client(s.base);
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal((await guesser.call('/api/room/join', { password: `guess-${i}` })).status, 403);
+    }
+    assert.equal((await guesser.call('/api/room/join', { password: 'tea-at-four' })).status, 429, 'shut out, even with the right one');
+    // Asking without a password is not a guess and does not count.
+    const polite = client(s.base);
+    const from = { 'X-Forwarded-For': '203.0.113.7' };
+    for (let i = 0; i < 12; i += 1) assert.equal((await polite.call('/api/room/join', {}, from)).status, 403);
+    assert.equal((await polite.call('/api/room/join', { password: 'tea-at-four' }, from)).status, 200, 'others are not affected');
+    assert.equal(s.app.stats.wrongRoomPassword, 10);
+  } finally {
+    await s.stop();
+  }
+});
+
 test('one version number everywhere', async () => {
   const { VERSION } = require('../server');
-  assert.equal(VERSION, '1.2');
+  assert.equal(VERSION, '1.2.1');
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  assert.equal(JSON.parse(read('package.json')).version, `${VERSION}.0`);
-  assert.equal(JSON.parse(read('desktop/package.json')).version, `${VERSION}.0`);
+  assert.equal(JSON.parse(read('package.json')).version, VERSION);
+  assert.equal(JSON.parse(read('package-lock.json')).version, VERSION);
+  assert.equal(JSON.parse(read('desktop/package.json')).version, VERSION);
+  assert.equal(JSON.parse(read('desktop/package-lock.json')).version, VERSION);
   assert.match(read('android/app/build.gradle'), new RegExp(`versionName '${VERSION}'`));
+  assert.ok(read('ios/project.yml').includes(`MARKETING_VERSION: "${VERSION}"`));
+  assert.ok(read('ios/Parlor/ParlorViewController.swift').includes(`"ParlorIOS/${VERSION}"`));
+  assert.ok(read('README.md').includes(`Version ${VERSION}\n`));
+  // The README names the downloads, and those carry the version.
+  for (const name of [`Parlor-Server-Setup-${VERSION}.exe`, `Parlor-${VERSION}.pkg`, `Parlor-${VERSION}.apk`, `Parlor-${VERSION}-unsigned.ipa`]) {
+    assert.ok(read('README.md').includes(name), name);
+  }
+  for (const config of ['desktop/builder-client.json', 'desktop/builder-server.json']) {
+    const built = JSON.parse(read(config));
+    assert.match(built.nsis.artifactName, /-\$\{version\}\.\$\{ext\}$/);
+    assert.match(built.pkg.artifactName, /-\$\{version\}\.\$\{ext\}$/);
+  }
   const s = await start();
   try {
     assert.equal((await client(s.base).call('/api/config')).body.version, VERSION);

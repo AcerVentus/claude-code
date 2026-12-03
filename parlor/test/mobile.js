@@ -142,6 +142,28 @@ async function main() {
     await typed.waitForSelector('#room:not([hidden])');
     await typed.click('#btnRoomLeave');
 
+    // 7. A room with a password: the link still carries the invite code, and
+    // the password is the one thing to type.
+    app.setRoomPassword('tea-at-four');
+    const locked = await phone();
+    await locked.goto(`${base}/#invite=${CODE}`);
+    await locked.waitForSelector('#fieldRoomPass:not([hidden])');
+    assert.equal(await locked.isVisible('#roomCode'), false, 'the code came with the link');
+    await shot(locked, '6-room-password');
+    await locked.tap('#btnRoomAuth');
+    await locked.waitForFunction(() => /has a password/.test(document.querySelector('#roomError').textContent));
+    assert.equal(await locked.isVisible('#room'), false);
+    await locked.fill('#roomPass', 'tea-at-four');
+    await locked.tap('#btnRoomAuth');
+    await locked.waitForSelector('#room:not([hidden])');
+    await locked.waitForFunction(() => document.querySelectorAll('#roomGrid .tile').length === 1);
+    await locked.click('#btnRoomLeave');
+    await locked.waitForSelector('#auth:not([hidden])');
+    await locked.tap('#btnRoomAuth'); // already let in on this phone: not asked twice
+    await locked.waitForSelector('#room:not([hidden])');
+    await locked.click('#btnRoomLeave');
+    app.setRoomPassword('');
+
     assert.deepEqual(errors, [], 'no errors on any page');
     console.log(`mobile (${ENGINE}): all checks passed`);
   } finally {

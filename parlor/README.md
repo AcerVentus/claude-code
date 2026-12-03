@@ -1,12 +1,13 @@
 # Parlor
 
-Version 1.2
+Version 1.2.1
 
 Self-hosted video calling. One person runs a small server on their computer;
 everyone else calls each other from a phone, tablet or computer.
 
-- **The room.** One shared call for everyone: open the host's link, press
-  **Join the room**, and you are in with whoever else is there. No account.
+- **The room.** One shared call for everyone: open the host's link, type the
+  room password, press **Join the room**, and you are in with whoever else is
+  there. No account.
 - **Contacts.** People sign up with a username, send each other a request, and
   can call once it is accepted.
 - **Call links.** Create your personal link and send it to anyone. They click
@@ -26,16 +27,17 @@ everyone else calls each other from a phone, tablet or computer.
 Each push builds these on GitHub's Windows, macOS and Linux machines
 (`.github/workflows/parlor-installers.yml`). Download them from the repository's
 **Actions** tab: open the latest "Parlor installers" run and scroll to
-**Artifacts**.
+**Artifacts**. Every download and every file in it carries the version number
+in its name, so you can tell at a glance which one you have.
 
 | File | For | What it is |
 | --- | --- | --- |
-| `Parlor-Server-Setup.exe` | the host, Windows | The server. Fetches Cloudflare's tunnel program on first start. |
-| `Parlor-Server.pkg` | the host, macOS | The same for Mac (Apple silicon and Intel). |
-| `Parlor-Setup.exe` | callers, Windows | The calling app. |
-| `Parlor.pkg` | callers, macOS | The calling app for Mac (Apple silicon and Intel). |
-| `Parlor.apk` | callers, Android 8+ | The calling app. |
-| `Parlor-unsigned.ipa`, `Parlor-iOS-Xcode-project.zip` | callers, iPhone and iPad (iOS 15+) | The calling app, which Apple requires you to sign yourself. See [iPhone and iPad](#iphone-and-ipad). |
+| `Parlor-Server-Setup-1.2.1.exe` | the host, Windows | The server. Fetches Cloudflare's tunnel program on first start. |
+| `Parlor-Server-1.2.1.pkg` | the host, macOS | The same for Mac (Apple silicon and Intel). |
+| `Parlor-Setup-1.2.1.exe` | callers, Windows | The calling app. |
+| `Parlor-1.2.1.pkg` | callers, macOS | The calling app for Mac (Apple silicon and Intel). |
+| `Parlor-1.2.1.apk` | callers, Android 8+ | The calling app. |
+| `Parlor-1.2.1-unsigned.ipa`, `Parlor-1.2.1-iOS-Xcode-project.zip` | callers, iPhone and iPad (iOS 15+) | The calling app, which Apple requires you to sign yourself. See [iPhone and iPad](#iphone-and-ipad). |
 
 On an iPhone or iPad the quickest way in needs no installing: open the host's
 link in Safari, then Share → Add to Home Screen.
@@ -75,10 +77,10 @@ notifications when it offers).
 **2. The app.** Apple lets an iPhone run only apps that are signed for it, by
 the App Store or with the Apple ID of the person installing. So there is no
 file to download and tap, as there is on Android. Every build publishes the app
-ready for signing, in the `Parlor-iOS` artifact:
+ready for signing, in the `Parlor-1.2.1-iOS` download:
 
 - **With a Mac.** Install Xcode from the App Store. Unzip
-  `Parlor-iOS-Xcode-project.zip` and open `Parlor-iOS/ios/Parlor.xcodeproj`. In
+  `Parlor-1.2.1-iOS-Xcode-project.zip` and open `Parlor-iOS/ios/Parlor.xcodeproj`. In
   Xcode's settings, under **Accounts**, add your Apple ID (a free one works).
   Select the **Parlor** target → **Signing & Capabilities**, choose your name
   as the **Team**, and change the **Bundle Identifier** to something of your
@@ -87,7 +89,7 @@ ready for signing, in the `Parlor-iOS` artifact:
   you to switch on **Developer Mode** (Settings → Privacy & Security) and to
   trust your Apple ID (Settings → General → VPN & Device Management).
 - **Without a Mac.** A sideloading tool such as AltStore or Sideloadly, on a
-  Windows PC or a Mac, signs `Parlor-unsigned.ipa` with your Apple ID and puts
+  Windows PC or a Mac, signs `Parlor-1.2.1-unsigned.ipa` with your Apple ID and puts
   it on the phone. These tools are not Apple's and ask for your Apple ID, so
   consider using a separate Apple ID made for the purpose.
 
@@ -113,7 +115,7 @@ system warns once before installing:
   when asked.
 
 Each build also publishes the SHA-256 checksum of every installer
-(`SHA256SUMS.txt`, `Parlor.apk.sha256`), so you can check that a file someone
+(`SHA256SUMS.txt`, `Parlor-1.2.1.apk.sha256`), so you can check that a file someone
 forwarded you is the one that was built, and every build is scanned with
 Microsoft Defender (Windows installers) and ClamAV (Android app) and fails if
 anything is flagged.
@@ -149,18 +151,45 @@ address in **Settings → Address**:
 ## The room
 
 Every server has one room. Anyone who opens the host's link sees **Join the
-room** at the top of the page; one click and they are in a call with everyone
-else who pressed it, each person in their own block of a grid. Nobody needs an
-account or a name: guests are called "Guest 123" until they type a name in the
-box at the top of the room. People with accounts can join the same room from
-their contacts screen.
+room** at the top of the page; they type the room password, press the button,
+and are in a call with everyone else who did, each person in their own block of
+a grid. Nobody needs an account or a name: guests are called "Guest 123" until
+they type a name in the box at the top of the room. People with accounts can
+join the same room from their contacts screen.
 
 - The link from the server app carries the invite code, which is what lets a
   guest in. Someone who types only the address is asked for the code.
+- **The room password is not in the link.** See below.
 - Mute, camera on/off and **leave** work as in a call. Closing the tab leaves.
 - Someone in the room is "on another call" to anyone ringing them directly.
 - The room is listed for the administrator: who is in it now, and in the call
   log who was in it and for how long.
+
+### The room password
+
+A link gets forwarded, screenshotted and left in group chats. So that the link
+alone is not enough to walk into the room, the room has a password that is
+**not** part of the link or the QR code: you tell people separately.
+
+- The server app makes one on its first start and shows it in its window, under
+  **Room password**, with **Copy** and **Make a new password**. To choose your
+  own (4 or more characters), or to have none, use Settings. From source, set
+  `ROOM_PASSWORD`. If you are upgrading from an earlier version, the room gets a
+  password the first time the new server app starts.
+- Everyone needs it: guests, and people with accounts. Each device is asked
+  once and then remembered, until the password changes. Capitals, spaces and
+  dashes do not matter, so it can be read out over the phone.
+- **Changing it puts everyone out of the room** at once; they get back in by
+  typing the new one. That is how you remove someone who should not be there.
+- Without the password a visitor gets nothing from the room: no guest identity,
+  no list of who is in it.
+- Wrong guesses are limited to ten per network every ten minutes (and 300
+  overall), and the server app's window shows how many there have been.
+- The administrator gets in without it, and sees in the administrator panel
+  whether the room has one.
+
+It keeps strangers out of the room. It is not part of the call's encryption:
+see [Encryption](#encryption).
 
 ### How many people
 
@@ -361,6 +390,7 @@ which must be installed. `npm start` runs without a tunnel at
 | `ICE_RELAY_ONLY` | off | `1` sends all call media through the TURN relay, so the two people never learn each other's network address. |
 | `TUNNEL_TOKEN` | none | A Cloudflare tunnel token; `npm run tunnel` then serves that tunnel's fixed address. |
 | `PUBLIC_URL` | none | The address people reach the server on, used to build call links when you browse from the host itself. |
+| `ROOM_PASSWORD` | none | The password everyone types to get into the room (4 to 100 characters). It is not in the link. Empty means the room is open to anyone who can get in the door. See [The room password](#the-room-password). The server app sets one by itself. |
 | `ADMIN_PASSWORD` | none | Creates the **Admin** account (or changes its password) at start. See [The administrator](#the-administrator). |
 | `ROOM_MAX` | `8` | How many people the room holds. See [How many people](#how-many-people). |
 | `DATA_DIR` | `./data` | Where accounts and contacts are stored. Back this folder up; delete it to start over. |

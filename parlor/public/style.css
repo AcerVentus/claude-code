@@ -178,7 +178,8 @@ button { cursor: pointer; }
 .room-entry { margin-top: 26px; }
 .room-entry .auth-note { margin: 10px 0 0; }
 .auth-note.center { text-align: center; }
-.room-entry .field { margin: 14px 0 0; }
+.room-entry .field { margin: 0 0 12px; }
+.notify .field { margin: 12px 0 0; max-width: 320px; }
 .room-entry .form-error { margin: 10px 0 0; }
 .room-entry + .tabs { margin-top: 14px; }
 

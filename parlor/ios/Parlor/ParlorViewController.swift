@@ -39,7 +39,7 @@ final class ParlorViewController: UIViewController, WKNavigationDelegate, WKUIDe
         // ringtone and the other person's audio play without a tap first.
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
-        configuration.applicationNameForUserAgent = "ParlorIOS/1.2"
+        configuration.applicationNameForUserAgent = "ParlorIOS/1.2.1"
 
         // What the page may ask the app to do. The same three calls the desktop
         // and Android apps offer; each is checked again on this side.

@@ -521,7 +521,72 @@ async function main() {
     await third.click('#btnRoomLeave');
     await hal.context().close(); // closing the tab leaves too
     await inRoom(gus, 1);
-    await gus.click('#btnRoomLeave');
+
+    // The host gives the room a password. Whoever is in it is put out, and
+    // the link alone no longer gets anyone in.
+    const quiet = errors.length;
+    const toastSays = (page, text) =>
+      page.waitForFunction((t) => [...document.querySelectorAll('.toast span')].some((n) => n.textContent.includes(t)), text);
+    app.setRoomPassword('tea-at-four');
+    await gus.waitForSelector('#auth:not([hidden])');
+    await toastSays(gus, 'The room has a new password');
+    await gus.waitForSelector('#fieldRoomPass:not([hidden])');
+    await gus.click('#btnRoomAuth');
+    await gus.waitForFunction(() => /has a password/.test(document.querySelector('#roomError').textContent));
+    await gus.fill('#roomPass', 'tea-at-five');
+    await gus.click('#btnRoomAuth');
+    await gus.waitForFunction(() => /not right/.test(document.querySelector('#roomError').textContent));
+    assert.equal(await gus.isVisible('#room'), false);
+    await gus.fill('#roomPass', 'tea-at-four');
+    await gus.press('#roomPass', 'Enter');
+    await gus.waitForSelector('#room:not([hidden])');
+
+    // A newcomer sees the field straight away.
+    const ivy = await open({ width: 390, height: 780 });
+    await ivy.goto(base);
+    await ivy.waitForSelector('#fieldRoomPass:not([hidden])');
+    await shot(ivy, '14-room-password');
+    await ivy.fill('#roomPass', 'tea-at-four');
+    await ivy.click('#btnRoomAuth');
+    await ivy.waitForSelector('#room:not([hidden])');
+    await inRoom(gus, 2);
+
+    // Someone with an account is asked once on their device, then no more.
+    assert.equal(await ana.isVisible('#fieldRoomPassHome'), false);
+    await ana.click('#btnRoomHome');
+    await toastSays(ana, 'The room has a password');
+    await ana.waitForSelector('#fieldRoomPassHome:not([hidden])');
+    await ana.fill('#roomPassHome', 'tea-at-four');
+    await ana.press('#roomPassHome', 'Enter');
+    await ana.waitForSelector('#room:not([hidden])');
+    await inRoom(gus, 3);
+    await othersPlaying(ana, 2);
+    await ana.click('#btnRoomLeave');
+    await ana.waitForSelector('#home:not([hidden])');
+    await ana.fill('#roomPassHome', '');
+    await ana.click('#btnRoomHome');
+    await ana.waitForSelector('#room:not([hidden])');
+    await inRoom(gus, 3);
+
+    // The administrator is told the room is locked, and walks in.
+    await admin.click('#btnAdminRefresh');
+    await admin.waitForFunction(() => /The room has a password/.test(document.querySelector('#adminSummary').textContent));
+    await admin.click('#btnRoomHome');
+    await admin.waitForSelector('#room:not([hidden])');
+    await inRoom(gus, 4);
+
+    // A changed password puts out everyone but the administrator.
+    app.setRoomPassword('scones-instead');
+    await ana.waitForSelector('#home:not([hidden])');
+    await toastSays(ana, 'The room has a new password');
+    await ivy.waitForSelector('#auth:not([hidden])');
+    await inRoom(admin, 1);
+    assert.equal(await ana.inputValue('#roomPassHome'), '', 'the old password is not kept in the field');
+    await admin.click('#btnRoomLeave');
+    // The only errors in all of that are the refusals themselves.
+    assert.deepEqual(errors.slice(quiet).filter((line) => !/status of 403/.test(line)), []);
+    errors.length = quiet;
+    app.setRoomPassword('');
 
     assert.deepEqual(errors.filter((line) => !/status of 401/.test(line)), [], 'no errors in any browser console');
     console.log('e2e: all checks passed');

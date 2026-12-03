@@ -6,6 +6,7 @@
   let formFilled = false;
   let qrFor = '';
   let codeInUse = null;
+  let roomInUse = null;
 
   // A QR code of the share link, so a phone can open it without typing.
   function drawQr(url) {
@@ -36,6 +37,7 @@
 
   function fillForm(settings) {
     $('inviteCode').value = settings.inviteCode;
+    $('roomPassword').value = settings.roomPassword;
     $('tunnelToken').value = settings.tunnelToken;
     $('publicUrl').value = settings.publicUrl;
     $('publicStun').checked = settings.publicStun;
@@ -86,6 +88,18 @@
     $('copyCode').disabled = !settings.inviteCode;
     $('wrongNote').hidden = !state.wrongInvite;
     $('wrongNote').textContent = `A wrong invite code has been tried ${state.wrongInvite} time${state.wrongInvite === 1 ? '' : 's'} since this code was set.`;
+    $('roomShown').textContent = settings.roomPassword || '(none: open to anyone with the link)';
+    // The same for the room's password: say what just happened to the people in it.
+    if (roomInUse !== null && roomInUse !== settings.roomPassword) {
+      $('roomNote').textContent = settings.roomPassword
+        ? `The room password is now ${settings.roomPassword}. Everyone who was in the room has been put out, and gets back in by typing it.`
+        : 'The room has no password now: anyone with the link can join it.';
+      $('roomNote').hidden = false;
+    }
+    roomInUse = settings.roomPassword;
+    $('copyRoom').disabled = !settings.roomPassword;
+    $('wrongRoomNote').hidden = !state.wrongRoomPassword;
+    $('wrongRoomNote').textContent = `A wrong room password has been tried ${state.wrongRoomPassword} time${state.wrongRoomPassword === 1 ? '' : 's'} since this one was set.`;
     $('message').textContent = state.message;
     $('message').hidden = !state.message;
     $('linkNote').textContent = settings.mode === 'quick'
@@ -124,12 +138,27 @@
     }, 1500);
   });
 
+  $('newRoom').addEventListener('click', async () => {
+    const model = await api.newRoomPassword();
+    if (!model) return;
+    formFilled = false; // show the new password in Settings too
+    render(model);
+  });
+  $('copyRoom').addEventListener('click', () => {
+    api.copyRoomPassword();
+    $('copyRoom').textContent = 'Copied';
+    setTimeout(() => {
+      $('copyRoom').textContent = 'Copy';
+    }, 1500);
+  });
+
   $('form').addEventListener('submit', async (event) => {
     event.preventDefault();
     $('save').disabled = true;
     const model = await api.save({
       mode: selectedMode(),
       inviteCode: $('inviteCode').value,
+      roomPassword: $('roomPassword').value,
       tunnelToken: $('tunnelToken').value,
       publicUrl: $('publicUrl').value,
       adminPassword: $('adminPassword').value,
@@ -142,11 +171,15 @@
       formFilled = false;
       render(model);
       $('adminPassword').value = '';
-      $('saved').textContent = model.adminError ? `Saved, except the administrator password: ${model.adminError}` : 'Saved.';
+      const problems = [
+        model.roomError && `the room password (${model.roomError.replace(/\.$/, '')})`,
+        model.adminError && `the administrator password (${model.adminError.replace(/\.$/, '')})`,
+      ].filter(Boolean);
+      $('saved').textContent = problems.length ? `Saved, except ${problems.join(' and ')}.` : 'Saved.';
       $('saved').hidden = false;
       setTimeout(() => {
         $('saved').hidden = true;
-      }, model.adminError ? 9000 : 2000);
+      }, problems.length ? 9000 : 2000);
     }
   });
 

@@ -37,12 +37,16 @@
       <p class="lede">Video calls with the people in your contacts.</p>
 
       <div id="roomEntry" class="room-entry" hidden>
-        <button id="btnRoomAuth" class="btn primary wide with-icon" type="button"><svg class="icon"><use href="#i-video"/></svg> Join the room</button>
-        <p class="auth-note center">One click and you are talking with everyone who is in it. No account, nothing to set up.</p>
+        <label class="field" id="fieldRoomPass" hidden>
+          <span>Room password</span>
+          <input id="roomPass" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100" placeholder="From the person who invited you">
+        </label>
         <label class="field" id="fieldRoomCode" hidden>
           <span>Invite code</span>
           <input id="roomCode" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="From the person who invited you">
         </label>
+        <button id="btnRoomAuth" class="btn primary wide with-icon" type="button"><svg class="icon"><use href="#i-video"/></svg> Join the room</button>
+        <p id="roomNote" class="auth-note center">One click and you are talking with everyone who is in it. No account, nothing to set up.</p>
         <p id="roomError" class="form-error" role="alert" hidden></p>
         <p class="or"><span>or use an account</span></p>
       </div>
@@ -138,6 +142,10 @@
         <div>
           <h2>The room</h2>
           <p>One shared call for everyone on this server. Join and you see and hear whoever else is in it.</p>
+          <label class="field" id="fieldRoomPassHome" hidden>
+            <span>Room password</span>
+            <input id="roomPassHome" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100" placeholder="From the person who runs this server">
+          </label>
         </div>
         <button id="btnRoomHome" class="btn primary with-icon" type="button"><svg class="icon"><use href="#i-video"/></svg> Join the room</button>
       </section>

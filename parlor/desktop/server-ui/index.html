@@ -19,7 +19,7 @@
   <main>
     <section class="card">
       <h2>Share this link</h2>
-      <p class="muted">People open it on their phone or computer and press <strong>Join the room</strong> to talk with everyone at once, with no account. It also lets them create an account for one-to-one calls, so send it only to people you want here.</p>
+      <p class="muted">People open it on their phone or computer, type the room password shown below, and press <strong>Join the room</strong> to talk with everyone at once, with no account. It also lets them create an account for one-to-one calls, so send it only to people you want here.</p>
       <div class="link-row">
         <output id="link" class="link">Getting your link…</output>
         <button id="copy" class="btn primary" type="button" disabled>Copy</button>
@@ -43,6 +43,21 @@
       <p id="linkNote" class="muted small"></p>
     </section>
 
+    <section class="card">
+      <h2>Room password</h2>
+      <div class="code-row">
+        <div>
+          <p class="muted small">In use right now</p>
+          <output id="roomShown" class="code"></output>
+        </div>
+        <button id="copyRoom" class="btn" type="button">Copy</button>
+        <button id="newRoom" class="btn" type="button">Make a new password</button>
+      </div>
+      <p class="muted small">Everyone types this to get into the room. It is <strong>not</strong> in the link or the QR code, so tell people separately: a link that gets passed around is then not enough to walk in. Each device is asked once. Capitals, spaces and the dash do not matter.</p>
+      <p id="roomNote" class="notice" hidden></p>
+      <p id="wrongRoomNote" class="muted small" hidden></p>
+    </section>
+
     <section class="card row">
       <div>
         <h2>Use Parlor on this computer</h2>
@@ -59,6 +74,12 @@
           <input id="inviteCode" autocomplete="off" spellcheck="false" placeholder="Empty: anyone who finds the address can sign up">
         </label>
         <p class="muted small">Set your own code here if you prefer, then Save. It takes effect at once, without restarting. Empty means anyone who finds the address can sign up.</p>
+
+        <label class="field">
+          <span>Room password</span>
+          <input id="roomPassword" autocomplete="off" spellcheck="false" maxlength="100" placeholder="Empty: anyone with the link can join the room">
+        </label>
+        <p class="muted small">Set your own password for the room here if you prefer (4 or more characters), then Save. Empty means the room has no password.</p>
 
         <label class="field">
           <span>Administrator password</span>

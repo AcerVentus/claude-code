@@ -35,7 +35,7 @@
   "nsis": {
     "oneClick": true,
     "perMachine": false,
-    "artifactName": "Parlor-Server-Setup.${ext}",
+    "artifactName": "Parlor-Server-Setup-${version}.${ext}",
     "shortcutName": "Parlor Server"
   },
   "mac": {
@@ -61,7 +61,7 @@
     ]
   },
   "pkg": {
-    "artifactName": "Parlor-Server.${ext}",
+    "artifactName": "Parlor-Server-${version}.${ext}",
     "installLocation": "/Applications",
     "isRelocatable": false
   },

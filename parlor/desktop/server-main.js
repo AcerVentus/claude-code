@@ -41,6 +41,9 @@ let settings = {
   // invited people never type it, but someone who only knows the server's
   // address (from a call link, say) cannot sign up.
   inviteCode: '',
+  // Needed to get into the room. Unlike the invite code it is not in the link,
+  // so a link that got passed around is not enough to walk in. Empty: none.
+  roomPassword: '',
   mode: 'quick',
   tunnelToken: '',
   publicUrl: '',
@@ -60,6 +63,7 @@ const state = {
   message: '',
   accounts: 0,
   wrongInvite: 0, // sign-up attempts with a wrong code since the code was set
+  wrongRoomPassword: 0, // wrong tries at the room's password since it was set
   shareUrl: '', // publicUrl plus the invite code, ready to send
 };
 
@@ -84,6 +88,19 @@ function useInviteCode(code) {
   publish();
 }
 
+// The server ignores capitals, spaces and dashes in it, as with the invite code.
+const roomPasswordOk = (text) =>
+  typeof text === 'string' && (text === '' || (text.replace(/[\s-]/g, '').length >= 4 && text.length <= 100));
+
+// Live at once, like the invite code. The server puts everyone out of the room
+// when its password changes, so they come back in with the new one.
+function useRoomPassword(password) {
+  settings.roomPassword = password;
+  saveSettings();
+  if (server) server.setRoomPassword(password);
+  publish();
+}
+
 function loadSettings() {
   let saved = null;
   try {
@@ -94,6 +111,7 @@ function loadSettings() {
   if (!saved) {
     // First run: closed to strangers from the start.
     settings.inviteCode = friendlyCode();
+    settings.roomPassword = friendlyCode();
     saveSettings();
     return;
   }
@@ -109,6 +127,12 @@ function loadSettings() {
   }
   delete saved.tunnelTokenEnc;
   settings = { ...settings, ...saved };
+  // Settings saved before the room had a password (or edited into something
+  // the server would refuse): the room gets one, rather than staying open.
+  if (saved.roomPassword === undefined || !roomPasswordOk(settings.roomPassword)) {
+    settings.roomPassword = friendlyCode();
+    saveSettings();
+  }
 }
 
 function saveSettings() {
@@ -142,6 +166,7 @@ function countAccounts() {
 function publish() {
   state.accounts = countAccounts();
   state.wrongInvite = server ? server.stats.wrongInvite : 0;
+  state.wrongRoomPassword = server ? server.stats.wrongRoomPassword : 0;
   state.shareUrl = state.publicUrl && settings.inviteCode
     ? `${state.publicUrl}/#invite=${encodeURIComponent(settings.inviteCode)}`
     : state.publicUrl;
@@ -157,7 +182,8 @@ function publish() {
 // New sign-ups don't announce themselves; keep the count in the window current.
 function watchAccounts() {
   setInterval(() => {
-    if (countAccounts() !== state.accounts || (server && server.stats.wrongInvite !== state.wrongInvite)) publish();
+    const stale = server && (server.stats.wrongInvite !== state.wrongInvite || server.stats.wrongRoomPassword !== state.wrongRoomPassword);
+    if (countAccounts() !== state.accounts || stale) publish();
   }, 5000).unref();
 }
 
@@ -342,6 +368,7 @@ async function start() {
     server = createApp({
       dataDir: path.join(userData(), 'data'),
       inviteCode: settings.inviteCode,
+      roomPassword: settings.roomPassword,
       getPublicUrl: () => state.publicUrl,
       ...(settings.publicStun ? {} : { iceServers: [] }),
     });
@@ -494,6 +521,16 @@ function setupIpc() {
     if (fromUi(event) && settings.inviteCode) clipboard.writeText(settings.inviteCode);
   });
 
+  ipcMain.handle('ui:new-room-password', (event) => {
+    if (!fromUi(event)) return null;
+    useRoomPassword(friendlyCode());
+    return viewModel();
+  });
+
+  ipcMain.on('ui:copy-room-password', (event) => {
+    if (fromUi(event) && settings.roomPassword) clipboard.writeText(settings.roomPassword);
+  });
+
   ipcMain.on('ui:open-data', (event) => {
     if (fromUi(event)) shell.openPath(path.join(userData(), 'data'));
   });
@@ -501,10 +538,14 @@ function setupIpc() {
   ipcMain.handle('ui:save', async (event, input) => {
     if (!fromUi(event) || !input) return null;
     const mode = ['quick', 'token', 'own'].includes(input.mode) ? input.mode : 'quick';
+    // A room password the server would refuse is not saved; the one in use stays.
+    const typedRoomPassword = String(input.roomPassword || '').trim();
+    const roomError = roomPasswordOk(typedRoomPassword) ? '' : 'use 4 to 100 characters, or leave it empty for no password.';
     const next = {
       ...settings,
       mode,
       inviteCode: String(input.inviteCode || '').trim().replace(/[^\w-]/g, '').slice(0, 100),
+      roomPassword: roomError ? settings.roomPassword : typedRoomPassword,
       publicUrl: mode === 'quick' ? '' : cleanPublicUrl(input.publicUrl),
       publicStun: Boolean(input.publicStun),
       keepAwake: Boolean(input.keepAwake),
@@ -519,9 +560,11 @@ function setupIpc() {
     // needs the server (and with the free link, its address) to start over.
     const restart = ['mode', 'publicUrl', 'tunnelToken', 'publicStun'].some((key) => next[key] !== settings[key]);
     const codeChanged = next.inviteCode !== settings.inviteCode;
+    const roomChanged = next.roomPassword !== settings.roomPassword;
     settings = next;
     saveSettings();
     if (codeChanged && server && !restart) server.setInviteCode(settings.inviteCode);
+    if (roomChanged && server && !restart) server.setRoomPassword(settings.roomPassword);
 
     // The administrator's password goes straight to the server, which keeps
     // only a hash of it. It is not written to the settings file.
@@ -541,7 +584,7 @@ function setupIpc() {
       await start();
     }
     publish();
-    return { ...viewModel(), adminError };
+    return { ...viewModel(), adminError, roomError };
   });
 }
 

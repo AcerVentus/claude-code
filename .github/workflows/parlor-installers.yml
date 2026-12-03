@@ -47,6 +47,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # Every file people download carries the version in its name.
+      - name: Read the version number
+        shell: bash
+        working-directory: parlor
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          case "$version" in '' | *[!0-9.]*) echo "::error::Unexpected version: $version"; exit 1 ;; esac
+          echo "PARLOR_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Parlor $version"
+
       - name: Run the server tests
         working-directory: parlor
         run: |
@@ -136,7 +146,7 @@ jobs:
           node scripts/fetch-cloudflared.js --to $cf win32
           if ($LASTEXITCODE -ne 0) { throw 'The pinned cloudflared could not be fetched and verified.' }
 
-          foreach ($t in 'dist\client\Parlor-Setup.exe', 'dist\server\Parlor-Server-Setup.exe', 'dist\client\win-unpacked', 'dist\server\win-unpacked', "$cf\cloudflared.exe") {
+          foreach ($t in "dist\client\Parlor-Setup-${env:PARLOR_VERSION}.exe", "dist\server\Parlor-Server-Setup-${env:PARLOR_VERSION}.exe", 'dist\client\win-unpacked', 'dist\server\win-unpacked', "$cf\cloudflared.exe") {
             $verdict = Scan (Resolve-Path $t).Path
             if ($verdict -eq 'flagged') { $flagged += $t }
             if ($verdict -eq 'unknown') { $unknown += $t }
@@ -154,8 +164,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Start-Process -FilePath "dist\client\Parlor-Setup.exe" -ArgumentList "/S" -Wait
-          Start-Process -FilePath "dist\server\Parlor-Server-Setup.exe" -ArgumentList "/S" -Wait
+          Start-Process -FilePath "dist\client\Parlor-Setup-${env:PARLOR_VERSION}.exe" -ArgumentList "/S" -Wait
+          Start-Process -FilePath "dist\server\Parlor-Server-Setup-${env:PARLOR_VERSION}.exe" -ArgumentList "/S" -Wait
           $programs = Join-Path $env:LOCALAPPDATA "Programs"
           $client = Get-ChildItem $programs -Recurse -Filter "Parlor.exe" | Select-Object -First 1
           $server = Get-ChildItem $programs -Recurse -Filter "Parlor Server.exe" | Select-Object -First 1
@@ -168,8 +178,8 @@ jobs:
       - name: Install both apps and try them (macOS)
         if: runner.os == 'macOS'
         run: |
-          sudo installer -pkg dist/client/Parlor.pkg -target /
-          sudo installer -pkg dist/server/Parlor-Server.pkg -target /
+          sudo installer -pkg "dist/client/Parlor-$PARLOR_VERSION.pkg" -target /
+          sudo installer -pkg "dist/server/Parlor-Server-$PARLOR_VERSION.pkg" -target /
           codesign --verify --deep --strict --all-architectures "/Applications/Parlor.app"
           codesign --verify --deep --strict --all-architectures "/Applications/Parlor Server.app"
           lipo -archs "/Applications/Parlor.app/Contents/MacOS/Parlor"
@@ -183,7 +193,8 @@ jobs:
         run: |
           cd dist
           : > SHA256SUMS.txt
-          for file in client/Parlor-Setup.exe server/Parlor-Server-Setup.exe client/Parlor.pkg server/Parlor-Server.pkg; do
+          for file in "client/Parlor-Setup-$PARLOR_VERSION.exe" "server/Parlor-Server-Setup-$PARLOR_VERSION.exe" \
+            "client/Parlor-$PARLOR_VERSION.pkg" "server/Parlor-Server-$PARLOR_VERSION.pkg"; do
             [ -f "$file" ] || continue
             if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi >> SHA256SUMS.txt
           done
@@ -194,10 +205,10 @@ jobs:
         if: runner.os == 'Windows' && matrix.upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Parlor-Windows
+          name: Parlor-${{ env.PARLOR_VERSION }}-Windows
           path: |
-            parlor/desktop/dist/client/Parlor-Setup.exe
-            parlor/desktop/dist/server/Parlor-Server-Setup.exe
+            parlor/desktop/dist/client/Parlor-Setup-${{ env.PARLOR_VERSION }}.exe
+            parlor/desktop/dist/server/Parlor-Server-Setup-${{ env.PARLOR_VERSION }}.exe
             parlor/desktop/dist/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
@@ -206,10 +217,10 @@ jobs:
         if: runner.os == 'macOS' && matrix.upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Parlor-macOS
+          name: Parlor-${{ env.PARLOR_VERSION }}-macOS
           path: |
-            parlor/desktop/dist/client/Parlor.pkg
-            parlor/desktop/dist/server/Parlor-Server.pkg
+            parlor/desktop/dist/client/Parlor-${{ env.PARLOR_VERSION }}.pkg
+            parlor/desktop/dist/server/Parlor-Server-${{ env.PARLOR_VERSION }}.pkg
             parlor/desktop/dist/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
@@ -267,6 +278,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # Every file people download carries the version in its name.
+      - name: Read the version number
+        shell: bash
+        working-directory: parlor
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          case "$version" in '' | *[!0-9.]*) echo "::error::Unexpected version: $version"; exit 1 ;; esac
+          echo "PARLOR_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Parlor $version"
+
       # The Gradle launcher is a binary checked into the repository. Make sure
       # it is exactly the one Gradle published.
       - name: Check the Gradle launcher
@@ -297,16 +318,19 @@ jobs:
           fi
           trap 'rm -f "$RUNNER_TEMP/parlor.jks"' EXIT # the key does not outlive this step
           ./gradlew --no-daemon --console=plain assembleRelease assembleDebug
-          cp app/build/outputs/apk/release/app-release.apk Parlor.apk
-          sha256sum Parlor.apk | tee Parlor.apk.sha256
+          apk="Parlor-$PARLOR_VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          sha256sum "$apk" | tee "$apk.sha256"
           echo "Gradle publishes this checksum for the pinned distribution: $(curl -fsSL https://services.gradle.org/distributions/gradle-8.11.1-bin.zip.sha256)"
 
       - name: Check the APK
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          "$tools/aapt2" dump badging Parlor.apk | grep -E "^(package|sdkVersion|targetSdkVersion|application-label|uses-permission):"
-          "$tools/apksigner" verify --verbose Parlor.apk | grep -E "^Verifie[sd]"
-          unzip -l Parlor.apk | grep -q "assets/connect.html"
+          apk="Parlor-$PARLOR_VERSION.apk"
+          "$tools/aapt2" dump badging "$apk" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label|uses-permission):"
+          "$tools/aapt2" dump badging "$apk" | grep -q "versionName='$PARLOR_VERSION'" # the name on the file is the app's own
+          "$tools/apksigner" verify --verbose "$apk" | grep -E "^Verifie[sd]"
+          unzip -l "$apk" | grep -q "assets/connect.html"
 
       # A second, independent antivirus engine, for the Android app.
       - name: Scan the APK with ClamAV
@@ -314,7 +338,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq clamav > /dev/null
           sudo systemctl stop clamav-freshclam 2> /dev/null || true
           if sudo freshclam --quiet; then
-            clamscan --no-summary Parlor.apk app/build/outputs/apk/debug/app-debug.apk
+            clamscan --no-summary "Parlor-$PARLOR_VERSION.apk" app/build/outputs/apk/debug/app-debug.apk
           else
             echo "::warning::ClamAV could not download its virus definitions, so the APK was not scanned."
           fi
@@ -322,10 +346,10 @@ jobs:
       - name: Upload the APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Parlor-Android
+          name: Parlor-${{ env.PARLOR_VERSION }}-Android
           path: |
-            parlor/android/Parlor.apk
-            parlor/android/Parlor.apk.sha256
+            parlor/android/Parlor-${{ env.PARLOR_VERSION }}.apk
+            parlor/android/Parlor-${{ env.PARLOR_VERSION }}.apk.sha256
           if-no-files-found: error
           compression-level: 0
 
@@ -389,7 +413,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Parlor-Android-screens
+          name: Parlor-${{ env.PARLOR_VERSION }}-Android-screens
           path: ${{ runner.temp }}/phone-screens
           if-no-files-found: ignore
 
@@ -406,6 +430,16 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false
+
+      # Every file people download carries the version in its name.
+      - name: Read the version number
+        shell: bash
+        working-directory: parlor
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          case "$version" in '' | *[!0-9.]*) echo "::error::Unexpected version: $version"; exit 1 ;; esac
+          echo "PARLOR_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Parlor $version"
 
       # The Xcode project is generated from project.yml.
       - name: Generate the Xcode project
@@ -434,7 +468,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Parlor-iOS-screens
+          name: Parlor-${{ env.PARLOR_VERSION }}-iOS-screens
           path: ${{ runner.temp }}/iphone-screens
           if-no-files-found: ignore
 
@@ -452,23 +486,25 @@ jobs:
           lipo -archs "$app/Parlor"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :CFBundleShortVersionString" \
             -c "Print :MinimumOSVersion" "$app/Info.plist"
+          # The name on the file is the app's own version.
+          [ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Info.plist")" = "$PARLOR_VERSION" ]
           mkdir -p out/Payload
           cp -R "$app" out/Payload/
-          (cd out && zip -qry Parlor-unsigned.ipa Payload && rm -rf Payload)
+          (cd out && zip -qry "Parlor-$PARLOR_VERSION-unsigned.ipa" Payload && rm -rf Payload)
 
       - name: Package the Xcode project
         run: |
           mkdir -p out/stage/Parlor-iOS/ios out/stage/Parlor-iOS/shell
           cp -R Parlor Parlor.xcodeproj project.yml out/stage/Parlor-iOS/ios/
           cp ../shell/connect.html out/stage/Parlor-iOS/shell/
-          (cd out/stage && zip -qry ../Parlor-iOS-Xcode-project.zip Parlor-iOS)
+          (cd out/stage && zip -qry "../Parlor-$PARLOR_VERSION-iOS-Xcode-project.zip" Parlor-iOS)
           rm -rf out/stage
-          (cd out && shasum -a 256 Parlor-unsigned.ipa Parlor-iOS-Xcode-project.zip | tee SHA256SUMS.txt)
+          (cd out && shasum -a 256 "Parlor-$PARLOR_VERSION-unsigned.ipa" "Parlor-$PARLOR_VERSION-iOS-Xcode-project.zip" | tee SHA256SUMS.txt)
 
       - name: Upload the iPhone app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Parlor-iOS
+          name: Parlor-${{ env.PARLOR_VERSION }}-iOS
           path: parlor/ios/out/
           if-no-files-found: error
           compression-level: 0

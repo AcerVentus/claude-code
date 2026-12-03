@@ -20,7 +20,7 @@ const scrypt = promisify(crypto.scrypt);
 
 // The version people see. The package files and the Android build carry the
 // same number; a test keeps them in step.
-const VERSION = '1.2';
+const VERSION = '1.2.1';
 // Everyone in the room connects to everyone else directly, so its size is
 // bounded by what the participants' devices and uplinks can carry.
 const ROOM_MAX = 8;
@@ -255,7 +255,11 @@ function createApp(opts = {}) {
   // Can be changed while the server runs (setInviteCode), so a host can hand
   // out a new code without restarting anything.
   let inviteCode = opts.inviteCode ?? process.env.INVITE_CODE ?? '';
-  const stats = { wrongInvite: 0 };
+  const stats = { wrongInvite: 0, wrongRoomPassword: 0 };
+  // The room can have a password, given separately from the link, so that a
+  // link that got passed around is not enough to walk in. Set on the machine
+  // that runs the server (setRoomPassword below); empty means no password.
+  let roomPassword = '';
   const iceServers = opts.iceServers ?? parseIceServers(process.env.ICE_SERVERS);
   // With TURN_URLS and TURN_SECRET (coturn's "use-auth-secret"), each person
   // gets relay credentials that expire, instead of one shared password.
@@ -281,6 +285,7 @@ function createApp(opts = {}) {
   const signups = makeCounter(60 * 60 * 1000);
   const signupTries = makeCounter(60 * 60 * 1000);
   const guestJoins = makeCounter(60 * 60 * 1000);
+  const roomTries = makeCounter(10 * 60 * 1000);
 
   const sockets = new Map(); // userId -> Set<WebSocket>
   const calls = new Map(); // callId -> call
@@ -336,6 +341,7 @@ function createApp(opts = {}) {
       publicUrl: getPublicUrl(),
       host: user.guest && db.users[user.host] ? publicUser(db.users[user.host]) : null,
       roomGuest: Boolean(user.guest && user.room),
+      roomLocked: Boolean(roomPassword),
     };
   }
 
@@ -620,6 +626,64 @@ function createApp(opts = {}) {
 
   const room = new Map(); // userId -> { ws, joinedAt, media }
 
+  // Someone who has given the room's password is not asked again on that
+  // device: their session carries a mark, made from the session and the
+  // password, so it stops counting the moment the password changes.
+  const roomMark = (sessionKey) => sha256(`parlor-room\n${sessionKey}\n${roomPassword}`);
+  const roomOpenFor = (sessionKey, user) => {
+    if (!roomPassword || (user && user.admin)) return true;
+    const session = own(db.sessions, sessionKey);
+    return Boolean(session && session.room === roomMark(sessionKey));
+  };
+
+  // Throws unless `given` is the room's password. Wrong guesses are counted
+  // per network and overall, so the password cannot be found by trying.
+  function checkRoomPassword(req, given) {
+    if (!roomPassword) return;
+    const ip = clientIp(req);
+    if (roomTries.count(`ip:${ip}`) >= 10 || roomTries.count('all') >= 300) {
+      throw new HttpError(429, 'Too many wrong room passwords. Wait ten minutes and try again.');
+    }
+    // Like the invite code, it is read out and typed on phones: capitals,
+    // spaces and dashes are not held against anyone.
+    const typed = typeof given === 'string' ? normInvite(given.slice(0, 400)) : '';
+    if (!typed) throw new HttpError(403, 'The room has a password. Enter it to join.', 'room-password');
+    if (!safeEqual(typed, normInvite(roomPassword))) {
+      roomTries.add(`ip:${ip}`);
+      roomTries.add('all');
+      stats.wrongRoomPassword += 1;
+      throw new HttpError(403, 'That room password is not right. Check it with the person who invited you.', 'room-password');
+    }
+  }
+
+  function openRoomFor(sessionKey) {
+    const session = own(db.sessions, sessionKey);
+    if (!session || !roomPassword) return;
+    session.room = roomMark(sessionKey);
+    store.save();
+  }
+
+  // Sets, changes or (with an empty string) removes the room's password while
+  // the server runs. A new password puts everyone out of the room: whoever
+  // should be there comes back in with the new one.
+  function setRoomPassword(password) {
+    const next = String(password ?? '').trim();
+    if (next && (normInvite(next).length < 4 || next.length > 100)) throw new Error('Use a room password of 4 to 100 characters.');
+    if (normInvite(next) === normInvite(roomPassword)) {
+      roomPassword = next; // the same password, written differently: nobody is put out
+      return;
+    }
+    roomPassword = next;
+    stats.wrongRoomPassword = 0;
+    roomTries.reset();
+    if (!next) return;
+    for (const [id, member] of [...room]) {
+      if (roomOpenFor(member.ws.sessionKey, db.users[id])) continue; // the administrator stays
+      sendSock(member.ws, { type: 'room-refused', reason: 'password' });
+      leaveRoom(id);
+    }
+  }
+
   const roomPeer = (id) => {
     const user = db.users[id];
     const member = room.get(id);
@@ -671,6 +735,7 @@ function createApp(opts = {}) {
         // Accounts, and guests who came in with the invite code. Not guests
         // who only hold somebody's personal call link.
         if (!user || (user.guest && !user.room)) return sendSock(ws, { type: 'room-refused', reason: 'not-allowed' });
+        if (!roomOpenFor(ws.sessionKey, user)) return sendSock(ws, { type: 'room-refused', reason: 'password' });
         if (userCall.has(me)) return sendSock(ws, { type: 'room-refused', reason: 'on-a-call' });
         const before = room.get(me);
         if (before && before.ws !== ws) {
@@ -779,11 +844,6 @@ function createApp(opts = {}) {
     return { key, user };
   }
 
-  function sessionUser(req) {
-    const session = sessionOf(req);
-    return session ? session.user : null;
-  }
-
   // Ends sessions and disconnects whatever is signed in with them.
   function endSessions(shouldEnd) {
     const ended = new Set();
@@ -801,9 +861,11 @@ function createApp(opts = {}) {
 
   function startSession(req, res, user) {
     const token = crypto.randomBytes(32).toString('base64url');
-    db.sessions[sha256(token)] = { userId: user.id, at: Date.now() };
+    const key = sha256(token);
+    db.sessions[key] = { userId: user.id, at: Date.now() };
     store.save();
     setCookie(req, res, token, user.guest ? GUEST_MAX_AGE_S : SESSION_MAX_AGE_S);
+    return key;
   }
 
   function setCookie(req, res, value, maxAge) {
@@ -819,9 +881,12 @@ function createApp(opts = {}) {
   // ------------------------------------------------------------------ api
 
   class HttpError extends Error {
-    constructor(status, message) {
+    // `code` lets the app tell apart refusals it has to act on (asking for the
+    // room's password, say) without reading the wording.
+    constructor(status, message, code) {
       super(message);
       this.status = status;
+      this.code = code;
     }
   }
 
@@ -833,7 +898,13 @@ function createApp(opts = {}) {
   }
 
   const routes = {
-    'GET /api/config': async ({ user }) => ({ inviteRequired: Boolean(inviteCode), signedIn: Boolean(user), version: VERSION, roomMax }),
+    'GET /api/config': async ({ user }) => ({
+      inviteRequired: Boolean(inviteCode),
+      signedIn: Boolean(user),
+      version: VERSION,
+      roomMax,
+      roomLocked: Boolean(roomPassword),
+    }),
 
     // Join with a name and the invite code, nothing else. The person gets a
     // real identity that lasts on this device; they can add a password later
@@ -1045,6 +1116,7 @@ function createApp(opts = {}) {
         guests: Object.values(db.users).filter((u) => u.guest).length,
         room: [...room.keys()].map(roomPeer),
         roomMax,
+        roomLocked: Boolean(roomPassword),
       };
     },
 
@@ -1085,12 +1157,20 @@ function createApp(opts = {}) {
     },
 
     // The room needs no account. Someone who is not signed in gets a temporary
-    // guest identity, provided they have the invite code (it rides in the link).
-    'POST /api/room/join': async ({ req, res, user, body }) => {
-      if (user && (!user.guest || user.room)) return stateFor(user);
+    // guest identity, provided they have the invite code (it rides in the link)
+    // and, when the room has one, its password (which does not).
+    'POST /api/room/join': async ({ req, res, user, body, sessionKey }) => {
+      if (user && (!user.guest || user.room)) {
+        if (!roomOpenFor(sessionKey, user)) {
+          checkRoomPassword(req, body.password);
+          openRoomFor(sessionKey);
+        }
+        return stateFor(user);
+      }
       const ip = clientIp(req);
       if (guestJoins.count(ip) >= 30) throw new HttpError(429, 'Too many tries from this network. Wait a while and try again.');
       checkInvite(body.inviteCode);
+      checkRoomPassword(req, body.password); // before a guest is made: no password, no identity here at all
       if (user) removeGuest(user.id); // a call-link guest becoming a room guest
       if (Object.values(db.users).filter((u) => u.guest).length >= 200) {
         throw new HttpError(503, 'Too many guests right now. Try again in a little while.');
@@ -1105,7 +1185,7 @@ function createApp(opts = {}) {
         at: Date.now(),
       };
       db.users[guest.id] = guest;
-      startSession(req, res, guest);
+      openRoomFor(startSession(req, res, guest));
       return stateFor(guest);
     },
 
@@ -1304,17 +1384,18 @@ function createApp(opts = {}) {
         }
         body = await readJson(req);
       }
-      const user = sessionUser(req);
+      const session = sessionOf(req);
+      const user = session ? session.user : null;
       if (!user && !PUBLIC_ROUTES.has(key)) throw new HttpError(401, 'Sign in first.');
       if (user && user.guest && !GUEST_ROUTES.has(key)) throw new HttpError(403, 'Guests can only make their call.');
-      sendJson(res, 200, await route({ req, res, body, user, params }));
+      sendJson(res, 200, await route({ req, res, body, user, params, sessionKey: session ? session.key : null }));
     } catch (err) {
       if (err instanceof HttpError) {
         if (err.status === 413) {
           res.setHeader('Connection', 'close');
           res.on('finish', () => req.destroy());
         }
-        return sendJson(res, err.status, { error: err.message });
+        return sendJson(res, err.status, { error: err.message, ...(err.code ? { code: err.code } : {}) });
       }
       console.error(err);
       sendJson(res, 500, { error: 'Something went wrong on the server.' });
@@ -1482,12 +1563,14 @@ function createApp(opts = {}) {
     signupTries.reset();
   }
 
+  setRoomPassword(opts.roomPassword ?? process.env.ROOM_PASSWORD ?? '');
+
   const adminPassword = opts.adminPassword ?? process.env.ADMIN_PASSWORD;
   const ready = adminPassword
     ? setAdminPassword(adminPassword).catch((err) => console.error(`Administrator account: ${err.message}`))
     : Promise.resolve();
 
-  return { server, store, close, setInviteCode, setAdminPassword, hasAdmin, ready, stats };
+  return { server, store, close, setInviteCode, setRoomPassword, setAdminPassword, hasAdmin, ready, stats };
 }
 
 // ------------------------------------------------------------------- main
@@ -1502,7 +1585,7 @@ function startTunnel({ port, bin = 'cloudflared', token = '', onUrl = () => {}, 
     : ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`];
   const env = { ...process.env };
   // cloudflared has no business knowing the server's own secrets.
-  for (const name of ['INVITE_CODE', 'ICE_SERVERS', 'TURN_SECRET', 'TURN_URLS']) delete env[name];
+  for (const name of ['INVITE_CODE', 'ROOM_PASSWORD', 'ADMIN_PASSWORD', 'ICE_SERVERS', 'TURN_SECRET', 'TURN_URLS']) delete env[name];
   if (token) env.TUNNEL_TOKEN = token; // not on the command line, where other programs could read it
   const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env, windowsHide: true });
   let announced = false;
@@ -1529,7 +1612,13 @@ if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
   let publicUrl = process.env.PUBLIC_URL || '';
-  const app = createApp({ getPublicUrl: () => publicUrl });
+  let app;
+  try {
+    app = createApp({ getPublicUrl: () => publicUrl });
+  } catch (err) {
+    console.error(`\n  Parlor could not start: ${err.message}\n`);
+    process.exit(1);
+  }
   let tunnel = null;
 
   app.server.listen(port, host, () => {
