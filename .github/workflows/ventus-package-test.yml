@@ -155,7 +155,9 @@ jobs:
       matrix:
         include:
           - target: macos-arm64
-            runner: macos-15
+            # GitHub is often short of macos-15 Apple silicon runners and cancels a
+            # job it cannot place within 15 minutes.
+            runner: macos-14
           - target: macos-x64
             runner: macos-15-intel
     steps:
