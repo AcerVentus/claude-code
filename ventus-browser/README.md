@@ -60,7 +60,8 @@ Ventus starts from Firefox's security and changes these defaults
 - **Tracking protection** is set to Strict, with Global Privacy Control on and
   tracking parameters stripped from links.
 - **HTTPS-Only mode** is on: Ventus asks before loading a page without encryption.
-- **uBlock Origin** is installed on first run, from Mozilla's add-on site.
+- **uBlock Origin** is installed on first run, from Mozilla's add-on site. Its button
+  is in the Extensions panel (the puzzle piece).
 - **Telemetry, studies and crash reports** to Mozilla are off, and so are sponsored
   shortcuts and suggestions.
 - **Extensions must be signed** by Mozilla. This is compiled in and cannot be turned off.

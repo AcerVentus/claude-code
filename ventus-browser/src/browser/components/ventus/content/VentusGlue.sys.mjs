@@ -152,6 +152,8 @@ export const VentusGlue = {
       id: SIDEBAR_BUTTON,
       type: "button",
       removable: true,
+      // When the sidebar is too narrow for every button, this one stays.
+      overflows: false,
       defaultArea: CustomizableUI.AREA_NAVBAR,
       label: "Sidebar",
       tooltiptext: "Show or hide the sidebar",

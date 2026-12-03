@@ -123,6 +123,7 @@ jobs:
         shell: bash
         env:
           VENTUS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+          VENTUS_SHOTS_IN_LOG: ${{ needs.find.outputs.refresh }}
         run: |
           export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
           python ventus-browser/tests/test_ui.py
@@ -181,6 +182,7 @@ jobs:
       - name: Interface tests
         env:
           VENTUS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+          VENTUS_SHOTS_IN_LOG: ${{ needs.find.outputs.refresh }}
         run: |
           binary="$(find "$RUNNER_TEMP/out/app" -path '*.app/Contents/MacOS/ventus' -type f | head -1)"
           test -n "$binary"

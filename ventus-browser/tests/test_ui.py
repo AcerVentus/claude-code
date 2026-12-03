@@ -27,6 +27,9 @@ from marionette import Browser  # noqa: E402
 
 BINARY = os.environ.get("VENTUS_BINARY", "")
 SCREENSHOTS = os.environ.get("VENTUS_SCREENSHOTS", "")
+# Set to 1 to also print a small picture of the sidebar's top into the test output, as
+# a base64 PNG, for a machine whose screenshot files cannot be fetched.
+SHOTS_IN_LOG = os.environ.get("VENTUS_SHOTS_IN_LOG", "") == "1"
 
 # Every script starts with these: the window's Ventus controller and the Spaces list.
 PRELUDE = """
@@ -159,6 +162,25 @@ class VentusTestCase(unittest.TestCase):
             time.sleep(0.5)
             self.m.screenshot(pathlib.Path(SCREENSHOTS) / f"{name}.png")
 
+    def log_shot(self, name: str, width: int = 300, height: int = 230) -> None:
+        if not SHOTS_IN_LOG:
+            return
+        data = self.js(
+            """
+            const [width, height] = arguments;
+            const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+            canvas.width = width * 2;
+            canvas.height = height * 2;
+            const context = canvas.getContext("2d");
+            context.scale(2, 2);
+            context.drawWindow(window, 0, 0, width, height, "rgb(255, 255, 255)");
+            return canvas.toDataURL("image/png");
+            """,
+            width,
+            height,
+        )
+        print(f"\nVENTUS-SHOT {name} {data.split(',', 1)[1]}", file=sys.stderr, flush=True)
+
     def windows(self) -> list:
         """Every open window, as seen from the first one."""
         return self.js(
@@ -238,6 +260,7 @@ class LayoutTest(VentusTestCase):
         self.assertGreater(g["switcher"]["y"], g["tabs"]["y"])
         self.assertGreater(g["switcher"]["bottom"], g["height"] - 40)
         self.shot("layout")
+        self.log_shot("layout")
 
     def test_toolbar_order(self):
         ids = self.js("return [...CustomizableUI.getCustomizationTarget(document.getElementById('nav-bar')).children].map(e => e.id);")
@@ -260,6 +283,36 @@ class LayoutTest(VentusTestCase):
             )
             self.fail(f"the toolbar's first row is not in order: {json.dumps(state, indent=1)}")
         self.assertFalse(self.js("return document.getElementById('nav-bar').hasAttribute('overflowing');"))
+        # Every button of the row, and the menu button, is visible inside the sidebar.
+        g = self.js(
+            """
+            const ids = ["ventus-sidebar-button", "back-button", "forward-button", "stop-reload-button", "unified-extensions-button", "PanelUI-button"];
+            return {
+              mac: AppConstants.platform == "macosx",
+              sidebar: rect(document.getElementById("sidebar-container")),
+              field: rect(gURLBar),
+              buttons: Object.fromEntries(ids.map(id => [id, rect(document.getElementById(id))])),
+            };
+            """
+        )
+        for name, button in g["buttons"].items():
+            self.assertGreater(button["w"], 20, (name, g))
+            self.assertGreaterEqual(button["x"], g["sidebar"]["x"], (name, g))
+            self.assertLessEqual(button["right"], g["sidebar"]["right"], (name, g))
+        b = g["buttons"]
+        row = [b["ventus-sidebar-button"], b["back-button"], b["forward-button"], b["stop-reload-button"]]
+        if g["mac"]:
+            # The traffic lights come first. The extensions and menu buttons follow the
+            # address field, on its row.
+            self.assertGreaterEqual(b["ventus-sidebar-button"]["x"], 60, g)
+            second = [g["field"], b["unified-extensions-button"], b["PanelUI-button"]]
+            for left, right in zip(second, second[1:]):
+                self.assertLessEqual(left["right"], right["x"] + 1, g)
+                self.assertGreater(right["y"], b["back-button"]["bottom"] - 4, g)
+        else:
+            row += [b["unified-extensions-button"], b["PanelUI-button"]]
+        for left, right in zip(row, row[1:]):
+            self.assertLessEqual(left["right"], right["x"] + 1, g)
 
     def test_space_header_and_new_tab_row(self):
         self.assertEqual(self.js("return V.spaceHeader.querySelector('.ventus-space-name').value;"), "Home")

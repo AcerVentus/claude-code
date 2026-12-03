@@ -133,6 +133,8 @@
 :root[ventus] #nav-bar {
   padding-block-end: calc(var(--ventus-field-height) + 8px) !important;
   --ventus-field-height: 34px;
+  /* Room kept free at the end of the address field's row. */
+  --ventus-field-inset-end: var(--ventus-gap);
 }
 
 :root[ventus] #nav-bar-customization-target {
@@ -143,7 +145,7 @@
 :root[ventus] #nav-bar-customization-target > #urlbar-container {
   position: absolute;
   inset-block-end: 4px;
-  inset-inline: var(--ventus-gap);
+  inset-inline: var(--ventus-gap) var(--ventus-field-inset-end);
   height: var(--ventus-field-height);
   min-height: var(--ventus-field-height);
   width: auto;
@@ -203,6 +205,29 @@
     height: 32px;
     align-items: center;
     margin-inline-start: -2px;
+  }
+
+  /* The traffic lights take the room of two buttons, which the row does not have at
+   * the sidebar's usual width. So the row keeps what Arc has there (the sidebar button,
+   * back, forward, reload) and the extensions and menu buttons sit at the end of the
+   * address field's row. Like the field, they are positioned, so Firefox does not
+   * count them when it decides whether buttons must overflow. */
+  :root[ventus] #nav-bar {
+    --ventus-field-inset-end: calc(var(--ventus-gap) + 72px);
+  }
+
+  :root[ventus] #nav-bar > #PanelUI-button,
+  :root[ventus] #nav-bar-customization-target > #unified-extensions-button {
+    position: absolute;
+    inset-block-end: 4px;
+    inset-inline-end: var(--ventus-gap);
+    height: var(--ventus-field-height);
+    display: flex;
+    align-items: center;
+  }
+
+  :root[ventus] #nav-bar-customization-target > #unified-extensions-button {
+    inset-inline-end: calc(var(--ventus-gap) + 38px);
   }
 }
 
@@ -677,7 +702,7 @@
  * ------------------------------------------------------------------------- */
 
 :root[ventus] #urlbar[breakout]:not([breakout-extend], [ventus-new-tab]) {
-  width: calc(var(--ventus-sidebar-width) - 2 * var(--ventus-gap)) !important;
+  width: calc(var(--ventus-sidebar-width) - var(--ventus-gap) - var(--ventus-field-inset-end)) !important;
 }
 
 :root[ventus] #urlbar:not([breakout-extend], [ventus-new-tab]) > .urlbar-background {
