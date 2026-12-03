@@ -101,8 +101,12 @@ echo "::endgroup::"
 
 echo "::group::Package"
 ./mach --no-interactive package
-shopt -s nullglob
-packages=("$work"/obj/dist/ventus-*.zip "$work"/obj/dist/ventus-*.tar.gz "$work"/obj/dist/ventus-*.tar.xz)
+# dist/ also holds side products with similar names (…xpt_artifacts.zip and others).
+# The package is the one named ventus-<version>.<locale>.<platform>.<zip|tar.gz|tar.xz>.
+packages=()
+while IFS= read -r path; do packages+=("$path"); done < <(
+  find "$work/obj/dist" -maxdepth 1 -type f | grep -E '/ventus-[0-9.]+\.en-US\.[a-z0-9-]+\.(zip|tar\.gz|tar\.xz)$' || true
+)
 if [[ ${#packages[@]} -ne 1 ]]; then
   echo "error: expected one package in $work/obj/dist, found: ${packages[*]:-none}" >&2
   ls -la "$work/obj/dist" >&2
