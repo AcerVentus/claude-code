@@ -377,8 +377,7 @@ def cmd_info(args) -> int:
     return 0
 
 
-def cmd_release_notes(args) -> int:
-    pin = load_pin()
+def release_notes(pin: dict) -> str:
     version = ventus_version(pin)
     lines = [f"Ventus {version}, built from Firefox {pin['version']}.", ""]
     lines.append("### Security fixes in this Firefox release")
@@ -400,7 +399,11 @@ def cmd_release_notes(args) -> int:
         "",
         "`SHA256SUMS` lists the checksum of each download.",
     ]
-    print("\n".join(lines))
+    return "\n".join(lines)
+
+
+def cmd_release_notes(args) -> int:
+    print(release_notes(load_pin()))
     return 0
 
 

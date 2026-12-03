@@ -11,6 +11,10 @@
  * it with this build (ventus.build.version, set when the browser is built). Nothing is
  * downloaded or installed here: the notice links to the release page.
  *
+ * A release can be published before all of its packages are ready (see
+ * scripts/release.py), so a release counts only once it has the package for this
+ * platform.
+ *
  * The request carries no cookies and no identifiers.
  */
 
@@ -47,14 +51,34 @@ export function compareVersions(a, b) {
 }
 
 /**
- * The newest published Ventus release in a GitHub "list releases" response, as
- * { version, url }, or null.
+ * How the name of this platform's package ends in a release, or null on a platform
+ * Ventus is not released for. scripts/release.py has the same endings.
  */
-export function newestRelease(releases) {
+export function packageEnding() {
+  const arm = Services.appinfo.XPCOMABI.startsWith("aarch64");
+  switch (Services.appinfo.OS) {
+    case "WINNT":
+      return arm ? null : "-windows-x64.zip";
+    case "Darwin":
+      return arm ? "-macos-arm64.dmg" : "-macos-x64.dmg";
+  }
+  return null;
+}
+
+/**
+ * The newest published Ventus release in a GitHub "list releases" response, as
+ * { version, url }, or null. With a package ending, only releases that have such a
+ * package count.
+ */
+export function newestRelease(releases, ending = null) {
   let newest = null;
   for (const release of Array.isArray(releases) ? releases : []) {
     const tag = String(release?.tag_name ?? "");
     if (!tag.startsWith(TAG_PREFIX) || release.draft || release.prerelease) {
+      continue;
+    }
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    if (ending && !assets.some(asset => String(asset?.name ?? "").endsWith(ending))) {
       continue;
     }
     const version = tag.slice(TAG_PREFIX.length);
@@ -130,7 +154,7 @@ export const VentusUpdates = {
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-      const newest = newestRelease(await response.json());
+      const newest = newestRelease(await response.json(), packageEnding());
       if (newest && compareVersions(newest.version, current) > 0) {
         this.available = newest;
         Services.prefs.setStringPref(PREF_LAST_FOUND, JSON.stringify(this.available));

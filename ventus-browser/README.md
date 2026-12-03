@@ -86,8 +86,9 @@ What Ventus does **not** have, compared with Firefox:
   `VENTUS_SAFEBROWSING_API_KEY`; the next build includes it. uBlock Origin's own
   malware lists work either way.
 - **Automatic installation of updates.** Ventus checks the releases of this repository
-  once a day and shows *Update available* at the bottom of the sidebar. Clicking it
-  opens the download page; you install the new version yourself.
+  once a day and shows *Update available* at the bottom of the sidebar, once the
+  release has the package for your platform. Clicking it opens the download page; you
+  install the new version yourself.
 
 ## Updates from Mozilla
 
@@ -110,9 +111,14 @@ Every day, [`ventus-upstream-sync.yml`](../.github/workflows/ventus-upstream-syn
 
 If step 3 fails because Firefox changed something Ventus depends on, nothing is
 committed and the run fails, which GitHub reports to the repository owner by email.
-It fails again each day until Ventus is fixed. If step 5 fails for a passing reason,
-such as GitHub having no Mac runner free, the next day's run builds again, because the
-pinned Firefox still has no Ventus release. Two things to know about the schedule:
+It fails again each day until Ventus is fixed.
+
+In step 5 each platform is on its own. A package is published as soon as it has passed
+its tests, so a platform that fails, or that GitHub has no machine free to test (it is
+often short of Apple silicon Macs), does not keep a security fix from the others. The
+release notes then list what is missing, and each following day's run builds the same
+commit again and adds the missing package once it passes
+([`scripts/release.py`](scripts/release.py)). Two things to know about the schedule:
 GitHub only runs it from the `main` branch, and it pauses scheduled jobs in a
 repository that has had no activity for 60 days (it emails first; one click resumes them).
 

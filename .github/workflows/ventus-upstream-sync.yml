@@ -9,9 +9,10 @@ name: Ventus upstream sync
 # that GitHub notifies the repository's owner. It fails again every day until Ventus
 # is fixed: the browser is behind on security fixes for as long as this is red.
 #
-# It also builds when the pinned Firefox has no Ventus release yet, so a build that
-# failed for a passing reason (GitHub out of Mac runners, a download that timed out)
-# is tried again the next day instead of being forgotten.
+# It also builds when the pinned version has no Ventus release yet, or a release that
+# lacks a platform's package, so a build that failed for a passing reason (GitHub out
+# of Mac runners, a download that timed out) is tried again the next day instead of
+# being forgotten. A release is completed from the commit it was made from.
 
 on:
   schedule:
@@ -37,6 +38,7 @@ jobs:
       contents: write
     outputs:
       build: ${{ steps.release.outputs.build }}
+      ref: ${{ steps.release.outputs.ref }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
 
@@ -62,15 +64,7 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          tag="$(python3 ventus-browser/scripts/upstream.py info | sed -n 's/^tag=//p')"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Ventus $tag is released. Nothing to build."
-          else
-            echo "There is no release $tag yet: building it."
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 ventus-browser/scripts/release.py status
 
   build:
     name: Build and release
@@ -82,4 +76,5 @@ jobs:
       actions: read
     uses: ./.github/workflows/ventus-build.yml
     with:
-      ref: main
+      # main for a new release, the release's tag to complete one.
+      ref: ${{ needs.check.outputs.ref }}

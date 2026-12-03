@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of scripts/upstream.py and scripts/refresh-package.py that need no network.
+"""Tests of scripts/upstream.py, release.py and refresh-package.py that need no network.
 
     python3 -m unittest -v tests/test_scripts.py
 
@@ -24,6 +24,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import release  # noqa: E402
 import upstream  # noqa: E402
 
 ADVISORY_PAGE = """
@@ -249,6 +250,158 @@ class RefreshPackageTest(unittest.TestCase):
         with mock.patch.object(sys, "argv", ["refresh-package.py", str(self.app)]), self.assertRaises(SystemExit) as raised:
             self.refresh.main()
         self.assertIn("pinned", str(raised.exception))
+
+
+
+class FakeGitHub:
+    """Stands in for release.gh: the releases of one repository, kept in memory."""
+
+    def __init__(self):
+        self.releases = {}  # tag -> {"commit", "body", "title", "assets": {name: bytes}}
+        self.broken = False
+
+    def __call__(self, *args, check=True):
+        args = list(args)
+        if self.broken:
+            return subprocess.CompletedProcess(args, 1, "", "gh: Bad Gateway (HTTP 502)")
+        if args[0] == "api":
+            kind, tag = args[1].split("/")[-2:]
+            found = self.releases.get(tag)
+            if found is None:
+                return subprocess.CompletedProcess(args, 1, "{}", "gh: Not Found (HTTP 404)")
+            if kind == "commits":
+                return subprocess.CompletedProcess(args, 0, found["commit"] + "\n", "")
+            described = {"tag_name": tag, "body": found["body"], "assets": [{"name": name} for name in found["assets"]]}
+            return subprocess.CompletedProcess(args, 0, json.dumps(described), "")
+        action, tag, rest = args[1], args[2], args[3:]
+        options, files = {}, []
+        while rest:
+            word = rest.pop(0)
+            if word == "--clobber":
+                options[word] = True
+            elif word.startswith("--"):
+                options[word] = rest.pop(0)
+            else:
+                files.append(pathlib.Path(word))
+        assert options.pop("--repo") == "example/ventus", args
+        if action == "create":
+            assert tag not in self.releases
+            self.releases[tag] = {
+                "commit": options["--target"],
+                "title": options["--title"],
+                "body": pathlib.Path(options["--notes-file"]).read_text(encoding="utf-8"),
+                "assets": {path.name: path.read_bytes() for path in files},
+            }
+        elif action == "upload":
+            for path in files:
+                assert options.get("--clobber") or path.name not in self.releases[tag]["assets"], path.name
+                self.releases[tag]["assets"][path.name] = path.read_bytes()
+        elif action == "download":
+            name = options["--pattern"]
+            (pathlib.Path(options["--dir"]) / name).write_bytes(self.releases[tag]["assets"][name])
+        elif action == "edit":
+            self.releases[tag]["body"] = pathlib.Path(options["--notes-file"]).read_text(encoding="utf-8")
+        else:
+            raise AssertionError(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+
+class ReleaseTest(unittest.TestCase):
+    PIN = {"version": "153.8.0esr", "build": 2, "channel": "esr", "advisories": []}
+    TAG = "ventus-v153.8.0-2"
+    WINDOWS = "ventus-153.8.0-2-windows-x64.zip"
+    ARM = "ventus-153.8.0-2-macos-arm64.dmg"
+    INTEL = "ventus-153.8.0-2-macos-x64.dmg"
+
+    def setUp(self):
+        self.github = FakeGitHub()
+        self.outputs = {}
+        self.temp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.temp)
+        for patch in (
+            mock.patch.object(release, "gh", self.github),
+            mock.patch.object(release, "head_commit", lambda: "c0ffee"),
+            mock.patch.object(upstream, "load_pin", lambda: dict(self.PIN)),
+            mock.patch.object(upstream, "write_outputs", self.outputs.update),
+            mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": "example/ventus"}),
+            mock.patch("sys.stdout", new_callable=io.StringIO),
+        ):
+            self.printed = patch.start()
+            self.addCleanup(patch.stop)
+
+    def packages(self, *names):
+        directory = pathlib.Path(tempfile.mkdtemp(dir=self.temp))
+        for name in names:
+            (directory / name).write_bytes(b"package " + name.encode())
+        return str(directory)
+
+    def checksums(self):
+        return release.parse_checksums(self.github.releases[self.TAG]["assets"]["SHA256SUMS"].decode())
+
+    def test_status(self):
+        self.assertEqual(release.main(["status"]), 0)
+        self.assertEqual(self.outputs, {"build": "true", "ref": "main"})
+
+        self.github.releases[self.TAG] = {"commit": "c0ffee", "body": "", "assets": {self.WINDOWS: b"", self.INTEL: b""}}
+        self.assertEqual(release.main(["status"]), 0)
+        self.assertEqual(self.outputs, {"build": "true", "ref": self.TAG})
+
+        self.github.releases[self.TAG]["assets"][self.ARM] = b""
+        self.assertEqual(release.main(["status"]), 0)
+        self.assertEqual(self.outputs, {"build": "false", "ref": ""})
+
+    def test_a_github_failure_does_not_pass_for_an_unreleased_version(self):
+        self.github.broken = True
+        self.assertEqual(release.main(["status"]), 1)
+        self.assertEqual(self.outputs, {})
+        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS)]), 1)
+
+    def test_publishes_the_packages_that_are_ready_and_adds_the_rest_later(self):
+        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, self.INTEL)]), 0)
+        published = self.github.releases[self.TAG]
+        self.assertEqual(published["commit"], "c0ffee")
+        self.assertEqual(published["title"], "Ventus 153.8.0-2")
+        self.assertEqual(sorted(published["assets"]), ["SHA256SUMS", self.INTEL, self.WINDOWS])
+        self.assertEqual(sorted(self.checksums()), [self.INTEL, self.WINDOWS])
+        self.assertIn(release.MISSING_HEADING, published["body"])
+        self.assertIn("- macOS on Apple silicon\n", published["body"])
+        self.assertNotIn("- Windows\n", published["body"])
+        self.assertIn("::warning::", self.printed.getvalue())
+        windows_sum = self.checksums()[self.WINDOWS]
+
+        # The next day's build of the same commit. Windows was built again and differs,
+        # but the package people already downloaded stays as it is.
+        published["body"] = "Edited by hand.\n\n" + published["body"]
+        again = pathlib.Path(self.packages(self.WINDOWS, self.ARM))
+        (again / self.WINDOWS).write_bytes(b"a later build")
+        self.assertEqual(release.main(["publish", str(again)]), 0)
+        self.assertEqual(sorted(published["assets"]), ["SHA256SUMS", self.ARM, self.INTEL, self.WINDOWS])
+        self.assertEqual(published["assets"][self.WINDOWS], b"package " + self.WINDOWS.encode())
+        self.assertEqual(self.checksums()[self.WINDOWS], windows_sum)
+        self.assertEqual(self.checksums()[self.ARM], release.sha256_of(again / self.ARM))
+        self.assertNotIn(release.MISSING_HEADING, published["body"])
+        self.assertTrue(published["body"].startswith("Edited by hand.\n\nVentus 153.8.0-2, built from Firefox 153.8.0esr."))
+        self.assertEqual(release.main(["status"]), 0)
+        self.assertEqual(self.outputs, {"build": "false", "ref": ""})
+
+    def test_a_complete_release_has_no_missing_list(self):
+        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, self.ARM, self.INTEL)]), 0)
+        self.assertNotIn(release.MISSING_HEADING, self.github.releases[self.TAG]["body"])
+        self.assertNotIn("::warning::", self.printed.getvalue())
+
+    def test_a_release_is_not_added_to_from_another_commit(self):
+        before = {"commit": "0ddba11", "body": "notes", "assets": {self.WINDOWS: b"released"}}
+        self.github.releases[self.TAG] = {**before, "assets": dict(before["assets"])}
+        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, self.ARM, self.INTEL)]), 0)
+        self.assertEqual(self.github.releases[self.TAG], before)
+        self.assertIn("bump-build", self.printed.getvalue())
+
+    def test_refuses_to_publish_nothing_or_anything_else(self):
+        self.assertEqual(release.main(["publish", self.packages()]), 1)
+        self.assertEqual(release.main(["publish", str(self.temp / "missing")]), 1)
+        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, "ventus-153.8.0-1-macos-x64.dmg")]), 1)
+        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, "notes.txt")]), 1)
+        self.assertEqual(self.github.releases, {})
 
 
 if __name__ == "__main__":

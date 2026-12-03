@@ -685,6 +685,27 @@ class UpdatesTest(VentusTestCase):
         )
         self.assertIsNone(self.js(self.MODULE + "return U.newestRelease({ message: 'rate limited' });"))
 
+    def test_a_release_counts_once_it_has_this_platforms_package(self):
+        page = "https://github.com/example/ventus/releases/tag/"
+        releases = [
+            {"tag_name": "ventus-v153.8.0-1", "html_url": page + "a", "assets": [
+                {"name": "ventus-153.8.0-1-windows-x64.zip"}, {"name": "ventus-153.8.0-1-macos-arm64.dmg"}]},
+            {"tag_name": "ventus-v153.9.0-1", "html_url": page + "b", "assets": [
+                {"name": "ventus-153.9.0-1-windows-x64.zip"}, {"name": "SHA256SUMS"}, None]},
+            {"tag_name": "ventus-v153.10.0-1", "html_url": page + "c"},
+        ]
+        newest = self.MODULE + "return U.newestRelease(arguments[0], arguments[1])?.version ?? null;"
+        self.assertEqual(self.js(newest, releases, "-windows-x64.zip"), "153.9.0-1")
+        self.assertEqual(self.js(newest, releases, "-macos-arm64.dmg"), "153.8.0-1")
+        self.assertIsNone(self.js(newest, releases, "-macos-x64.dmg"))
+        # A platform Ventus is not released for, such as a development build on Linux.
+        self.assertEqual(self.js(newest, releases, None), "153.10.0-1")
+        ending = self.js(self.MODULE + "return [U.packageEnding(), Services.appinfo.OS, Services.appinfo.XPCOMABI];")
+        expected = {"WINNT": ["-windows-x64.zip"], "Darwin": ["-macos-arm64.dmg", "-macos-x64.dmg"]}.get(ending[1], [None])
+        self.assertIn(ending[0], expected, ending)
+        if ending[0]:
+            self.assertEqual("arm64" in ending[0], ending[2].startswith("aarch64"), ending)
+
     def test_update_notice(self):
         self.js("V.showUpdate({ version: '999.0.0-1', url: 'https://github.com/example/ventus/releases/tag/x' });")
         pill = self.js("const p = document.getElementById('ventus-update-pill'); return { hidden: p.hidden, label: p.getAttribute('label'), height: p.getBoundingClientRect().height };")

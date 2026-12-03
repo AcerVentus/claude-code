@@ -4,6 +4,10 @@ name: Ventus build
 # Firefox source, tests the results on real Windows and macOS machines, and, on the
 # main branch, publishes them as a release.
 #
+# Each platform is released as soon as its own package has passed its tests. One that
+# fails, or that GitHub has no machine free to test, does not hold back the others:
+# the daily update job adds it to the release later (ventus-browser/scripts/release.py).
+#
 # Runs when something that goes into the browser changes, when the daily update job
 # (ventus-upstream-sync.yml) has moved to a new Firefox release, and on request.
 
@@ -120,6 +124,8 @@ jobs:
   test:
     name: Test
     needs: build
+    # Also when a platform failed to build: the others are still tested and released.
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
     permissions:
       contents: read
       actions: read
@@ -133,7 +139,10 @@ jobs:
     needs: test
     # Releases come from the main branch only. Other branches stop at the tested
     # packages, which stay downloadable from the workflow run for 14 days.
-    if: github.ref == 'refs/heads/main'
+    #
+    # Runs even when a test job failed: a package becomes a ventus-release-* artifact
+    # only after it has passed its tests, and those are what is published.
+    if: ${{ !cancelled() && needs.test.result != 'skipped' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -151,16 +160,4 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          info="$(python3 ventus-browser/scripts/upstream.py info)"
-          tag="$(sed -n 's/^tag=//p' <<<"$info")"
-          version="$(sed -n 's/^ventus_version=//p' <<<"$info")"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "::warning::Release $tag already exists, so nothing was published. To release this change, run ventus-browser/scripts/upstream.py bump-build and push."
-            exit 0
-          fi
-          (cd dist && sha256sum ventus-* > SHA256SUMS && cat SHA256SUMS)
-          python3 ventus-browser/scripts/upstream.py release-notes > "$RUNNER_TEMP/notes.md"
-          gh release create "$tag" dist/* --title "Ventus $version" \
-            --notes-file "$RUNNER_TEMP/notes.md" --target "$(git rev-parse HEAD)"
+        run: python3 ventus-browser/scripts/release.py publish dist
