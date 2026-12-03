@@ -155,7 +155,10 @@ jobs:
       matrix:
         include:
           - target: macos-arm64
-            runner: macos-26
+            # GitHub is at times short of Apple silicon runners (every macOS version
+            # shares the shortage) and cancels a job it cannot place within 15
+            # minutes. Re-run the failed job when that happens.
+            runner: macos-15
           - target: macos-x64
             runner: macos-15-intel
     steps:
