@@ -1,0 +1,1250 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/**
+ * Everything Ventus adds to one browser window: the sidebar furniture, Spaces, tabs
+ * pinned in a Space, the collapsible sidebar, the command bar and the shortcuts.
+ *
+ * Firefox's own objects are reached through the window (win.gBrowser, win.gURLBar,
+ * win.SessionStore, ...) rather than imported, so that this file does not depend on
+ * where Firefox keeps its modules, which changes between versions.
+ *
+ * How tabs map to Arc's sidebar:
+ *   - Favorites are Firefox's pinned tabs. They show in every Space.
+ *   - A tab belongs to one Space (the "ventus-space" attribute). Tabs of the other
+ *     Spaces are hidden with gBrowser.hideTab, as tab-hiding extensions do.
+ *   - A tab can be pinned in its Space (the "ventus-pinned" attribute). It then sits
+ *     above the divider and is never archived.
+ * Both attributes are saved with the tab by the session store, so they survive a
+ * restart and "Reopen Closed Tab".
+ */
+
+import { VentusSpaces } from "chrome://ventus/content/VentusSpaces.sys.mjs";
+
+const TAB_SPACE = "ventus.space";
+const TAB_PINNED = "ventus.pinned";
+const WINDOW_SPACE = "ventus.activeSpace";
+const HIDDEN_BY = "ventus";
+
+const PREF_COLLAPSED = "ventus.sidebar.collapsed";
+const PREF_LAST_SPACE = "ventus.spaces.lastActive";
+const PREF_NEW_TABS_ON_TOP = "ventus.tabs.newTabsOnTop";
+const PREF_ARCHIVE_HOURS = "ventus.tabs.archiveAfterHours";
+const PREF_COMMAND_BAR_NEW_TAB = "ventus.commandBar.newTab";
+const PREF_SHORTCUTS = "ventus.shortcuts.enabled";
+
+const ARCHIVE_CHOICES = [
+  [12, "12 hours"],
+  [24, "24 hours"],
+  [168, "7 days"],
+  [720, "30 days"],
+  [0, "Never"],
+];
+
+const IS_MAC = Services.appinfo.OS == "Darwin";
+
+const SIDEBAR_MAIN_CSS = `
+  /* Ventus: Firefox's row of sidebar tools is replaced by the Library menu. */
+  .buttons-wrapper,
+  #sidebar-tools-and-extensions-splitter {
+    display: none !important;
+  }
+  .wrapper {
+    background: transparent !important;
+    border: 0 !important;
+  }
+`;
+
+export class VentusWindow {
+  constructor(win) {
+    this.win = win;
+    this.doc = win.document;
+    this.root = win.document.documentElement;
+    this.activeSpaceId = null;
+    this.lastSelected = new Map();
+    this.editingSpaceId = null;
+    this._cleanup = [];
+    this._newTabMode = false;
+    this._peekTimer = null;
+    this._destroyed = false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Start-up and shutdown
+  // ---------------------------------------------------------------------------
+
+  init() {
+    const { win } = this;
+    this.isPrivate = win.PrivateBrowsingUtils.isWindowPrivate(win);
+    this.spacesEnabled = !this.isPrivate;
+
+    this._buildSpaceHeader();
+    this._buildTodayDivider();
+    this._buildSwitcher();
+    this._buildHotzone();
+    this._buildSpacePanel();
+    this._buildLibraryMenu();
+    this._buildTabContextMenu();
+    this._buildToast();
+    this._styleSidebarMain();
+    this._keepSidebarOpen();
+    this._observeMetrics();
+    this._wrapAddTab();
+    this._initCommandBar();
+    this._initShortcuts();
+    this._initTabs();
+
+    this._observe(VentusSpaces.TOPIC_CHANGED, () => this._onSpacesChanged());
+    this._observePref(PREF_COLLAPSED, () => this._applyCollapsed());
+    this._applyCollapsed();
+  }
+
+  destroy() {
+    this._destroyed = true;
+    this.win.clearTimeout(this._peekTimer);
+    for (const undo of this._cleanup.splice(0).reverse()) {
+      try {
+        undo();
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+
+  _listen(target, type, handler, options) {
+    if (!target) {
+      return;
+    }
+    target.addEventListener(type, handler, options);
+    this._cleanup.push(() => target.removeEventListener(type, handler, options));
+  }
+
+  _observe(topic, handler) {
+    const observer = { observe: handler };
+    Services.obs.addObserver(observer, topic);
+    this._cleanup.push(() => Services.obs.removeObserver(observer, topic));
+  }
+
+  _observePref(pref, handler) {
+    Services.prefs.addObserver(pref, handler);
+    this._cleanup.push(() => Services.prefs.removeObserver(pref, handler));
+  }
+
+  _xul(name, attributes = {}, parent = null) {
+    const element = this.doc.createXULElement(name);
+    for (const [key, value] of Object.entries(attributes)) {
+      element.setAttribute(key, value);
+    }
+    parent?.appendChild(element);
+    return element;
+  }
+
+  _html(name, attributes = {}, parent = null) {
+    const element = this.doc.createElementNS("http://www.w3.org/1999/xhtml", name);
+    for (const [key, value] of Object.entries(attributes)) {
+      element.setAttribute(key, value);
+    }
+    parent?.appendChild(element);
+    return element;
+  }
+
+  $(id) {
+    return this.doc.getElementById(id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sidebar furniture
+  // ---------------------------------------------------------------------------
+
+  _buildSpaceHeader() {
+    const tabs = this.$("tabbrowser-tabs");
+    const scrollbox = this.$("tabbrowser-arrowscrollbox");
+    if (!tabs || !scrollbox || scrollbox.parentNode != tabs) {
+      return;
+    }
+    const header = this._xul("hbox", {
+      id: "ventus-space-header",
+      role: "button",
+      tooltiptext: "Edit this Space",
+    });
+    this._xul("label", { class: "ventus-space-icon" }, header);
+    this._xul("label", { class: "ventus-space-name", crop: "end" }, header);
+    this._xul("image", { class: "ventus-space-isolated", src: "chrome://global/skin/icons/security.svg" }, header);
+    tabs.insertBefore(header, scrollbox);
+    this.spaceHeader = header;
+    this._listen(header, "click", event => {
+      if (event.button == 0 && this.spacesEnabled) {
+        this.openSpaceEditor(this.activeSpaceId, header);
+      }
+    });
+  }
+
+  _buildTodayDivider() {
+    const periphery = this.$("tabbrowser-arrowscrollbox-periphery");
+    if (!periphery) {
+      return;
+    }
+    const divider = this._xul("hbox", { id: "ventus-today-divider" });
+    this._html("div", { class: "ventus-line" }, divider);
+    const clear = this._xul(
+      "toolbarbutton",
+      { id: "ventus-clear-button", label: "Clear", tooltiptext: "Close the tabs below that are not pinned" },
+      divider
+    );
+    periphery.insertBefore(divider, periphery.firstChild);
+    this._listen(clear, "command", () => this.clearToday());
+  }
+
+  _buildSwitcher() {
+    const container = this.$("sidebar-container");
+    if (!container) {
+      return;
+    }
+    this.updatePill = this._xul("toolbarbutton", { id: "ventus-update-pill", hidden: "true" }, container);
+    this._listen(this.updatePill, "command", () => {
+      const url = this.updatePill.getAttribute("href");
+      if (url) {
+        this.win.openTrustedLinkIn(url, "tab");
+      }
+    });
+
+    const bar = this._xul("hbox", { id: "ventus-switcher" }, container);
+    this.libraryButton = this._xul(
+      "toolbarbutton",
+      { id: "ventus-library-button", class: "ventus-bar-button", tooltiptext: "Library", type: "menu" },
+      bar
+    );
+    this.spaceList = this._xul("hbox", { id: "ventus-space-list" }, bar);
+    this.newSpaceButton = this._xul(
+      "toolbarbutton",
+      { id: "ventus-new-space-button", class: "ventus-bar-button", tooltiptext: "New Space" },
+      bar
+    );
+    this._listen(this.newSpaceButton, "command", () => this.createSpace());
+    this._listen(this.spaceList, "command", event => {
+      const id = event.target.getAttribute("space");
+      if (id) {
+        this.switchSpace(id);
+      }
+    });
+    this._listen(this.spaceList, "contextmenu", event => {
+      const id = event.target.getAttribute?.("space");
+      if (id) {
+        event.preventDefault();
+        this.openSpaceEditor(id, event.target);
+      }
+    });
+    if (!this.spacesEnabled) {
+      this.spaceList.hidden = true;
+      this.newSpaceButton.hidden = true;
+    }
+  }
+
+  _buildHotzone() {
+    const hotzone = this._html("div", { id: "ventus-hotzone" }, this.doc.body);
+    this._listen(hotzone, "mouseenter", () => this._setPeek(true));
+    this._listen(this.win, "mousemove", event => this._onMouseMove(event));
+    this._listen(this.doc, "mouseleave", () => this._schedulePeekEnd());
+  }
+
+  _buildToast() {
+    this.toast = this._html("div", { id: "ventus-toast", role: "status", hidden: "" }, this.doc.body);
+  }
+
+  showToast(message) {
+    const { toast, win } = this;
+    toast.textContent = message;
+    toast.hidden = false;
+    win.clearTimeout(this._toastTimer);
+    this._toastTimer = win.setTimeout(() => {
+      toast.hidden = true;
+    }, 1600);
+  }
+
+  /** Hide Firefox's row of sidebar tools, which lives in sidebar-main's shadow tree. */
+  async _styleSidebarMain() {
+    try {
+      await this.win.SidebarController?.promiseInitialized;
+      const sidebarMain = this.doc.querySelector("sidebar-main");
+      await sidebarMain?.updateComplete;
+      const shadow = sidebarMain?.shadowRoot;
+      if (!shadow || this._destroyed) {
+        return;
+      }
+      const sheet = new this.win.CSSStyleSheet();
+      sheet.replaceSync(SIDEBAR_MAIN_CSS);
+      shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+    } catch (error) {
+      console.error("Ventus: could not style the sidebar.", error);
+    }
+  }
+
+  /**
+   * Firefox can shrink its sidebar to a strip of icons or hide it. Ventus has its own
+   * way to hide the sidebar, so keep Firefox's shown and expanded.
+   */
+  async _keepSidebarOpen() {
+    const { win } = this;
+    const enforce = () => {
+      if (this._destroyed || this.root.hasAttribute("customizing")) {
+        return;
+      }
+      try {
+        const state = win.SidebarController?._state;
+        if (!state) {
+          return;
+        }
+        if (state.launcherVisible === false) {
+          state.launcherVisible = true;
+        }
+        if (state.launcherExpanded === false) {
+          state.launcherExpanded = true;
+        }
+      } catch (error) {
+        console.error("Ventus: could not keep the sidebar open.", error);
+      }
+    };
+    try {
+      await win.SidebarController?.promiseInitialized;
+    } catch (error) {
+      // Carry on: the observer below still applies.
+    }
+    if (this._destroyed) {
+      return;
+    }
+    enforce();
+    const container = this.$("sidebar-container");
+    const sidebarMain = this.doc.querySelector("sidebar-main");
+    const observer = new win.MutationObserver(() => win.queueMicrotask(enforce));
+    if (container) {
+      observer.observe(container, { attributes: true, attributeFilter: ["hidden"] });
+    }
+    if (sidebarMain) {
+      observer.observe(sidebarMain, { attributes: true, attributeFilter: ["expanded"] });
+    }
+    this._cleanup.push(() => observer.disconnect());
+  }
+
+  /** Publish the sidebar's width and the toolbar's height to the stylesheet. */
+  _observeMetrics() {
+    const { win, root } = this;
+    const container = this.$("sidebar-container");
+    const toolbox = this.$("navigator-toolbox");
+    const update = () => {
+      if (this._destroyed) {
+        return;
+      }
+      if (container && !this.sidebarFloats) {
+        const width = container.getBoundingClientRect().width;
+        if (width > 0) {
+          root.style.setProperty("--ventus-sidebar-width", `${width}px`);
+        }
+      }
+      if (toolbox) {
+        const height = toolbox.getBoundingClientRect().height;
+        if (height > 0) {
+          root.style.setProperty("--ventus-toolbox-height", `${height}px`);
+        }
+      }
+    };
+    const observer = new win.ResizeObserver(update);
+    if (container) {
+      observer.observe(container);
+    }
+    if (toolbox) {
+      observer.observe(toolbox);
+    }
+    this._cleanup.push(() => observer.disconnect());
+    update();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Collapsed sidebar
+  // ---------------------------------------------------------------------------
+
+  /** Whether the sidebar is out of the layout and only shown on demand. */
+  get sidebarFloats() {
+    return this.root.getAttribute("ventus-sidebar") == "collapsed" || this.root.hasAttribute("inFullscreen");
+  }
+
+  toggleSidebar() {
+    Services.prefs.setBoolPref(PREF_COLLAPSED, !Services.prefs.getBoolPref(PREF_COLLAPSED, false));
+  }
+
+  _applyCollapsed() {
+    const collapsed = Services.prefs.getBoolPref(PREF_COLLAPSED, false);
+    if (collapsed) {
+      this.root.setAttribute("ventus-sidebar", "collapsed");
+    } else {
+      this.root.removeAttribute("ventus-sidebar");
+    }
+    this._setPeek(false);
+  }
+
+  _setPeek(peek) {
+    this.win.clearTimeout(this._peekTimer);
+    this._peekTimer = null;
+    this.root.toggleAttribute("ventus-peek", peek && this.sidebarFloats);
+  }
+
+  _onMouseMove(event) {
+    if (!this.root.hasAttribute("ventus-peek")) {
+      return;
+    }
+    const container = this.$("sidebar-container");
+    const edge = container ? container.getBoundingClientRect().right + 24 : 0;
+    const rtl = this.win.RTL_UI;
+    const outside = rtl ? event.clientX < this.win.innerWidth - edge : event.clientX > edge;
+    if (outside) {
+      this._schedulePeekEnd();
+    } else if (this._peekTimer) {
+      this.win.clearTimeout(this._peekTimer);
+      this._peekTimer = null;
+    }
+  }
+
+  _schedulePeekEnd() {
+    if (!this.root.hasAttribute("ventus-peek") || this._peekTimer) {
+      return;
+    }
+    this._peekTimer = this.win.setTimeout(() => {
+      this._peekTimer = null;
+      // Stay open while a menu or panel from the sidebar is showing.
+      if (this._hasOpenPopup()) {
+        this._schedulePeekEnd();
+        return;
+      }
+      this._setPeek(false);
+    }, 250);
+  }
+
+  _hasOpenPopup() {
+    for (const popup of this.doc.querySelectorAll("menupopup, panel")) {
+      if (popup.state == "open" || popup.state == "showing") {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tabs and Spaces
+  // ---------------------------------------------------------------------------
+
+  get gBrowser() {
+    return this.win.gBrowser;
+  }
+
+  _tabValue(tab, key) {
+    try {
+      return this.win.SessionStore.getCustomTabValue(tab, key) || "";
+    } catch (error) {
+      return "";
+    }
+  }
+
+  _setTabValue(tab, key, value) {
+    try {
+      if (value) {
+        this.win.SessionStore.setCustomTabValue(tab, key, value);
+      } else {
+        this.win.SessionStore.deleteCustomTabValue(tab, key);
+      }
+    } catch (error) {
+      // The tab is not tracked by the session store (yet); the attribute still applies.
+    }
+  }
+
+  _initTabs() {
+    const { gBrowser, win } = this;
+    const container = gBrowser.tabContainer;
+    this._listen(container, "TabOpen", event => this._onTabOpen(event.target));
+    this._listen(container, "TabSelect", () => this._onTabSelect());
+    this._listen(container, "TabPinned", event => this._onTabPinned(event.target));
+    this._listen(container, "TabUnpinned", event => this._onTabUnpinned(event.target));
+    this._listen(container, "SSTabRestoring", event => this._onTabRestoring(event.target));
+    this._listen(win, "SSWindowRestored", () => this._onWindowRestored());
+
+    this.activeSpaceId = this._savedActiveSpace();
+    for (const tab of gBrowser.tabs) {
+      this._adoptTab(tab);
+    }
+    this.switchSpace(this.activeSpaceId, { force: true });
+  }
+
+  _savedActiveSpace() {
+    if (!this.spacesEnabled) {
+      return VentusSpaces.first.id;
+    }
+    let id = "";
+    try {
+      id = this.win.SessionStore.getCustomWindowValue(this.win, WINDOW_SPACE);
+    } catch (error) {
+      // Not tracked by the session store yet.
+    }
+    id ||= Services.prefs.getStringPref(PREF_LAST_SPACE, "");
+    return (VentusSpaces.get(id) ?? VentusSpaces.first).id;
+  }
+
+  spaceOf(tab) {
+    return tab.getAttribute("ventus-space") || "";
+  }
+
+  /** Give a tab its Space and pinned state, from the session store when it has them. */
+  _adoptTab(tab) {
+    let spaceId = this._tabValue(tab, TAB_SPACE);
+    if (!spaceId || !VentusSpaces.get(spaceId)) {
+      spaceId = this.activeSpaceId ?? VentusSpaces.first.id;
+      this._setTabValue(tab, TAB_SPACE, spaceId);
+    }
+    tab.setAttribute("ventus-space", spaceId);
+    tab.toggleAttribute("ventus-pinned", !tab.pinned && this._tabValue(tab, TAB_PINNED) == "1");
+  }
+
+  _onTabOpen(tab) {
+    // The session store attaches a restored tab's values right after TabOpen, in the
+    // same turn. Look once that turn is over.
+    Promise.resolve().then(() => {
+      if (this._destroyed || !tab.isConnected || tab.closing) {
+        return;
+      }
+      const known = !!this._tabValue(tab, TAB_SPACE);
+      this._adoptTab(tab);
+      if (!known) {
+        this._placeNewTab(tab);
+      }
+      if (tab.selected) {
+        // Selected before it had a Space, so _onTabSelect could not record it.
+        this.lastSelected.set(this.spaceOf(tab), tab);
+      }
+      this._applyVisibility(tab);
+    });
+  }
+
+  _onTabRestoring(tab) {
+    this._adoptTab(tab);
+    this._applyVisibility(tab);
+  }
+
+  _onWindowRestored() {
+    for (const tab of this.gBrowser.tabs) {
+      this._adoptTab(tab);
+    }
+    const selected = this.gBrowser.selectedTab;
+    const id = selected.pinned ? this._savedActiveSpace() : this.spaceOf(selected);
+    this.switchSpace(id, { force: true });
+  }
+
+  _onTabSelect() {
+    const tab = this.gBrowser.selectedTab;
+    if (tab.pinned || !this.spacesEnabled) {
+      return;
+    }
+    const spaceId = this.spaceOf(tab);
+    if (!spaceId) {
+      return;
+    }
+    this.lastSelected.set(spaceId, tab);
+    // Selecting a tab of another Space (from the list of all tabs, say) goes there.
+    if (spaceId != this.activeSpaceId && VentusSpaces.get(spaceId)) {
+      this.switchSpace(spaceId);
+    }
+  }
+
+  _onTabPinned(tab) {
+    // Favorites show in every Space.
+    tab.removeAttribute("ventus-pinned");
+    this._setTabValue(tab, TAB_PINNED, "");
+    if (tab.hidden) {
+      this.gBrowser.showTab(tab);
+    }
+  }
+
+  _onTabUnpinned(tab) {
+    tab.setAttribute("ventus-space", this.activeSpaceId);
+    this._setTabValue(tab, TAB_SPACE, this.activeSpaceId);
+    this._applyVisibility(tab);
+  }
+
+  /** Where today's tabs start: after the Favorites and the tabs pinned in a Space. */
+  _todayIndex(exceptTab = null) {
+    let index = this.gBrowser.pinnedTabCount;
+    for (const tab of this.gBrowser.tabs) {
+      if (tab != exceptTab && !tab.pinned && tab.hasAttribute("ventus-pinned")) {
+        index++;
+      }
+    }
+    return index;
+  }
+
+  _placeNewTab(tab) {
+    if (tab.pinned || tab.group || tab.splitview) {
+      return;
+    }
+    const start = this._todayIndex(tab);
+    const onTop = Services.prefs.getBoolPref(PREF_NEW_TABS_ON_TOP, true);
+    // Never leave a new tab among the pinned ones, where the divider would be wrong.
+    if (onTop ? tab._tPos != start : tab._tPos < start) {
+      this.gBrowser.moveTabTo(tab, { tabIndex: start });
+    }
+  }
+
+  /** Show or hide one tab according to the active Space. */
+  _applyVisibility(tab) {
+    if (!this.spacesEnabled || tab.pinned || tab.closing) {
+      return;
+    }
+    if (this.spaceOf(tab) == this.activeSpaceId) {
+      if (tab.hidden) {
+        this.gBrowser.showTab(tab);
+      }
+    } else if (!tab.selected) {
+      this.gBrowser.hideTab(tab, HIDDEN_BY);
+    }
+  }
+
+  tabsInSpace(spaceId) {
+    return this.gBrowser.tabs.filter(tab => !tab.pinned && !tab.closing && this.spaceOf(tab) == spaceId);
+  }
+
+  /**
+   * Make a Space the active one in this window: show its tabs, select one of them
+   * (opening a new tab if it has none) and hide the tabs of the other Spaces.
+   */
+  switchSpace(spaceId, { force = false } = {}) {
+    const space = VentusSpaces.get(spaceId) ?? VentusSpaces.first;
+    if (space.id == this.activeSpaceId && !force) {
+      return;
+    }
+    const { gBrowser } = this;
+    this.activeSpaceId = space.id;
+
+    if (this.spacesEnabled) {
+      try {
+        this.win.SessionStore.setCustomWindowValue(this.win, WINDOW_SPACE, space.id);
+      } catch (error) {
+        // Not tracked by the session store yet; the pref below still remembers.
+      }
+      Services.prefs.setStringPref(PREF_LAST_SPACE, space.id);
+
+      const tabs = this.tabsInSpace(space.id);
+      for (const tab of tabs) {
+        if (tab.hidden) {
+          gBrowser.showTab(tab);
+        }
+      }
+      const current = gBrowser.selectedTab;
+      if (!current.pinned && this.spaceOf(current) != space.id) {
+        let target = this.lastSelected.get(space.id);
+        if (!target?.isConnected || target.closing || target.pinned || this.spaceOf(target) != space.id) {
+          target = tabs[0];
+        }
+        if (!target) {
+          target = gBrowser.addTrustedTab(this.win.BROWSER_NEW_TAB_URL, { skipAnimation: true });
+          this._adoptTab(target);
+        }
+        gBrowser.selectedTab = target;
+      }
+      for (const tab of gBrowser.tabs) {
+        this._applyVisibility(tab);
+      }
+    }
+    this._updateSpaceUI();
+  }
+
+  switchSpaceByOffset(offset) {
+    const spaces = VentusSpaces.all;
+    const index = spaces.findIndex(space => space.id == this.activeSpaceId);
+    if (index != -1 && spaces.length > 1) {
+      this.switchSpace(spaces[(index + offset + spaces.length) % spaces.length].id);
+    }
+  }
+
+  createSpace() {
+    if (!this.spacesEnabled) {
+      return null;
+    }
+    const space = VentusSpaces.create();
+    if (!space) {
+      this.showToast(`You can have up to ${VentusSpaces.MAX_SPACES} Spaces`);
+      return null;
+    }
+    this.switchSpace(space.id);
+    this.openSpaceEditor(space.id, this.spaceHeader ?? this.newSpaceButton);
+    return space;
+  }
+
+  deleteSpace(spaceId) {
+    const fallback = VentusSpaces.all.find(space => space.id != spaceId);
+    if (!fallback || !VentusSpaces.get(spaceId)) {
+      return;
+    }
+    // Tabs are not closed with their Space; they move to a remaining one.
+    // Every window does this in _onSpacesChanged once the Space is gone.
+    VentusSpaces.remove(spaceId);
+  }
+
+  moveTabToSpace(tab, spaceId) {
+    if (tab.pinned || !VentusSpaces.get(spaceId) || this.spaceOf(tab) == spaceId) {
+      return;
+    }
+    if (tab.selected) {
+      // The selected tab cannot be hidden. Pick another tab of this Space first.
+      const others = this.tabsInSpace(this.activeSpaceId).filter(other => other != tab);
+      const next = others[0] ?? this.gBrowser.addTrustedTab(this.win.BROWSER_NEW_TAB_URL, { skipAnimation: true });
+      this._adoptTab(next);
+      this.lastSelected.delete(this.activeSpaceId);
+      tab.setAttribute("ventus-space", spaceId);
+      this._setTabValue(tab, TAB_SPACE, spaceId);
+      this.gBrowser.selectedTab = next;
+    } else {
+      tab.setAttribute("ventus-space", spaceId);
+      this._setTabValue(tab, TAB_SPACE, spaceId);
+    }
+    this._applyVisibility(tab);
+  }
+
+  /** Pin a tab in its Space, or unpin it. */
+  setPinnedInSpace(tab, pinned) {
+    if (tab.pinned || tab.hasAttribute("ventus-pinned") == pinned) {
+      return;
+    }
+    const index = this._todayIndex(tab);
+    tab.toggleAttribute("ventus-pinned", pinned);
+    this._setTabValue(tab, TAB_PINNED, pinned ? "1" : "");
+    // Pinning appends to the pinned tabs; unpinning puts the tab first among today's.
+    this.gBrowser.moveTabTo(tab, { tabIndex: index, forceUngrouped: true });
+  }
+
+  /** Close the unpinned tabs of the active Space. */
+  clearToday() {
+    const tabs = this.tabsInSpace(this.activeSpaceId).filter(tab => !tab.hasAttribute("ventus-pinned"));
+    if (tabs.length) {
+      this.gBrowser.removeTabs(tabs, { animate: false });
+    }
+  }
+
+  /**
+   * Close tabs that have not been looked at for a while. They stay in "Reopen Closed
+   * Tab" and in History. Favorites, pinned tabs, the selected tab, tabs playing sound
+   * and tabs that may hold unsaved work are left alone.
+   */
+  archiveStaleTabs(now = Date.now()) {
+    const hours = Services.prefs.getIntPref(PREF_ARCHIVE_HOURS, 0);
+    if (hours <= 0 || this.isPrivate) {
+      return 0;
+    }
+    const cutoff = now - hours * 3600 * 1000;
+    const stale = this.gBrowser.tabs.filter(
+      tab =>
+        !tab.pinned &&
+        !tab.selected &&
+        !tab.closing &&
+        !tab.multiselected &&
+        !tab.hasAttribute("ventus-pinned") &&
+        !tab.soundPlaying &&
+        !tab.hasAttribute("pictureinpicture") &&
+        !tab.linkedBrowser?.hasBeforeUnload &&
+        !tab.linkedBrowser?._sharingState?.webRTC?.sharing &&
+        tab.lastAccessed < cutoff
+    );
+    for (const tab of stale) {
+      this.gBrowser.removeTab(tab, { animate: false });
+    }
+    return stale.length;
+  }
+
+  _onSpacesChanged() {
+    if (!this.spacesEnabled) {
+      return;
+    }
+    // Tabs whose Space was deleted move to the first Space.
+    for (const tab of this.gBrowser.tabs) {
+      if (!tab.pinned && !VentusSpaces.get(this.spaceOf(tab))) {
+        const id = VentusSpaces.first.id;
+        tab.setAttribute("ventus-space", id);
+        this._setTabValue(tab, TAB_SPACE, id);
+      }
+    }
+    if (!VentusSpaces.get(this.activeSpaceId)) {
+      this.switchSpace(VentusSpaces.first.id, { force: true });
+      return;
+    }
+    for (const tab of this.gBrowser.tabs) {
+      this._applyVisibility(tab);
+    }
+    this._updateSpaceUI();
+  }
+
+  _updateSpaceUI() {
+    const space = VentusSpaces.get(this.activeSpaceId) ?? VentusSpaces.first;
+    if (this.spacesEnabled) {
+      this.root.style.setProperty("--ventus-hue", String(space.hue));
+    }
+    if (this.spaceHeader) {
+      const [icon, name] = this.spaceHeader.children;
+      icon.setAttribute("value", this.spacesEnabled ? space.icon : "\u{1F576}\u{FE0F}");
+      name.setAttribute("value", this.spacesEnabled ? space.name : "Private");
+      this.spaceHeader.toggleAttribute("isolated", this.spacesEnabled && space.isolated);
+    }
+    if (this.spaceList && this.spacesEnabled) {
+      const buttons = VentusSpaces.all.map(entry => {
+        const button = this._xul("toolbarbutton", {
+          class: "ventus-bar-button ventus-space-button",
+          space: entry.id,
+          label: entry.icon,
+          tooltiptext: entry.name,
+          "aria-label": entry.name,
+        });
+        button.toggleAttribute("active", entry.id == space.id);
+        return button;
+      });
+      this.spaceList.replaceChildren(...buttons);
+      this.newSpaceButton.hidden = VentusSpaces.all.length >= VentusSpaces.MAX_SPACES;
+    }
+    if (this.editingSpaceId && this.spacePanel?.state == "open") {
+      this._fillSpaceEditor();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Space editor
+  // ---------------------------------------------------------------------------
+
+  _buildSpacePanel() {
+    const popupSet = this.$("mainPopupSet");
+    if (!popupSet) {
+      return;
+    }
+    const panel = this._xul("panel", { id: "ventus-space-panel", type: "arrow", orient: "vertical" }, popupSet);
+    const editor = this._html("div", { class: "ventus-editor" }, panel);
+
+    const name = this._html(
+      "input",
+      { class: "ventus-editor-name", type: "text", maxlength: "40", "aria-label": "Space name", placeholder: "Space name" },
+      editor
+    );
+    const icons = this._html("div", { class: "ventus-editor-row", role: "group", "aria-label": "Icon" }, editor);
+    for (const icon of VentusSpaces.ICONS) {
+      const button = this._html("button", { class: "ventus-editor-choice", type: "button", "data-icon": icon }, icons);
+      button.textContent = icon;
+    }
+    const hues = this._html("div", { class: "ventus-editor-row", role: "group", "aria-label": "Colour" }, editor);
+    for (const hue of VentusSpaces.HUES) {
+      const button = this._html(
+        "button",
+        { class: "ventus-editor-choice ventus-editor-swatch", type: "button", "data-hue": String(hue), "aria-label": `Colour ${hue}` },
+        hues
+      );
+      button.style.setProperty("--swatch-hue", String(hue));
+    }
+    const isolateLabel = this._html("label", { class: "ventus-editor-isolate" }, editor);
+    const isolate = this._html("input", { type: "checkbox" }, isolateLabel);
+    this._html("span", {}, isolateLabel).textContent =
+      "Keep cookies and logins in this Space separate from other Spaces (new tabs only)";
+    const actions = this._html("div", { class: "ventus-editor-actions" }, editor);
+    const remove = this._html("button", { class: "ventus-editor-delete", type: "button" }, actions);
+    remove.textContent = "Delete Space";
+    const done = this._html("button", { class: "ventus-editor-done", type: "button" }, actions);
+    done.textContent = "Done";
+
+    this.spacePanel = panel;
+    this.spaceEditor = { name, icons, hues, isolate, remove };
+
+    const change = changes => {
+      if (this.editingSpaceId) {
+        VentusSpaces.update(this.editingSpaceId, changes);
+      }
+    };
+    this._listen(name, "change", () => change({ name: name.value }));
+    this._listen(name, "keydown", event => {
+      if (event.key == "Enter") {
+        change({ name: name.value });
+        panel.hidePopup();
+      }
+    });
+    this._listen(icons, "click", event => {
+      const icon = event.target.closest("[data-icon]")?.dataset.icon;
+      if (icon) {
+        change({ icon });
+      }
+    });
+    this._listen(hues, "click", event => {
+      const hue = event.target.closest("[data-hue]")?.dataset.hue;
+      if (hue) {
+        change({ hue: Number(hue) });
+      }
+    });
+    this._listen(isolate, "change", () => change({ isolated: isolate.checked }));
+    this._listen(done, "click", () => {
+      change({ name: name.value });
+      panel.hidePopup();
+    });
+    this._listen(remove, "click", () => {
+      const id = this.editingSpaceId;
+      panel.hidePopup();
+      this.deleteSpace(id);
+    });
+    this._listen(panel, "popuphidden", event => {
+      if (event.target == panel) {
+        // Keep a name that was typed but not confirmed.
+        if (this.editingSpaceId && VentusSpaces.get(this.editingSpaceId)) {
+          change({ name: name.value });
+        }
+        this.editingSpaceId = null;
+      }
+    });
+  }
+
+  openSpaceEditor(spaceId, anchor) {
+    if (!this.spacePanel || !VentusSpaces.get(spaceId)) {
+      return;
+    }
+    this.editingSpaceId = spaceId;
+    this._fillSpaceEditor();
+    this.spacePanel.openPopup(anchor, "after_start", 0, 0, false, false);
+    this.win.setTimeout(() => this.spaceEditor.name.select(), 0);
+  }
+
+  _fillSpaceEditor() {
+    const space = VentusSpaces.get(this.editingSpaceId);
+    if (!space) {
+      this.spacePanel.hidePopup();
+      return;
+    }
+    const { name, icons, hues, isolate, remove } = this.spaceEditor;
+    if (this.doc.activeElement != name) {
+      name.value = space.name;
+    }
+    for (const button of icons.children) {
+      button.setAttribute("aria-pressed", String(button.dataset.icon == space.icon));
+    }
+    for (const button of hues.children) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.hue) == space.hue));
+    }
+    isolate.checked = space.isolated;
+    remove.hidden = VentusSpaces.all.length <= 1;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Menus
+  // ---------------------------------------------------------------------------
+
+  _buildLibraryMenu() {
+    const button = this.libraryButton;
+    if (!button) {
+      return;
+    }
+    const { win } = this;
+    const popup = this._xul("menupopup", { id: "ventus-library-menu" }, button);
+    const item = (label, run) => {
+      const element = this._xul("menuitem", { label }, popup);
+      this._listen(element, "command", event => {
+        event.stopPropagation();
+        try {
+          run();
+        } catch (error) {
+          console.error(error);
+        }
+      });
+      return element;
+    };
+    item("History", () => win.SidebarController.toggle("viewHistorySidebar"));
+    item("Bookmarks", () => win.SidebarController.toggle("viewBookmarksSidebar"));
+    item("Downloads", () => win.BrowserCommands.downloadsUI());
+    item("Reopen Closed Tab", () => win.SessionWindowUI.undoCloseTab(win));
+    this._xul("menuseparator", {}, popup);
+
+    const archiveMenu = this._xul("menu", { label: "Archive Tabs After" }, popup);
+    const archivePopup = this._xul("menupopup", {}, archiveMenu);
+    for (const [hours, label] of ARCHIVE_CHOICES) {
+      const choice = this._xul("menuitem", { label, type: "radio", name: "ventus-archive", value: String(hours) }, archivePopup);
+      this._listen(choice, "command", event => {
+        event.stopPropagation();
+        Services.prefs.setIntPref(PREF_ARCHIVE_HOURS, hours);
+      });
+    }
+    this._listen(archivePopup, "popupshowing", event => {
+      event.stopPropagation();
+      const current = String(Services.prefs.getIntPref(PREF_ARCHIVE_HOURS, 0));
+      for (const choice of archivePopup.children) {
+        if (choice.getAttribute("value") == current) {
+          choice.setAttribute("checked", "true");
+        } else {
+          choice.removeAttribute("checked");
+        }
+      }
+    });
+
+    const onTop = item("New Tabs Open at the Top", () =>
+      Services.prefs.setBoolPref(PREF_NEW_TABS_ON_TOP, !Services.prefs.getBoolPref(PREF_NEW_TABS_ON_TOP, true))
+    );
+    onTop.setAttribute("type", "checkbox");
+    this._listen(popup, "popupshowing", event => {
+      if (event.target != popup) {
+        return;
+      }
+      if (Services.prefs.getBoolPref(PREF_NEW_TABS_ON_TOP, true)) {
+        onTop.setAttribute("checked", "true");
+      } else {
+        onTop.removeAttribute("checked");
+      }
+    });
+    this._xul("menuseparator", {}, popup);
+    item("Extensions and Themes", () => win.BrowserAddonUI.openAddonsMgr());
+    item("Settings", () => win.openPreferences());
+  }
+
+  _buildTabContextMenu() {
+    const menu = this.$("tabContextMenu");
+    if (!menu) {
+      return;
+    }
+    const anchor = this.$("context_pinTab") ?? menu.firstElementChild;
+    const pin = this._xul("menuitem", { id: "ventus-context-pin" });
+    const move = this._xul("menu", { id: "ventus-context-move", label: "Move to Space" });
+    const movePopup = this._xul("menupopup", {}, move);
+    menu.insertBefore(move, anchor);
+    menu.insertBefore(pin, move);
+    this._cleanup.push(() => {
+      pin.remove();
+      move.remove();
+    });
+
+    const contextTabs = () => {
+      const tab = this.win.TabContextMenu?.contextTab;
+      if (!tab || !this.gBrowser.isTab?.(tab)) {
+        return [];
+      }
+      return tab.multiselected ? this.gBrowser.selectedTabs : [tab];
+    };
+
+    this._listen(menu, "popupshowing", event => {
+      if (event.target != menu) {
+        return;
+      }
+      const tabs = contextTabs().filter(tab => !tab.pinned);
+      pin.hidden = !tabs.length;
+      move.hidden = !tabs.length || !this.spacesEnabled || VentusSpaces.all.length < 2;
+      if (tabs.length) {
+        const pinned = tabs.every(tab => tab.hasAttribute("ventus-pinned"));
+        pin.setAttribute("label", pinned ? "Unpin from Space" : "Pin in This Space");
+        pin.toggleAttribute("ventus-unpin", pinned);
+      }
+      movePopup.replaceChildren(
+        ...VentusSpaces.all.map(space => {
+          const item = this._xul("menuitem", { label: `${space.icon}  ${space.name}`, space: space.id });
+          if (tabs.every(tab => this.spaceOf(tab) == space.id)) {
+            item.setAttribute("disabled", "true");
+          }
+          return item;
+        })
+      );
+    });
+    this._listen(pin, "command", () => {
+      const pinned = !pin.hasAttribute("ventus-unpin");
+      for (const tab of contextTabs()) {
+        this.setPinnedInSpace(tab, pinned);
+      }
+    });
+    this._listen(movePopup, "command", event => {
+      const spaceId = event.target.getAttribute("space");
+      for (const tab of contextTabs()) {
+        this.moveTabToSpace(tab, spaceId);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // New tabs: container isolation and the command bar
+  // ---------------------------------------------------------------------------
+
+  /**
+   * In an isolated Space, open new tabs in the Space's container. Tabs the session
+   * store is restoring, tabs with an explicit container and tabs tied to an opener
+   * are left as they are.
+   */
+  _wrapAddTab() {
+    const { gBrowser } = this;
+    const original = gBrowser.addTab;
+    if (typeof original != "function") {
+      return;
+    }
+    const self = this;
+    const wrapped = function (uri, options, ...rest) {
+      try {
+        if (
+          self.spacesEnabled &&
+          typeof uri == "string" &&
+          !options?.userContextId &&
+          !options?.openWindowInfo &&
+          !options?.createLazyBrowser
+        ) {
+          const userContextId = VentusSpaces.userContextIdFor(self.activeSpaceId);
+          if (userContextId) {
+            options = { ...options, userContextId };
+          }
+        }
+      } catch (error) {
+        console.error(error);
+      }
+      return original.call(this, uri, options, ...rest);
+    };
+    gBrowser.addTab = wrapped;
+    this._cleanup.push(() => {
+      if (gBrowser.addTab == wrapped) {
+        delete gBrowser.addTab;
+      }
+    });
+  }
+
+  /**
+   * The address field doubles as Arc's command bar. "New Tab" opens it empty, and the
+   * tab is only created once something is chosen.
+   */
+  _initCommandBar() {
+    const { win } = this;
+    const urlbar = win.gURLBar;
+    if (!urlbar) {
+      return;
+    }
+    const original = urlbar._whereToOpen;
+    if (typeof original == "function") {
+      const self = this;
+      urlbar._whereToOpen = function (event) {
+        const where = original.call(this, event);
+        return self._newTabMode && where == "current" ? "tab" : where;
+      };
+      this._cleanup.push(() => delete urlbar._whereToOpen);
+      this._canDeferNewTab = true;
+    }
+
+    const command = this.$("cmd_newNavigatorTab");
+    this._listen(command, "command", event => {
+      if (this.openCommandBar({ newTab: true })) {
+        // Keep Firefox's handler, on the command set, from opening a blank tab.
+        event.stopPropagation();
+      }
+    });
+
+    this._listen(urlbar, "blur", () => this._endNewTabMode(), true);
+    this._listen(this.gBrowser.tabContainer, "TabSelect", () => this._endNewTabMode(false));
+  }
+
+  /** Returns true if the command bar took the request. */
+  openCommandBar({ newTab = false } = {}) {
+    const urlbar = this.win.gURLBar;
+    if (!urlbar || this.root.hasAttribute("customizing")) {
+      return false;
+    }
+    if (!newTab) {
+      urlbar.select();
+      return true;
+    }
+    if (!this._canDeferNewTab || !Services.prefs.getBoolPref(PREF_COMMAND_BAR_NEW_TAB, true)) {
+      return false;
+    }
+    this._newTabMode = true;
+    urlbar.toggleAttribute("ventus-new-tab", true);
+    urlbar.search("");
+    return true;
+  }
+
+  _endNewTabMode(revert = true) {
+    if (!this._newTabMode) {
+      return;
+    }
+    this._newTabMode = false;
+    const urlbar = this.win.gURLBar;
+    urlbar.removeAttribute("ventus-new-tab");
+    if (revert) {
+      // Put the current page's address back in the pill.
+      this.win.setTimeout(() => {
+        if (!urlbar.focused) {
+          urlbar.handleRevert();
+        }
+      }, 0);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shortcuts
+  // ---------------------------------------------------------------------------
+
+  _initShortcuts() {
+    // Capturing on the window sees a key before the page and before Firefox's own
+    // shortcuts, so these win where they overlap (Save Page, Inspector).
+    this._listen(this.win, "keydown", event => this._onKeyDown(event), true);
+  }
+
+  _onKeyDown(event) {
+    if (event.defaultPrevented || !Services.prefs.getBoolPref(PREF_SHORTCUTS, true)) {
+      return;
+    }
+    const accel = IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    const key = event.key.toLowerCase();
+    let handled = true;
+
+    if (accel && !event.altKey && !event.shiftKey && key == "s") {
+      this.toggleSidebar();
+    } else if (accel && !event.altKey && event.shiftKey && key == "c") {
+      this.copyCurrentUrl();
+    } else if (this.spacesEnabled && this._spaceModifier(event) && /^Digit[1-9]$/.test(event.code)) {
+      const space = VentusSpaces.all[Number(event.code.slice(5)) - 1];
+      if (space) {
+        this.switchSpace(space.id);
+      }
+    } else if (this.spacesEnabled && this._spaceArrowModifier(event) && (key == "arrowleft" || key == "arrowright")) {
+      const forward = (key == "arrowright") != this.win.RTL_UI;
+      this.switchSpaceByOffset(forward ? 1 : -1);
+    } else {
+      handled = false;
+    }
+    if (handled) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  /** Control+digit on macOS, Alt+digit elsewhere. */
+  _spaceModifier(event) {
+    return IS_MAC
+      ? event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+      : event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+  }
+
+  /** Command+Control+arrow on macOS, Control+Alt+arrow elsewhere. */
+  _spaceArrowModifier(event) {
+    return IS_MAC
+      ? event.metaKey && event.ctrlKey && !event.altKey && !event.shiftKey
+      : event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey;
+  }
+
+  copyCurrentUrl() {
+    const uri = this.gBrowser.currentURI;
+    if (!uri || uri.spec == "about:blank") {
+      return;
+    }
+    Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(uri.displaySpec);
+    this.showToast("Link copied");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Update notice
+  // ---------------------------------------------------------------------------
+
+  showUpdate(update) {
+    if (!this.updatePill) {
+      return;
+    }
+    if (!update) {
+      this.updatePill.hidden = true;
+      return;
+    }
+    this.updatePill.setAttribute("label", `Update available: ${update.version}`);
+    this.updatePill.setAttribute("tooltiptext", "Open the download page");
+    this.updatePill.setAttribute("href", update.url);
+    this.updatePill.hidden = false;
+  }
+}

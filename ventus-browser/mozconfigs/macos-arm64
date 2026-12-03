@@ -1,0 +1,6 @@
+# macOS on Apple silicon. Cross-compiled on Linux, as Mozilla's own macOS builds are.
+ac_add_options --target=aarch64-apple-darwin
+
+# A plain archive of Ventus.app. The disk image is made afterwards on a Mac
+# (scripts/package-macos.sh), where the app can be signed first.
+export MOZ_PKG_FORMAT=TGZ

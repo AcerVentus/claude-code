@@ -1,0 +1,238 @@
+name: Ventus build
+
+# Builds the Ventus browser (ventus-browser/) for Windows and macOS from Mozilla's
+# Firefox source, tests the results on real Windows and macOS machines, and, on the
+# main branch, publishes them as a release.
+#
+# Runs when something that goes into the browser changes, when the daily update job
+# (ventus-upstream-sync.yml) has moved to a new Firefox release, and on request.
+
+on:
+  push:
+    paths:
+      - "ventus-browser/upstream.json"
+      - "ventus-browser/brand.json"
+      - "ventus-browser/src/**"
+      - "ventus-browser/prefs/**"
+      - "ventus-browser/policies/**"
+      - "ventus-browser/branding/**"
+      - "ventus-browser/mozconfigs/**"
+      - "ventus-browser/scripts/build.sh"
+      - "ventus-browser/scripts/integrate.py"
+      - "ventus-browser/scripts/package-macos.sh"
+      - ".github/workflows/ventus-build.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build. Defaults to the one the workflow runs on.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ventus-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify against the pinned Firefox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Verify
+        run: ventus-browser/scripts/verify.sh "$RUNNER_TEMP/ventus"
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: verify
+    runs-on: ubuntu-24.04
+    # GitHub stops a job after six hours. A build takes most of that on a standard
+    # four-core runner.
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows-x64, macos-arm64, macos-x64]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Make room on the disk
+        run: |
+          # The build needs about 45 GB. Remove toolchains this job does not use and
+          # build on whichever disk then has the most space.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          work=/mnt/ventus
+          if [ "$(df --output=avail /mnt 2>/dev/null | tail -1 || echo 0)" -lt "$(df --output=avail / | tail -1)" ]; then
+            work="$HOME/ventus"
+          fi
+          sudo mkdir -p "$work"
+          sudo chown "$(id -u):$(id -g)" "$work"
+          echo "VENTUS_WORK=$work" >> "$GITHUB_ENV"
+          df -h / /mnt || true
+
+      - name: Safe Browsing key
+        # Optional. Google Safe Browsing needs an API key; see ventus-browser/README.md.
+        env:
+          SAFEBROWSING_KEY: ${{ secrets.VENTUS_SAFEBROWSING_API_KEY }}
+        run: |
+          if [ -n "$SAFEBROWSING_KEY" ]; then
+            umask 077
+            printf '%s\n' "$SAFEBROWSING_KEY" > "$RUNNER_TEMP/safebrowsing.key"
+            echo "VENTUS_SAFEBROWSING_KEYFILE=$RUNNER_TEMP/safebrowsing.key" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No VENTUS_SAFEBROWSING_API_KEY secret: building without Google Safe Browsing."
+          fi
+
+      - name: Build
+        run: ventus-browser/scripts/build.sh "${{ matrix.target }}" "$VENTUS_WORK"
+
+      - name: Remove the Safe Browsing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/safebrowsing.key"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ventus-build-${{ matrix.target }}
+          path: ${{ env.VENTUS_WORK }}/out/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  windows:
+    name: Test on Windows
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ventus-build-windows-x64
+          path: dist
+      - name: Unpack
+        shell: bash
+        run: |
+          mkdir app
+          unzip -q dist/ventus-*-windows-x64.zip -d app
+          test -f app/ventus/ventus.exe
+      - name: Interface tests
+        shell: bash
+        env:
+          VENTUS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: |
+          export VENTUS_BINARY="$PWD/app/ventus/ventus.exe"
+          python ventus-browser/tests/test_ui.py
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ventus-screenshots-windows
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ventus-release-windows-x64
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  macos:
+    name: Sign, package and test on macOS (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            runner: macos-15
+          - target: macos-x64
+            runner: macos-15-intel
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ventus-build-${{ matrix.target }}
+          path: dist
+      - name: Sign and make the disk image
+        run: ventus-browser/scripts/package-macos.sh dist/ventus-*-${{ matrix.target }}.tar.gz "$RUNNER_TEMP/out"
+      - name: Interface tests
+        env:
+          VENTUS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: |
+          binary="$(find "$RUNNER_TEMP/out/app" -path '*.app/Contents/MacOS/ventus' -type f | head -1)"
+          test -n "$binary"
+          VENTUS_BINARY="$binary" python3 ventus-browser/tests/test_ui.py
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ventus-screenshots-${{ matrix.target }}
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ventus-release-${{ matrix.target }}
+          path: ${{ runner.temp }}/out/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    name: Publish the release
+    needs: [windows, macos]
+    # Releases come from the main branch only. Other branches stop at the tested
+    # packages, which stay downloadable from the workflow run for 14 days.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ventus-release-*
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          info="$(python3 ventus-browser/scripts/upstream.py info)"
+          tag="$(sed -n 's/^tag=//p' <<<"$info")"
+          version="$(sed -n 's/^ventus_version=//p' <<<"$info")"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::warning::Release $tag already exists, so nothing was published. To release this change, run ventus-browser/scripts/upstream.py bump-build and push."
+            exit 0
+          fi
+          (cd dist && sha256sum ventus-* > SHA256SUMS && cat SHA256SUMS)
+          python3 ventus-browser/scripts/upstream.py release-notes > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" dist/* --title "Ventus $version" \
+            --notes-file "$RUNNER_TEMP/notes.md" --target "$(git rev-parse HEAD)"

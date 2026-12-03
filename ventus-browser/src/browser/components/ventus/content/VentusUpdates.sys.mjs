@@ -1,0 +1,148 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/**
+ * Tells the user when a newer Ventus build has been published.
+ *
+ * Ventus does not use Mozilla's update servers, which only serve Firefox. Instead it
+ * asks the release feed of the Ventus repository (ventus.update.url, a GitHub
+ * "list releases" API address) once a day and compares the newest Ventus release in
+ * it with this build (ventus.build.version, set when the browser is built). Nothing is
+ * downloaded or installed here: the notice links to the release page.
+ *
+ * The request carries no cookies and no identifiers.
+ */
+
+const PREF_ENABLED = "ventus.update.enabled";
+const PREF_URL = "ventus.update.url";
+const PREF_BUILD = "ventus.build.version";
+const PREF_LAST_CHECK = "ventus.update.lastCheck";
+const PREF_LAST_FOUND = "ventus.update.lastFound";
+
+const CHECK_INTERVAL_S = 24 * 60 * 60;
+const RETRY_INTERVAL_MS = 60 * 60 * 1000;
+const STARTUP_DELAY_MS = 30 * 1000;
+
+/** Ventus releases are tagged "ventus-v153.8.0-2". The repository may hold other tags. */
+const TAG_PREFIX = "ventus-v";
+
+/**
+ * Ventus versions look like "153.8.0-2": the Firefox version it is built from (without
+ * the "esr" suffix), then a build number that restarts at 1 for each Firefox version.
+ */
+export function parseVersion(text) {
+  const match = /^v?(\d+(?:\.\d+){1,3})(?:esr)?-(\d{1,6})$/.exec(String(text ?? "").trim());
+  return match ? { firefox: match[1], build: Number(match[2]) } : null;
+}
+
+/** Negative, zero or positive, like a sort comparator. Unparseable versions sort first. */
+export function compareVersions(a, b) {
+  const left = parseVersion(a);
+  const right = parseVersion(b);
+  if (!left || !right) {
+    return (left ? 1 : 0) - (right ? 1 : 0);
+  }
+  return Services.vc.compare(left.firefox, right.firefox) || left.build - right.build;
+}
+
+/**
+ * The newest published Ventus release in a GitHub "list releases" response, as
+ * { version, url }, or null.
+ */
+export function newestRelease(releases) {
+  let newest = null;
+  for (const release of Array.isArray(releases) ? releases : []) {
+    const tag = String(release?.tag_name ?? "");
+    if (!tag.startsWith(TAG_PREFIX) || release.draft || release.prerelease) {
+      continue;
+    }
+    const version = tag.slice(TAG_PREFIX.length);
+    const url = safeReleaseUrl(release.html_url);
+    if (parseVersion(version) && url && (!newest || compareVersions(version, newest.version) > 0)) {
+      newest = { version, url };
+    }
+  }
+  return newest;
+}
+
+/** A release page is only ever opened on GitHub, whatever the feed says. */
+function safeReleaseUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol == "https:" && parsed.hostname == "github.com" ? parsed.href : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+export const VentusUpdates = {
+  /** The newer release, as { version, url }, or null. */
+  available: null,
+
+  _listener: null,
+  _timer: null,
+
+  start(listener) {
+    this._listener = listener;
+    const current = Services.prefs.getStringPref(PREF_BUILD, "");
+    if (!parseVersion(current)) {
+      // A development build: there is nothing to compare against.
+      return;
+    }
+    // Show a release found on an earlier run straight away.
+    try {
+      const found = JSON.parse(Services.prefs.getStringPref(PREF_LAST_FOUND, "null"));
+      if (found && compareVersions(found.version, current) > 0 && safeReleaseUrl(found.url)) {
+        this.available = { version: String(found.version), url: safeReleaseUrl(found.url) };
+      }
+    } catch (error) {
+      // Ignore a damaged pref; the next check rewrites it.
+    }
+    this._timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
+    this._timer.initWithCallback(() => this._tick(), STARTUP_DELAY_MS, Ci.nsITimer.TYPE_ONE_SHOT);
+  },
+
+  async _tick() {
+    const now = Math.floor(Date.now() / 1000);
+    const last = Services.prefs.getIntPref(PREF_LAST_CHECK, 0);
+    if (now - last >= CHECK_INTERVAL_S || last > now) {
+      await this.check();
+    }
+    this._timer.initWithCallback(() => this._tick(), RETRY_INTERVAL_MS, Ci.nsITimer.TYPE_ONE_SHOT);
+  },
+
+  /** Ask the release feed now. Resolves to the newer release or null. */
+  async check() {
+    const current = Services.prefs.getStringPref(PREF_BUILD, "");
+    const feed = Services.prefs.getStringPref(PREF_URL, "");
+    if (!Services.prefs.getBoolPref(PREF_ENABLED, true) || !parseVersion(current) || !feed.startsWith("https://")) {
+      return null;
+    }
+    Services.prefs.setIntPref(PREF_LAST_CHECK, Math.floor(Date.now() / 1000));
+    try {
+      const response = await fetch(feed, {
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        headers: { Accept: "application/vnd.github+json" },
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const newest = newestRelease(await response.json());
+      if (newest && compareVersions(newest.version, current) > 0) {
+        this.available = newest;
+        Services.prefs.setStringPref(PREF_LAST_FOUND, JSON.stringify(this.available));
+      } else {
+        this.available = null;
+        Services.prefs.clearUserPref(PREF_LAST_FOUND);
+      }
+    } catch (error) {
+      console.warn("Ventus: could not check for updates.", error);
+      return this.available;
+    }
+    this._listener?.(this.available);
+    return this.available;
+  },
+};

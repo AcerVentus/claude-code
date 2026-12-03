@@ -1,0 +1,873 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* Ventus window layout.
+ *
+ * Firefox draws a toolbar across the top of the window and, with vertical tabs on, a
+ * tab sidebar under it. Ventus keeps Firefox's elements where they are in the document
+ * and moves them with CSS: the toolbar is laid over the top of the sidebar, the page
+ * becomes a rounded card beside it, and the address bar turns into a floating command
+ * bar while it has focus. Every rule is scoped to :root[ventus], which
+ * VentusGlue.beforeLayout sets on full browser windows only (not on popups).
+ *
+ * VentusWindow keeps these custom properties up to date on :root:
+ *   --ventus-hue              the active Space's colour, as an OKLCH hue angle
+ *   --ventus-sidebar-width    the sidebar's current width
+ *   --ventus-toolbox-height   the height of the toolbar laid over the sidebar
+ */
+
+:root[ventus] {
+  --ventus-hue: 265;
+  --ventus-sidebar-width: 250px;
+  --ventus-toolbox-height: 84px;
+  --ventus-gap: 8px;
+  --ventus-radius: 10px;
+  /* Space above the page card. Windows and Linux need room for the caption buttons. */
+  --ventus-top-gap: var(--ventus-gap);
+  --ventus-window-controls-width: 0px;
+
+  --ventus-bg: light-dark(oklch(0.925 0.04 var(--ventus-hue)), oklch(0.235 0.035 var(--ventus-hue)));
+  --ventus-bg-strong: light-dark(oklch(0.885 0.055 var(--ventus-hue)), oklch(0.2 0.04 var(--ventus-hue)));
+  --ventus-fg: light-dark(oklch(0.27 0.035 var(--ventus-hue)), oklch(0.93 0.02 var(--ventus-hue)));
+  --ventus-fg-muted: light-dark(oklch(0.47 0.035 var(--ventus-hue)), oklch(0.74 0.03 var(--ventus-hue)));
+  --ventus-hover: light-dark(oklch(0.27 0.05 var(--ventus-hue) / 0.08), oklch(1 0 0 / 0.08));
+  --ventus-active: light-dark(oklch(0.27 0.05 var(--ventus-hue) / 0.14), oklch(1 0 0 / 0.14));
+  --ventus-selected: light-dark(oklch(1 0 0 / 0.92), oklch(1 0 0 / 0.16));
+  --ventus-field: light-dark(oklch(0.27 0.05 var(--ventus-hue) / 0.09), oklch(1 0 0 / 0.1));
+  --ventus-line: light-dark(oklch(0.27 0.05 var(--ventus-hue) / 0.14), oklch(1 0 0 / 0.14));
+  --ventus-accent: light-dark(oklch(0.55 0.17 var(--ventus-hue)), oklch(0.76 0.13 var(--ventus-hue)));
+  --ventus-shadow: 0 1px 2px oklch(0 0 0 / 0.12), 0 4px 16px oklch(0 0 0 / 0.1);
+  --ventus-panel-bg: light-dark(oklch(0.985 0.008 var(--ventus-hue)), oklch(0.27 0.03 var(--ventus-hue)));
+
+  /* Firefox's own theme variables, pointed at the Space palette so that native
+   * toolbar buttons, tabs and the address field pick it up. They are !important
+   * because Firefox sets them from several rules of its own. */
+  --toolbox-background-color: transparent !important;
+  --toolbox-background-color-inactive: transparent !important;
+  --toolbox-background-image: none !important;
+  --toolbox-text-color: var(--ventus-fg) !important;
+  --toolbox-text-color-inactive: var(--ventus-fg-muted) !important;
+  --toolbar-background-color: transparent !important;
+  --toolbar-text-color: var(--ventus-fg) !important;
+  --toolbar-color-scheme: light dark !important;
+  --toolbarbutton-icon-fill: var(--ventus-fg) !important;
+  --toolbarbutton-background-color-hover: var(--ventus-hover) !important;
+  --toolbarbutton-background-color-active: var(--ventus-active) !important;
+  --toolbarbutton-padding-inner: 6px;
+  --tab-background-color-selected: var(--ventus-selected) !important;
+  --tab-background-color-hover: var(--ventus-hover) !important;
+  --tab-selected-textcolor: light-dark(oklch(0.2 0.03 var(--ventus-hue)), oklch(0.97 0.01 var(--ventus-hue))) !important;
+  --tab-selected-color-scheme: light dark !important;
+  --tab-selected-shadow: var(--ventus-shadow) !important;
+  --tab-selected-outline-color: transparent !important;
+  --tab-hover-outline-color: transparent !important;
+  --tab-border-radius: 8px;
+  --tabstrip-inner-border: 0 !important;
+  --urlbar-background-background-color: var(--ventus-field) !important;
+  --urlbar-background-background-color-focused: var(--ventus-panel-bg) !important;
+  --urlbar-background-border: 0 !important;
+  --urlbar-background-outline-focused: 0 !important;
+  --urlbar-background-border-radius: var(--ventus-radius) !important;
+  --sidebar-border-color: transparent !important;
+  --chrome-content-separator-color: transparent !important;
+  --focus-outline-color: var(--ventus-accent);
+
+  background-color: var(--ventus-bg) !important;
+  color: var(--ventus-fg) !important;
+}
+
+:root[ventus] body {
+  background-color: transparent !important;
+  color: var(--ventus-fg) !important;
+}
+
+/* Firefox pins parts of the window to a light or dark scheme of their own. Ventus has
+ * one palette for the whole window, which follows the system's light or dark mode. */
+:root[ventus] :is(#navigator-toolbox, #nav-bar, #sidebar-container, sidebar-main, #vertical-tabs, #urlbar, .tabbrowser-tab) {
+  color-scheme: inherit !important;
+}
+
+@media (-moz-platform: windows), (-moz-platform: linux) {
+  :root[ventus][customtitlebar] {
+    --ventus-top-gap: 32px;
+    --ventus-window-controls-width: 138px;
+  }
+}
+
+:root[ventus][privatebrowsingmode="temporary"] {
+  --ventus-hue: 305;
+  color-scheme: dark;
+}
+
+/* ------------------------------------------------------------------------- *
+ * Toolbar, laid over the top of the sidebar
+ * ------------------------------------------------------------------------- */
+
+:root[ventus] #navigator-toolbox {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: var(--ventus-sidebar-width);
+  /* Firefox gives the page area z-index 2. */
+  z-index: 4;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -moz-window-dragging: drag;
+}
+
+:root[ventus] #nav-bar {
+  position: relative;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 6px var(--ventus-gap) 0 !important;
+  -moz-window-dragging: drag;
+}
+
+/* One row of toolbar buttons, with the address field placed across the full width
+ * below it. The field is positioned rather than wrapped onto a second line so that
+ * Firefox, which adds up the widths of the toolbar's in-flow children to decide when
+ * buttons must move to the overflow menu, does not count it. */
+:root[ventus] #nav-bar {
+  padding-block-end: calc(var(--ventus-field-height) + 8px) !important;
+  --ventus-field-height: 34px;
+}
+
+:root[ventus] #nav-bar-customization-target {
+  align-items: center;
+  min-width: 0;
+}
+
+:root[ventus] #nav-bar-customization-target > #urlbar-container {
+  position: absolute;
+  inset-block-end: 4px;
+  inset-inline: var(--ventus-gap);
+  height: var(--ventus-field-height);
+  min-height: var(--ventus-field-height);
+  width: auto;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+:root[ventus] #nav-bar-customization-target > :is(#vertical-spacer, toolbarspring, #firefox-view-button, #alltabs-button, #sidebar-button) {
+  display: none;
+}
+
+/* Back, forward and reload sit at the far end of the row. */
+:root[ventus] #nav-bar-customization-target > #back-button {
+  margin-inline-start: auto;
+}
+
+:root[ventus] #PanelUI-button {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+:root[ventus] #nav-bar > .titlebar-spacer,
+:root[ventus] #nav-bar-overflow-button[hidden],
+:root[ventus] #PersonalToolbar,
+:root[ventus] #TabsToolbar {
+  display: none !important;
+}
+
+/* The menu bar (shown with Alt on Windows and Linux) and notification bars would be
+ * squeezed into the sidebar's width; give them the top of the page area instead. */
+:root[ventus] #toolbar-menubar:not([inactive]),
+:root[ventus] #toolbar-menubar[autohide="false"] {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: var(--ventus-sidebar-width) var(--ventus-window-controls-width);
+  z-index: 5;
+  background-color: var(--ventus-bg);
+}
+
+:root[ventus] #notifications-toolbar {
+  position: fixed;
+  inset-block-start: var(--ventus-top-gap);
+  inset-inline: var(--ventus-sidebar-width) var(--ventus-gap);
+  z-index: 5;
+}
+
+/* --- Window controls ------------------------------------------------------ */
+
+/* macOS: the system draws the traffic lights wherever this box is laid out. It is
+ * the first item of the button row. */
+@media (-moz-platform: macos) {
+  :root[ventus][customtitlebar] #nav-bar > .titlebar-buttonbox-container {
+    display: flex !important;
+    width: 68px;
+    height: 32px;
+    align-items: center;
+    margin-inline-start: -2px;
+  }
+}
+
+/* Windows and Linux: minimise, maximise and close float over the top-right corner. */
+@media (-moz-platform: windows), (-moz-platform: linux) {
+  :root[ventus][customtitlebar] #nav-bar > .titlebar-buttonbox-container {
+    display: flex !important;
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    width: auto;
+    height: var(--ventus-top-gap);
+    z-index: 6;
+    color: var(--ventus-fg);
+  }
+}
+
+/* ------------------------------------------------------------------------- *
+ * Sidebar
+ * ------------------------------------------------------------------------- */
+
+:root[ventus] #browser {
+  background: transparent !important;
+}
+
+:root[ventus] #sidebar-container {
+  flex-direction: column;
+  box-sizing: border-box;
+  padding-block-start: var(--ventus-toolbox-height);
+  background: transparent !important;
+  border: 0 !important;
+  -moz-window-dragging: drag;
+}
+
+:root[ventus] sidebar-main {
+  flex: 1 1 0;
+  background: transparent !important;
+  border: 0 !important;
+  min-height: 0;
+}
+
+:root[ventus] #sidebar-launcher-splitter {
+  width: var(--ventus-gap);
+  min-width: var(--ventus-gap);
+  margin: 0;
+  border: 0;
+  background: transparent;
+  /* Keep the splitter draggable without it eating into the page card. */
+  appearance: none;
+}
+
+:root[ventus] #vertical-tabs {
+  background: transparent !important;
+  padding-block-start: 4px;
+}
+
+/* --- Favorites: Firefox's pinned tabs, drawn as a grid of tiles ------------ */
+
+/* Firefox's "drag tabs here" card, with its own artwork. Favorites are made from the
+   tab menu ("Pin Tab") or by dragging, without it. */
+:root[ventus] #drag-to-pin-promo-card {
+  display: none !important;
+}
+
+:root[ventus] #pinned-tabs-container {
+  padding-inline: var(--ventus-gap);
+  max-height: none !important;
+  height: auto !important;
+}
+
+:root[ventus] #pinned-tabs-container::part(items-wrapper) {
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 6px;
+  padding-block: 2px 6px;
+}
+
+:root[ventus] #pinned-tabs-container > .tabbrowser-tab {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+:root[ventus] #pinned-tabs-container > .tabbrowser-tab > .tab-stack {
+  min-height: 44px;
+  height: 44px;
+}
+
+:root[ventus] #pinned-tabs-container > .tabbrowser-tab > .tab-stack > .tab-background {
+  margin: 0 !important;
+  border-radius: var(--ventus-radius) !important;
+  background-color: var(--ventus-hover);
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+:root[ventus] #pinned-tabs-container > .tabbrowser-tab:hover > .tab-stack > .tab-background {
+  background-color: var(--ventus-active);
+}
+
+:root[ventus] #pinned-tabs-container > .tabbrowser-tab[visuallyselected] > .tab-stack > .tab-background {
+  background-color: var(--ventus-selected) !important;
+  box-shadow: var(--ventus-shadow) !important;
+}
+
+:root[ventus] #pinned-tabs-container > .tabbrowser-tab > .tab-stack > .tab-content {
+  justify-content: center;
+  padding: 0 !important;
+}
+
+:root[ventus] #vertical-pinned-tabs-splitter {
+  display: none !important;
+}
+
+/* --- Space header ---------------------------------------------------------- */
+
+#ventus-space-header {
+  align-items: center;
+  gap: 6px;
+  margin: 2px var(--ventus-gap) 2px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--ventus-fg-muted);
+  font-size: 0.85em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  -moz-window-dragging: no-drag;
+}
+
+#ventus-space-header:hover {
+  background-color: var(--ventus-hover);
+}
+
+#ventus-space-header > .ventus-space-icon {
+  margin: 0;
+  font-size: 1.15em;
+}
+
+#ventus-space-header > .ventus-space-name {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#ventus-space-header > .ventus-space-isolated {
+  width: 12px;
+  height: 12px;
+  -moz-context-properties: fill;
+  fill: currentColor;
+  opacity: 0.7;
+}
+
+#ventus-space-header:not([isolated]) > .ventus-space-isolated {
+  display: none;
+}
+
+/* --- Tab list -------------------------------------------------------------- */
+
+:root[ventus] #tabbrowser-arrowscrollbox {
+  --tab-min-height: 34px;
+}
+
+/* Pinned-in-Space tabs come first, then the divider with New Tab, then today's tabs.
+ * VentusWindow keeps the pinned ones first in the document as well, so that the visual
+ * order and the tab order agree. */
+:root[ventus] #tabbrowser-arrowscrollbox > .tabbrowser-tab[ventus-pinned] {
+  order: 0;
+}
+
+:root[ventus] #tabbrowser-arrowscrollbox > #tabbrowser-arrowscrollbox-periphery {
+  order: 1;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+:root[ventus] #tabbrowser-arrowscrollbox > :is(.tabbrowser-tab:not([ventus-pinned]), tab-group, tab-split-view-wrapper) {
+  order: 2;
+}
+
+:root[ventus] #tabbrowser-arrowscrollbox .tabbrowser-tab > .tab-stack > .tab-background {
+  border-radius: 8px !important;
+  outline: 0 !important;
+  margin-inline: var(--ventus-gap) !important;
+}
+
+:root[ventus] #tabbrowser-arrowscrollbox .tabbrowser-tab[visuallyselected] > .tab-stack > .tab-background {
+  background-color: var(--ventus-selected) !important;
+  box-shadow: var(--ventus-shadow) !important;
+}
+
+:root[ventus] #tabbrowser-arrowscrollbox .tabbrowser-tab:not(:hover, [visuallyselected]) .tab-close-button {
+  display: none;
+}
+
+:root[ventus] .tabbrowser-tab .tab-label {
+  color: inherit;
+}
+
+#ventus-today-divider {
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+  margin: 4px calc(var(--ventus-gap) + 8px) 2px;
+}
+
+#ventus-today-divider > .ventus-line {
+  flex: 1;
+  height: 1px;
+  background-color: var(--ventus-line);
+}
+
+#ventus-clear-button {
+  appearance: none;
+  margin: 0;
+  padding: 1px 6px;
+  border-radius: 6px;
+  color: var(--ventus-fg-muted);
+  font-size: 0.8em;
+  opacity: 0;
+  transition: opacity 0.15s;
+  -moz-window-dragging: no-drag;
+}
+
+#ventus-clear-button > .toolbarbutton-icon {
+  display: none;
+}
+
+#ventus-today-divider:hover > #ventus-clear-button,
+#ventus-clear-button:focus-visible {
+  opacity: 1;
+}
+
+#ventus-clear-button:hover {
+  background-color: var(--ventus-hover);
+  color: var(--ventus-fg);
+}
+
+:root[ventus] #tabs-newtab-button {
+  margin-inline: var(--ventus-gap) !important;
+  border-radius: 8px;
+  color: var(--ventus-fg-muted);
+}
+
+/* ------------------------------------------------------------------------- *
+ * Bottom of the sidebar: update notice and Space switcher
+ * ------------------------------------------------------------------------- */
+
+#ventus-update-pill {
+  appearance: none;
+  margin: 0 var(--ventus-gap) 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background-color: var(--ventus-accent);
+  color: light-dark(white, oklch(0.2 0.03 var(--ventus-hue)));
+  font-weight: 600;
+  -moz-window-dragging: no-drag;
+}
+
+#ventus-update-pill > .toolbarbutton-icon {
+  display: none;
+}
+
+#ventus-update-pill > .toolbarbutton-text {
+  text-align: start;
+}
+
+#ventus-switcher {
+  align-items: center;
+  gap: 2px;
+  padding: 4px var(--ventus-gap) var(--ventus-gap);
+  -moz-window-dragging: no-drag;
+}
+
+#ventus-space-list {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.ventus-bar-button {
+  appearance: none;
+  margin: 0;
+  padding: 6px;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--ventus-fg-muted);
+  -moz-context-properties: fill, fill-opacity;
+  fill: currentColor;
+}
+
+.ventus-bar-button:hover {
+  background-color: var(--ventus-hover);
+  color: var(--ventus-fg);
+}
+
+.ventus-bar-button:hover:active,
+.ventus-bar-button[open] {
+  background-color: var(--ventus-active);
+}
+
+.ventus-bar-button > .toolbarbutton-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.ventus-bar-button > .toolbarbutton-text {
+  display: none;
+}
+
+.ventus-space-button {
+  padding: 0;
+  filter: grayscale(0.9);
+  opacity: 0.6;
+  transition: opacity 0.15s, filter 0.15s;
+}
+
+.ventus-space-button > .toolbarbutton-icon {
+  display: none;
+}
+
+.ventus-space-button > .toolbarbutton-text {
+  display: block;
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 28px;
+  text-align: center;
+}
+
+.ventus-space-button:hover,
+.ventus-space-button[active] {
+  filter: none;
+  opacity: 1;
+}
+
+.ventus-space-button[active] {
+  background-color: var(--ventus-hover);
+}
+
+#ventus-library-button {
+  list-style-image: url("chrome://browser/skin/library.svg");
+}
+
+#ventus-new-space-button {
+  list-style-image: url("chrome://global/skin/icons/plus.svg");
+}
+
+#ventus-sidebar-button {
+  list-style-image: url("chrome://browser/skin/sidebar-expanded.svg");
+}
+
+/* Firefox's own row of sidebar tools is replaced by the Library menu; the rule that
+ * hides it is injected into sidebar-main's shadow tree by VentusWindow. */
+
+/* ------------------------------------------------------------------------- *
+ * Page card
+ * ------------------------------------------------------------------------- */
+
+:root[ventus] #tabbrowser-tabbox {
+  margin: var(--ventus-top-gap) var(--ventus-gap) var(--ventus-gap) 0 !important;
+  border-radius: var(--ventus-radius) !important;
+  overflow: clip;
+  outline: 0 !important;
+  box-shadow: var(--ventus-shadow) !important;
+  background-color: var(--tabpanel-background-color, Canvas);
+}
+
+:root[ventus] #tabbrowser-tabpanels {
+  background-color: transparent;
+}
+
+/* An open tool sidebar (History, Bookmarks) becomes a card of its own. */
+:root[ventus] #sidebar-box {
+  margin: var(--ventus-top-gap) var(--ventus-gap) var(--ventus-gap) 0;
+  border-radius: var(--ventus-radius);
+  overflow: clip;
+  box-shadow: var(--ventus-shadow);
+  outline: 0 !important;
+}
+
+:root[ventus] #sidebar-splitter {
+  display: none;
+}
+
+/* ------------------------------------------------------------------------- *
+ * Collapsed sidebar: hidden until the pointer reaches the window edge
+ * ------------------------------------------------------------------------- */
+
+#ventus-hotzone {
+  display: none;
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 6px;
+  z-index: 7;
+}
+
+:root[ventus]:is([ventus-sidebar="collapsed"], [inFullscreen]):not([inDOMFullscreen]) {
+  #ventus-hotzone {
+    display: block;
+  }
+
+  #sidebar-container {
+    position: fixed;
+    inset-block: var(--ventus-gap);
+    inset-inline-start: calc(-1 * var(--ventus-sidebar-width) - 24px);
+    width: var(--ventus-sidebar-width);
+    z-index: 3;
+    border-radius: var(--ventus-radius);
+    background-color: var(--ventus-bg) !important;
+    box-shadow: var(--ventus-shadow), 0 0 0 1px var(--ventus-line);
+    transition: inset-inline-start 0.18s ease-out;
+  }
+
+  #navigator-toolbox {
+    inset-block-start: var(--ventus-gap);
+    inset-inline-start: calc(-1 * var(--ventus-sidebar-width) - 24px);
+    margin-block-start: 0 !important;
+    transition: inset-inline-start 0.18s ease-out;
+  }
+
+  #sidebar-launcher-splitter {
+    display: none;
+  }
+
+  #tabbrowser-tabbox {
+    margin-inline-start: var(--ventus-gap) !important;
+  }
+
+  /* The address field is drawn in the top layer, so hide it with the toolbar. */
+  &:not([ventus-peek]) #urlbar:not([breakout-extend]) {
+    visibility: hidden;
+  }
+
+  &[ventus-peek] :is(#sidebar-container, #navigator-toolbox) {
+    inset-inline-start: var(--ventus-gap);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[ventus] :is(#sidebar-container, #navigator-toolbox) {
+    transition: none !important;
+  }
+}
+
+/* A page in full screen (a video, say) gets the whole window. */
+:root[ventus][inDOMFullscreen] {
+  #sidebar-container,
+  #navigator-toolbox,
+  #sidebar-launcher-splitter {
+    display: none !important;
+  }
+
+  #tabbrowser-tabbox {
+    margin: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------------- *
+ * Address field: a pill in the sidebar, a command bar when focused
+ * ------------------------------------------------------------------------- */
+
+:root[ventus] #urlbar[breakout]:not([breakout-extend]) {
+  width: calc(var(--ventus-sidebar-width) - 2 * var(--ventus-gap)) !important;
+}
+
+:root[ventus] #urlbar:not([breakout-extend]) > .urlbar-background {
+  border-radius: var(--ventus-radius) !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+/* In the pill there is only room for the site's identity and its address. */
+:root[ventus] #urlbar:not([breakout-extend]) :is(#page-action-buttons, .searchmode-switcher, #urlbar-search-mode-indicator, #urlbar-revert-button-container) {
+  display: none !important;
+}
+
+:root[ventus] #urlbar[breakout][breakout-extend] {
+  position: fixed !important;
+  inset-block-start: 18vh !important;
+  inset-inline-start: 50% !important;
+  translate: -50% 0;
+  width: min(720px, calc(100vw - 48px)) !important;
+  margin: 0 !important;
+  font-size: 1.15em;
+}
+
+:root[ventus] #urlbar[breakout][breakout-extend]:-moz-locale-dir(rtl) {
+  translate: 50% 0;
+}
+
+:root[ventus] #urlbar[breakout-extend] > .urlbar-background {
+  inset: 0 !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--ventus-line) !important;
+  background-color: var(--ventus-panel-bg) !important;
+  box-shadow: 0 0 0 100vmax oklch(0 0 0 / 0.18), 0 16px 48px oklch(0 0 0 / 0.3) !important;
+}
+
+:root[ventus] #urlbar[breakout-extend] > .urlbar-input-container {
+  padding: 8px 10px !important;
+  outline: 0 !important;
+  border: 0 !important;
+}
+
+:root[ventus] #urlbar[breakout-extend] > .urlbarView {
+  padding-inline: 6px;
+}
+
+/* ------------------------------------------------------------------------- *
+ * Space editor
+ * ------------------------------------------------------------------------- */
+
+#ventus-space-panel {
+  --panel-background: var(--ventus-panel-bg);
+  --panel-color: var(--ventus-fg);
+  --panel-border-radius: 12px;
+  --panel-padding: 12px;
+}
+
+#ventus-space-panel .ventus-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 248px;
+}
+
+#ventus-space-panel .ventus-editor-name {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--ventus-line);
+  border-radius: 8px;
+  background-color: var(--ventus-field);
+  color: inherit;
+  font: inherit;
+}
+
+#ventus-space-panel .ventus-editor-name:focus-visible {
+  outline: 2px solid var(--ventus-accent);
+  outline-offset: -1px;
+}
+
+#ventus-space-panel .ventus-editor-row {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+
+#ventus-space-panel .ventus-editor-choice {
+  appearance: none;
+  box-sizing: border-box;
+  height: 27px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 7px;
+  background-color: transparent;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+}
+
+#ventus-space-panel .ventus-editor-choice:hover {
+  background-color: var(--ventus-hover);
+}
+
+#ventus-space-panel .ventus-editor-choice[aria-pressed="true"] {
+  border-color: var(--ventus-accent);
+}
+
+#ventus-space-panel .ventus-editor-swatch {
+  background-color: light-dark(oklch(0.72 0.13 var(--swatch-hue)), oklch(0.62 0.13 var(--swatch-hue)));
+  border-radius: 50%;
+  height: 27px;
+}
+
+#ventus-space-panel .ventus-editor-swatch:hover {
+  background-color: light-dark(oklch(0.66 0.15 var(--swatch-hue)), oklch(0.68 0.15 var(--swatch-hue)));
+}
+
+#ventus-space-panel .ventus-editor-swatch[aria-pressed="true"] {
+  border-color: var(--ventus-fg);
+}
+
+#ventus-space-panel .ventus-editor-isolate {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.9em;
+  color: var(--ventus-fg-muted);
+}
+
+#ventus-space-panel .ventus-editor-isolate > input {
+  margin: 2px 0 0;
+  accent-color: var(--ventus-accent);
+}
+
+#ventus-space-panel .ventus-editor-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#ventus-space-panel .ventus-editor-actions > button {
+  appearance: none;
+  margin: 0;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  background-color: var(--ventus-hover);
+  color: inherit;
+  font: inherit;
+}
+
+#ventus-space-panel .ventus-editor-actions > button:hover {
+  background-color: var(--ventus-active);
+}
+
+#ventus-space-panel .ventus-editor-actions > .ventus-editor-delete {
+  color: light-dark(oklch(0.5 0.19 25), oklch(0.75 0.15 25));
+}
+
+#ventus-space-panel .ventus-editor-actions > .ventus-editor-delete[hidden] {
+  visibility: hidden;
+  display: block;
+}
+
+#ventus-space-panel .ventus-editor-actions > .ventus-editor-done {
+  background-color: var(--ventus-accent);
+  color: light-dark(white, oklch(0.2 0.03 var(--ventus-hue)));
+}
+
+/* ------------------------------------------------------------------------- *
+ * Toast ("Link copied")
+ * ------------------------------------------------------------------------- */
+
+#ventus-toast {
+  position: fixed;
+  inset-block-end: 28px;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  z-index: 10;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background-color: light-dark(oklch(0.25 0.03 var(--ventus-hue)), oklch(0.95 0.02 var(--ventus-hue)));
+  color: light-dark(oklch(0.97 0.01 var(--ventus-hue)), oklch(0.22 0.03 var(--ventus-hue)));
+  font-weight: 600;
+  box-shadow: var(--ventus-shadow);
+  pointer-events: none;
+}
+
+#ventus-toast[hidden] {
+  display: none;
+}

@@ -1,0 +1,15 @@
+{
+  "channel": "esr",
+  "version": "153.8.0esr",
+  "source_sha512": "b6991b55e4a0bff7320ac5f3db1330ce63e274a9f77c6e7e623713ec05aca8d7433a9acdf3f6e12aa1b2878cd2d2b81e6fe78100a68a5384a2f327e8de5a02ce",
+  "build": 1,
+  "updated": "2026-12-03",
+  "advisories": [
+    {
+      "id": "mfsa2026-133",
+      "impact": "high",
+      "title": "Security Vulnerabilities fixed in Firefox ESR 153.8",
+      "url": "https://www.mozilla.org/en-US/security/advisories/mfsa2026-133/"
+    }
+  ]
+}

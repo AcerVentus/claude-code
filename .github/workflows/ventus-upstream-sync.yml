@@ -1,0 +1,66 @@
+name: Ventus upstream sync
+
+# Once a day, asks Mozilla whether a newer Firefox release is out on the channel
+# Ventus follows (ventus-browser/upstream.json). If there is one, checks Mozilla's
+# signature on it, checks that Ventus still fits it, moves the pin on the main branch
+# and builds and publishes the new Ventus.
+#
+# If Ventus does not fit the new release, nothing is committed and the run fails, so
+# that GitHub notifies the repository's owner. It fails again every day until Ventus
+# is fixed: the browser is behind on security fixes for as long as this is red.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ventus-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for a new Firefox release
+    # The schedule runs on the main branch. A run started by hand from another branch
+    # does nothing: only main follows Mozilla.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    outputs:
+      updated: ${{ steps.push.outputs.pushed }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+
+      - name: Look for a newer release
+        id: bump
+        run: python3 ventus-browser/scripts/upstream.py bump --message-file "$RUNNER_TEMP/message"
+
+      - name: Check that Ventus fits it
+        if: steps.bump.outputs.updated == 'true'
+        run: ventus-browser/scripts/verify.sh "$RUNNER_TEMP/ventus"
+
+      - name: Move to it
+        id: push
+        if: steps.bump.outputs.updated == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ventus-browser/upstream.json
+          git commit --file "$RUNNER_TEMP/message"
+          git push origin HEAD:main
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and release
+    needs: check
+    if: needs.check.outputs.updated == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/ventus-build.yml
+    with:
+      ref: main

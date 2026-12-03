@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Build Ventus for one platform, from Mozilla's source archive to a package.
+#
+#     scripts/build.sh <target> <work directory>
+#
+# <target> is the name of a file in mozconfigs/: windows-x64, macos-arm64, macos-x64
+# or linux-x64. The work directory needs about 45 GB free; the build takes a few hours
+# on a small machine. Runs on Linux (x86-64): Windows and macOS are cross-compiled, the
+# way Mozilla builds its own releases.
+#
+# Needs python3, gpg, tar, xz, curl and a C compiler for Python packages. Everything
+# else is downloaded: the Firefox source (verified against Mozilla's signature), the
+# compilers and SDKs (by Firefox's own bootstrap) and Rust (by rustup).
+#
+# Optional environment:
+#   VENTUS_SAFEBROWSING_KEYFILE  file holding a Google Safe Browsing API key. Without
+#                                it Ventus is built without Google Safe Browsing.
+
+set -euo pipefail
+
+target="${1:?usage: build.sh <target> <work directory>}"
+work="${2:?usage: build.sh <target> <work directory>}"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ ! -f "$root/mozconfigs/$target" || "$target" == common ]]; then
+  echo "error: unknown target '$target'" >&2
+  exit 1
+fi
+
+mkdir -p "$work"
+work="$(cd "$work" && pwd)"
+out="$work/out"
+mkdir -p "$out"
+
+echo "::group::Firefox source"
+info="$(python3 "$root/scripts/upstream.py" info)"
+ventus_version="$(sed -n 's/^ventus_version=//p' <<<"$info")"
+python3 "$root/scripts/upstream.py" fetch-source --dest "$work/src" --force
+tree="$(echo "$work"/src/firefox-*/)"
+tree="${tree%/}"
+python3 "$root/scripts/integrate.py" "$tree"
+echo "::endgroup::"
+
+echo "::group::Rust"
+# Firefox's bootstrap fetches every tool except Rust. Use the Rust release Mozilla
+# built this Firefox with: a newer one can fail to compile older Firefox code.
+rust_version="$(python3 - "$tree" <<'PY'
+import pathlib, re, sys
+tree = pathlib.Path(sys.argv[1])
+text = (tree / "taskcluster/kinds/toolchain/rust.yml").read_text(encoding="utf-8")
+version = None
+for block in re.split(r"\n(?=\S)", text):
+    if re.search(r"^\s+default: linux64-rust\s*$", block, re.M):
+        match = re.search(r"'--channel', '(\d+\.\d+\.\d+)'", block)
+        if match:
+            version = match.group(1)
+if not version:
+    util = (tree / "python/mozboot/mozboot/util.py").read_text(encoding="utf-8")
+    version = re.search(r'MINIMUM_RUST_VERSION = "([\d.]+)"', util).group(1)
+print(version)
+PY
+)"
+case "$target" in
+  windows-x64) rust_target=x86_64-pc-windows-msvc ;;
+  macos-arm64) rust_target=aarch64-apple-darwin ;;
+  macos-x64) rust_target=x86_64-apple-darwin ;;
+  *) rust_target= ;;
+esac
+export RUSTUP_HOME="${RUSTUP_HOME:-$work/rustup}" CARGO_HOME="${CARGO_HOME:-$work/cargo}"
+if [[ ! -x "$CARGO_HOME/bin/rustup" ]]; then
+  curl --proto '=https' --tlsv1.2 --silent --show-error --fail --retry 4 \
+    --output "$work/rustup-init.sh" https://sh.rustup.rs
+  sh "$work/rustup-init.sh" -y --no-modify-path --profile minimal --default-toolchain none
+fi
+export PATH="$CARGO_HOME/bin:$PATH"
+rustup toolchain install "$rust_version" --profile minimal ${rust_target:+--target "$rust_target"}
+rustup default "$rust_version"
+rustc --version
+echo "::endgroup::"
+
+echo "::group::Configure"
+export MOZBUILD_STATE_PATH="$work/mozbuild"
+export MOZ_NOSPAM=1
+mozconfig="$work/mozconfig"
+{
+  cat "$root/mozconfigs/common" "$root/mozconfigs/$target"
+  echo
+  echo "mk_add_options MOZ_OBJDIR=$work/obj"
+  if [[ -n "${VENTUS_SAFEBROWSING_KEYFILE:-}" ]]; then
+    echo "ac_add_options --with-google-safebrowsing-api-keyfile=$VENTUS_SAFEBROWSING_KEYFILE"
+  fi
+} >"$mozconfig"
+export MOZCONFIG="$mozconfig"
+cd "$tree"
+./mach --no-interactive configure
+echo "::endgroup::"
+
+echo "::group::Build"
+./mach --no-interactive build
+echo "::endgroup::"
+
+echo "::group::Package"
+./mach --no-interactive package
+shopt -s nullglob
+packages=("$work"/obj/dist/ventus-*.zip "$work"/obj/dist/ventus-*.tar.gz "$work"/obj/dist/ventus-*.tar.xz)
+if [[ ${#packages[@]} -ne 1 ]]; then
+  echo "error: expected one package in $work/obj/dist, found: ${packages[*]:-none}" >&2
+  ls -la "$work/obj/dist" >&2
+  exit 1
+fi
+package="${packages[0]}"
+case "$package" in
+  *.zip) extension=zip ;;
+  *.tar.gz) extension=tar.gz ;;
+  *) extension=tar.xz ;;
+esac
+result="$out/ventus-$ventus_version-$target.$extension"
+cp "$package" "$result"
+echo "::endgroup::"
+echo "Built $result"
