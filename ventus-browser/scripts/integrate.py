@@ -12,7 +12,8 @@ Mozilla releases an update:
   browser/components/moz.build   one line, to build the new component
   browser/app/profile/firefox.js prefs/ventus.js appended to the default prefs
   browser/app/distribution/      policies/policies.json added, and built in
-  browser/moz.configure          the vendor name, which decides where profiles live
+  browser/moz.configure          the vendor name, which decides where profiles live,
+                                 and the browser name websites are told
   browser/app/macbuild/.../Info.plist.in
                                  use the Ventus .icns rather than Mozilla's compiled icon
 
@@ -172,10 +173,14 @@ def add_branding(tree: pathlib.Path, brand: dict) -> None:
 def set_vendor(tree: pathlib.Path, brand: dict) -> None:
     # Profiles then live under "Ventus" (for example %APPDATA%\Ventus\Ventus on Windows),
     # never inside a Firefox profile directory.
+    #
+    # Websites still see "Firefox" in the User-Agent header. Without the second line
+    # the name "Ventus" is added to it, which makes its users stand out. (Neither value
+    # can be given in a mozconfig; the build only takes them from here.)
     replace_once(
         tree / "browser/moz.configure",
         'imply_option("MOZ_APP_VENDOR", "Mozilla")\n',
-        f'imply_option("MOZ_APP_VENDOR", "{brand["vendor"]}")\n',
+        f'imply_option("MOZ_APP_VENDOR", "{brand["vendor"]}")\nimply_option("MOZ_APP_UA_NAME", "Firefox")\n',
     )
 
 

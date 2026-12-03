@@ -15,10 +15,6 @@ ac_add_options --with-branding=browser/branding/ventus
 ac_add_options --with-distribution-id=io.github.acerventus
 ac_add_options --enable-update-channel=release
 
-# Websites see the same browser name as in Firefox. Without this the name "Ventus" is
-# added to the User-Agent header, which makes its users stand out.
-export MOZ_APP_UA_NAME=Firefox
-
 # An optimised build with the compiler's security hardening, as Mozilla's releases have.
 ac_add_options --enable-release
 ac_add_options --enable-optimize
