@@ -1660,5 +1660,8 @@ label.person:hover {
 }
 
 .callout .safety {
-  margin: 6px 0 10px;
+  justify-self: stretch;
+  margin: 0 0 4px;
+  background: var(--panel);
+  color: var(--text);
 }

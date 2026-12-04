@@ -65,8 +65,9 @@ function list(names) {
 
 /** The sentence for a system notice. `who(id)` gives "You" or a display name. */
 export function systemText(sys, engine) {
-  const who = (id) => (id === engine.me ? 'You' : engine.nameOf(id));
-  const whom = (id) => (id === engine.me ? 'you' : engine.nameOf(id));
+  // labelOf adds the username where a display name alone could be someone else.
+  const who = (id) => (id === engine.me ? 'You' : engine.labelOf(id));
+  const whom = (id) => (id === engine.me ? 'you' : engine.labelOf(id));
   switch (sys.k) {
     case 'created':
       return `${who(sys.by)} created the group “${sys.name}”`;
@@ -85,11 +86,11 @@ export function systemText(sys, engine) {
     case 'renamed':
       return `${who(sys.by)} renamed the group to “${sys.name}”`;
     case 'admin':
-      return sys.who === engine.me ? 'You are now the group admin' : `${engine.nameOf(sys.who)} is now the group admin`;
+      return sys.who === engine.me ? 'You are now the group admin' : `${who(sys.who)} is now the group admin`;
     case 'undecryptable':
-      return `A message from ${engine.nameOf(sys.who)} could not be decrypted. The secure session has been renewed; ask them to send it again.`;
+      return `A message from ${who(sys.who)} could not be decrypted. The secure session has been renewed; ask them to send it again.`;
     case 'key-accepted':
-      return `You accepted a new security key for ${engine.nameOf(sys.who)}`;
+      return `You accepted a new security key for ${who(sys.who)}`;
     case 'renamed-contact':
       return `This contact's name changed from “${sys.was}” to “${sys.now}”. Their username is what identifies them.`;
     default:
@@ -107,7 +108,7 @@ export function previewText(last, engine, isGroup) {
   else if (last.att) body = last.att.image ? 'Photo' : last.att.name;
   else body = last.text ?? '';
   if (last.sender === engine.me) return `You: ${body}`;
-  if (isGroup) return `${engine.nameOf(last.sender)}: ${body}`;
+  if (isGroup) return `${engine.labelOf(last.sender)}: ${body}`;
   return body;
 }
 
@@ -179,7 +180,7 @@ const MISSED_REASONS = {
 export function missedText(missed, engine) {
   const ids = Object.keys(missed ?? {});
   if (ids.length === 0) return null;
-  const names = ids.length <= 3 ? list(ids.map((id) => engine.nameOf(id))) : `${ids.length} members`;
+  const names = ids.length <= 3 ? list(ids.map((id) => engine.labelOf(id))) : `${ids.length} members`;
   const reasons = new Set(Object.values(missed));
   const why = reasons.size === 1 ? MISSED_REASONS[[...reasons][0]] : null;
   return `Not sent to ${names}${why ? `: ${why}` : ''}`;

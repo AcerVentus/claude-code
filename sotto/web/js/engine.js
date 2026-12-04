@@ -135,6 +135,7 @@ export class Engine {
    */
   constructor({ db, api, log = () => {} }) {
     /** Base delay before retrying an envelope that could not be processed (milliseconds). */
+    this.nameCounts = null;
     this.inboxRetryDelay = 1500;
     this.db = db;
     this.api = api;
@@ -435,6 +436,7 @@ export class Engine {
   async reloadContacts() {
     const all = await this.db.getAll('contacts');
     this.contacts = new Map(all.map((c) => [c.id, c]));
+    this.nameCounts = null;
   }
 
   /** Commits a batch and refreshes the in-memory contact cache when needed. */
@@ -644,6 +646,33 @@ export class Engine {
     if (id === this.me) return this.account.displayName;
     const c = this.contacts.get(id);
     return c ? c.displayName : 'Unknown';
+  }
+
+  /**
+   * Display names are chosen freely and can repeat. Where a contact's name
+   * could be taken for another contact, or for the user, this gives their
+   * username, which is unique and pinned.
+   * @returns {string | null} "@username" when the name alone is ambiguous
+   */
+  handleIfShared(id) {
+    const contact = this.contacts.get(id);
+    if (!contact) return null;
+    const own = this.account.displayName.toLowerCase();
+    if (!this.nameCounts || this.nameCounts.own !== own) {
+      const counts = new Map([[own, 1]]);
+      for (const c of this.contacts.values()) {
+        const key = c.displayName.toLowerCase();
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      this.nameCounts = { own, counts };
+    }
+    return this.nameCounts.counts.get(contact.displayName.toLowerCase()) > 1 ? `@${contact.username}` : null;
+  }
+
+  /** A name for running text: the display name, with the username where the name alone is ambiguous. */
+  labelOf(id) {
+    const handle = this.handleIfShared(id);
+    return handle ? `${this.nameOf(id)} (${handle})` : this.nameOf(id);
   }
 
   // ---------------------------------------------------------------- presence

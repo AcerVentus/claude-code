@@ -164,6 +164,8 @@ try {
     await alice.page.getByRole('textbox', { name: 'Username' }).fill(bob.username);
     await alice.page.getByRole('button', { name: 'Start chat' }).click();
     await alice.page.locator('.head-title', { hasText: 'Bob Okafor' }).waitFor();
+    // The username, which is what identifies a contact, is always in view.
+    await alice.page.locator('.head-sub', { hasText: `@${bob.username}` }).waitFor();
     await alice.page.getByText('Messages here are end-to-end encrypted').waitFor();
     await say(alice, 'Hello Bob, this is Alice');
 
@@ -348,6 +350,19 @@ try {
     // The warning explains itself and asks before accepting.
     await alice.page.locator('.notice-bar').getByRole('button', { name: 'Review' }).click();
     await alice.page.locator('.callout-danger', { hasText: 'Security key changed' }).waitFor();
+    // The number for the new key is shown, so it can be compared before accepting.
+    // The swapped-in keys are Carol's, so it must be the number Alice has with Carol.
+    const pending = alice.page.locator('.callout-danger .safety');
+    await pending.locator('span').nth(11).waitFor();
+    await alice.page.getByText('Safety number with the key you trusted').waitFor();
+    const trusted = alice.page.locator('.info > .safety');
+    const withCarol = await alice.page.evaluate((username) => {
+      const { engine } = window.sotto;
+      return engine.safetyNumber([...engine.contacts.values()].find((c) => c.username === username).id);
+    }, carol.username);
+    const digits = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ').trim();
+    assert.equal(await digits(pending), withCarol);
+    assert.notEqual(await digits(pending), await digits(trusted));
     await shot(alice, '05b-key-change');
     await alice.page.getByRole('button', { name: 'Close' }).click();
     // In the group, Bob is flagged too.
@@ -371,7 +386,12 @@ try {
     const a = await alice.page.locator('.safety').innerText();
     assert.doesNotMatch(await alice.page.locator('.dialog').innerText(), /null|undefined/);
     await shot(alice, '05-contact');
+    // Marking the contact as verified shows in the header and in the chat list.
+    assert.equal(await alice.page.locator('.verified').count(), 0);
+    await alice.page.locator('.switch-row', { hasText: 'Marked as verified' }).click();
     await alice.page.getByRole('button', { name: 'Close' }).click();
+    await alice.page.locator('.chat-head .verified').waitFor();
+    await chatItem(alice, 'Bob Okafor').locator('.verified').waitFor();
     await chatItem(bob, 'Alice Rivera').click();
     await bob.page.getByRole('button', { name: 'Details' }).last().click();
     await bob.page.locator('.safety span').nth(11).waitFor();
@@ -429,6 +449,10 @@ try {
 
   await step('settings: rename, privacy toggles, dark theme', async () => {
     await alice.page.getByRole('button', { name: 'Settings' }).last().click();
+    // The app's own word for the user is not available as a name.
+    await alice.page.getByRole('textbox', { name: 'Display name' }).fill('You');
+    await alice.page.getByRole('button', { name: 'Save' }).click();
+    await alice.page.getByText('It cannot be “You”.').waitFor();
     await alice.page.getByRole('textbox', { name: 'Display name' }).fill('Alice R.');
     await alice.page.getByRole('button', { name: 'Save' }).click();
     await alice.page.locator('.me-text strong', { hasText: 'Alice R.' }).waitFor();
@@ -442,6 +466,42 @@ try {
     await alice.page.reload();
     await alice.page.locator('.app').waitFor();
     assert.equal(await alice.page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'theme persists');
+  });
+
+  await step('someone who takes a contact\'s display name is told apart by username', async () => {
+    const rename = async (p, name) => {
+      await p.page.getByRole('button', { name: 'Settings' }).last().click();
+      await p.page.getByRole('textbox', { name: 'Display name' }).fill(name);
+      await p.page.getByRole('button', { name: 'Save' }).click();
+      await p.page.locator('.me-text strong', { hasText: name }).waitFor();
+      await p.page.getByRole('button', { name: 'Close' }).click();
+    };
+    const bobsItem = alice.page.locator('.chat-item', { has: alice.page.locator('.chat-item-title', { hasText: `@${bob.username}` }) });
+    assert.equal(await alice.page.locator('.chat-item .handle').count(), 0, 'no clutter while names are distinct');
+    // Carol starts calling herself by Bob's name and writes to Alice.
+    await rename(carol, 'Bob Okafor');
+    await carol.page.getByRole('button', { name: 'New chat' }).click();
+    await carol.page.getByRole('textbox', { name: 'Username' }).fill(alice.username);
+    await carol.page.getByRole('button', { name: 'Start chat' }).click();
+    await say(carol, 'Hi, it is Bob. I lost my old account.');
+    // Alice sees two chats called "Bob Okafor", each with its username next to the name.
+    // (Alice's browser learns of the new name the next time it checks its contacts.)
+    const carolsItem = alice.page.locator('.chat-item', { has: alice.page.locator('.chat-item-title', { hasText: `@${carol.username}` }) });
+    await chatItem(alice, 'Carol Nguyen').waitFor();
+    await alice.page.evaluate(() => window.sotto.engine.refreshContacts());
+    await carolsItem.waitFor();
+    await bobsItem.waitFor();
+    assert.equal(await carolsItem.locator('.verified').count(), 0, 'and only the real one is marked verified');
+    await bobsItem.locator('.verified').waitFor();
+    await carolsItem.click();
+    await alice.page.locator('.head-sub', { hasText: `@${carol.username}` }).waitFor();
+    await expectText(alice.page.locator('.row-in .bubble-text'), 'Hi, it is Bob. I lost my old account.');
+    await shot(alice, '06b-same-name');
+    // Once the names differ again the usernames step back, and the change is on record.
+    await rename(carol, 'Carol Nguyen');
+    await alice.page.evaluate(() => window.sotto.engine.refreshContacts());
+    await expectText(alice.page.locator('.system'), 'name changed from “Bob Okafor” to “Carol Nguyen”');
+    await alice.page.locator('.chat-item .handle').first().waitFor({ state: 'detached' });
   });
 
   let backupPath;
@@ -516,9 +576,15 @@ try {
     await say(bob, 'Unblocked now');
     await expectText(alice.page.locator('.row-in .bubble-text'), 'Unblocked now');
 
-    await carol.page.getByRole('button', { name: 'Details' }).last().click();
-    await carol.page.getByRole('button', { name: 'Delete chat' }).click();
-    await carol.page.getByRole('button', { name: 'Delete chat' }).last().click();
+    // Carol deletes both of her chats: the one with Alice and the group she was removed from.
+    for (const title of ['Alice R.', 'Hiking Club 2027']) {
+      await chatItem(carol, title).click();
+      await carol.page.locator('.head-title', { hasText: title }).waitFor();
+      await carol.page.getByRole('button', { name: 'Details' }).last().click();
+      await carol.page.getByRole('button', { name: 'Delete chat' }).click();
+      await carol.page.getByRole('button', { name: 'Delete chat' }).last().click();
+      await chatItem(carol, title).waitFor({ state: 'detached' });
+    }
     await carol.page.getByText('No chats yet').waitFor();
   });
 

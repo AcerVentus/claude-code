@@ -43,7 +43,6 @@ export class AppView {
     this.unreadTotal = 0;
     this.sending = false;
     this.lastOwnN = undefined;
-    this.nameCounts = null;
     this.imageObserver = null;
     this.imageQueue = [];
     this.imageWaiting = new WeakMap();
@@ -114,14 +113,14 @@ export class AppView {
       }),
       e.on('presence', () => this.refreshHeader()),
       e.on('contacts', () => {
-        this.nameCounts = null;
         this.refreshList();
         this.refreshConversation();
         if (this.active) this.refreshMessages();
       }),
       e.on('account', () => {
-        this.nameCounts = null;
         this.refreshMe();
+        this.refreshList();
+        if (this.active) this.refreshMessages();
       }),
       e.on('state', () => this.refreshBanner()),
       e.on('incoming', (info) => this.onIncoming(info)),
@@ -163,24 +162,9 @@ export class AppView {
     this.blobUrls.clear();
   }
 
-  /**
-   * Display names are chosen freely and can repeat. Where one could be taken
-   * for another contact, or for the user, the username (which is unique and
-   * pinned) is shown next to it.
-   * @returns {string | null} "@username" when the name alone is ambiguous
-   */
+  /** "@username" for a contact whose display name alone could be mistaken for someone else. */
   handleIfAmbiguous(id) {
-    const contact = this.engine.contacts.get(id);
-    if (!contact) return null;
-    if (!this.nameCounts) {
-      const counts = new Map([[this.engine.account.displayName.toLowerCase(), 1]]);
-      for (const c of this.engine.contacts.values()) {
-        const key = c.displayName.toLowerCase();
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-      }
-      this.nameCounts = counts;
-    }
-    return this.nameCounts.get(contact.displayName.toLowerCase()) > 1 ? `@${contact.username}` : null;
+    return this.engine.handleIfShared(id);
   }
 
   // ------------------------------------------------------------- sidebar
@@ -412,7 +396,7 @@ export class AppView {
       else if (conv.group.status === 'removed') closed = 'You were removed from this group.';
       const flagged = conv.group.members.filter((m) => this.engine.contacts.get(m)?.keyChange);
       if (!closed && flagged.length > 0) {
-        notice = h('span', null, `Security key changed for ${flagged.map((m) => this.engine.nameOf(m)).join(', ')}. They will not receive your messages until you review it in their contact details.`);
+        notice = h('span', null, `Security key changed for ${flagged.map((m) => this.engine.labelOf(m)).join(', ')}. They will not receive your messages until you review it in their contact details.`);
       }
     } else if (contact?.gone) {
       closed = 'This account no longer exists.';

@@ -20,7 +20,11 @@ dependency.
 - **Sent, delivered and read ticks**, typing indicators, online and last-seen
   status, with switches for read receipts and online status.
 - **Safety numbers** to verify a contact, and a blocking warning when a
-  contact's security key changes.
+  contact's security key changes. Usernames are pinned too: an account that
+  turns up under a username you already know is refused.
+- **Group changes are signed.** Only a group's admin can rename it or change
+  who is in it, and nobody else (a removed member, the server) can forge or
+  undo a change.
 - **Offline-first.** History lives in your browser. Messages you write
   offline are sent when you reconnect; messages sent to you while you are away
   wait on the server (30 days by default).
@@ -49,6 +53,11 @@ Being straight about the gaps:
 - A message that could not be decrypted (rare: it happens around a backup
   restore) cannot be re-requested automatically; the sender must send it
   again.
+- Groups have one admin, and members trust that admin about who is in the
+  group.
+- Display names are free text and can repeat. The username is what identifies
+  someone; Sotto shows it in every chat header and next to any name that two
+  of your contacts share, but it is still on you to look.
 - **The cryptography has not been independently audited.** It follows the
   well-known X3DH and Double Ratchet designs and uses only the browser's
   built-in WebCrypto primitives, but until someone qualified has reviewed it,
@@ -56,6 +65,9 @@ Being straight about the gaps:
   for that.
 - Sotto does not hide *metadata* from the server operator: who talks to whom
   and when is visible to whoever runs the server.
+
+The full list, with the reasoning, is in
+[docs/PROTOCOL.md](docs/PROTOCOL.md#known-limits).
 
 ## Run it
 
@@ -91,15 +103,40 @@ chat.example.com {
 ```
 
 and start Sotto with `SOTTO_TRUST_PROXY=1` so rate limits see the visitor's
-address rather than the proxy's. The proxy must pass WebSocket upgrades (Caddy
-does by default; for nginx add the usual `Upgrade` and `Connection` headers)
-and must append the visitor's address to `X-Forwarded-For` (Caddy does; in
-nginx use `$proxy_add_x_forwarded_for`). Sotto reads the last entry of that
-header, the one your proxy added. Do not set `SOTTO_TRUST_PROXY` when the
-server is reachable directly, or visitors could fake their address.
+address rather than the proxy's.
 
-Set `SOTTO_INVITE_CODE` unless you want anyone who finds the address to be
-able to create an account.
+Before you invite anyone, go through this list:
+
+- **Set `SOTTO_INVITE_CODE`.** Without it, anyone who finds the address can
+  create accounts, and each account can store files on your disk.
+- **`SOTTO_TRUST_PROXY` must match reality.** Set it when, and only when,
+  every request reaches Sotto through your proxy. Sotto reads the *last*
+  entry of `X-Forwarded-For`, the one your proxy appends (Caddy does this; in
+  nginx use `$proxy_add_x_forwarded_for`). If it is set while the server is
+  also reachable directly, visitors can fake their address; if it is not set
+  behind a proxy, all visitors share one rate limit (Sotto logs a warning
+  when it sees this).
+- **The proxy must pass the `Host` header and WebSocket upgrades.** Sotto
+  refuses a WebSocket whose page origin does not match `Host`, so a proxy
+  that rewrites `Host` breaks live delivery. Caddy is fine by default; for
+  nginx add `proxy_set_header Host $host;` and the usual `Upgrade` and
+  `Connection` headers. Sotto pings every 30 seconds, so the proxy's idle
+  timeout must be longer than that (nginx's default of 60 seconds is).
+- **Let uploads through.** Allow request bodies a little larger than
+  `SOTTO_MAX_ATTACHMENT_MB` (nginx: `client_max_body_size`), and exempt
+  `/api/` and `/ws` from any web application firewall or caching layer: the
+  traffic is ciphertext and looks like noise.
+- **Add HSTS at the proxy** once HTTPS works, so browsers never fall back to
+  plain HTTP.
+- **Watch the disk.** Undelivered messages and uploaded files are kept for
+  `SOTTO_RETENTION_DAYS`. Per-account limits bound the growth (1 GB of
+  uploads per account per day by default), but nothing stops a full disk
+  except you.
+- **Keep the server's clock right.** Sign-in tokens, challenges and retention
+  all use it.
+- **One process.** Sotto keeps connection state in memory and uses a single
+  SQLite file; run exactly one instance per data directory.
+- **Usernames are permanent**, including those of deleted accounts.
 
 ### Configuration
 
@@ -122,6 +159,17 @@ messages waiting for delivery, all ciphertext) and `blobs/` (encrypted
 files). Stop the server, or use SQLite's online backup, before copying it.
 Losing the data directory loses every account on the server: people keep
 their history, which lives in their browsers, but have to sign up again.
+
+The database also holds the secret that signs sign-in tokens, so treat copies
+of it as sensitive: with it, someone could act as any account towards the
+server (though still not read anyone's messages). Sotto creates the data
+directory readable by its own user only.
+
+Restoring an *old* copy of the database has side effects: accounts created
+since then are gone (their owners see "this account no longer exists" and can
+only start over), messages that were waiting are lost, and people who
+restored a backup since then are signed out. Restore only when the
+alternative is losing everything.
 
 ## Things users should know
 
@@ -166,9 +214,11 @@ npm install
 npm test
 ```
 
-runs the protocol, server and client-engine tests (the engine tests run real
-clients against a real server in-process, including one that scans the
-server's database and file store to confirm no plaintext ever reaches them).
+runs the protocol, server and client-engine tests. The engine tests run real
+clients against a real server in-process. Among other things they scan the
+server's database and file store to confirm no plaintext ever reaches them,
+and play a dishonest server and dishonest group members to confirm that
+swapped keys, borrowed usernames and forged group changes are refused.
 
 ```bash
 npm run test:e2e

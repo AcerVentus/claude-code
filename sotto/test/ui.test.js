@@ -13,7 +13,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const engine = {
   me: 'me',
-  nameOf: (id) => ({ me: 'Me', a: 'Ada', b: 'Bo', c: 'Cy', d: 'Di' })[id] ?? 'Unknown',
+  nameOf: (id) => ({ me: 'Me', a: 'Ada', b: 'Bo', c: 'Cy', d: 'Di', twin: 'Ada' })[id] ?? 'Unknown',
+  labelOf: (id) => (id === 'twin' ? 'Ada (@ada_two)' : engine.nameOf(id)),
 };
 
 test('links: only web addresses, trailing punctuation left out', () => {
@@ -59,6 +60,8 @@ test('notices, previews and errors read as sentences', () => {
   assert.equal(systemText({ k: 'admin', who: 'me' }, engine), 'You are now the group admin');
   assert.match(systemText({ k: 'renamed-contact', who: 'a', was: 'Ada', now: 'Adah' }, engine), /from “Ada” to “Adah”/);
   assert.equal(systemText({ k: 'something-new' }, engine), 'Notice');
+  assert.equal(systemText({ k: 'removed', by: 'a', who: 'twin' }, engine), 'Ada removed Ada (@ada_two)', 'a shared name comes with its username');
+  assert.equal(previewText({ kind: 'msg', sender: 'twin', text: 'hi' }, engine, true), 'Ada (@ada_two): hi');
   for (const k of ['added-you', 'removed-you', 'left', 'you-left', 'renamed', 'undecryptable', 'key-accepted']) {
     const text = systemText({ k, by: 'a', who: 'b', name: 'N' }, engine);
     assert.ok(text.length > 5 && !/undefined|null|\[object/.test(text), `${k}: ${text}`);
