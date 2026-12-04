@@ -1,0 +1,23 @@
+{
+  "name": "sotto",
+  "version": "0.1.0",
+  "description": "A small, self-hostable, end-to-end encrypted messenger for the web.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.js",
+    "test:e2e": "node --disable-warning=ExperimentalWarning test/e2e.mjs"
+  },
+  "dependencies": {
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.8",
+    "playwright": "1.63.0"
+  }
+}
