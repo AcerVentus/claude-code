@@ -324,6 +324,46 @@ try {
     await bob.page.getByRole('button', { name: 'Close' }).click();
   });
 
+  await step('a server that swaps someone\'s keys is caught, and nothing is sent to the new key', async () => {
+    // Play a dishonest server towards Alice: answer lookups for Bob with
+    // another real account's (validly signed) identity keys.
+    const swap = async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const b = body.users.find((u) => u.username === bob.username);
+      const c = body.users.find((u) => u.username === carol.username);
+      if (b && c) Object.assign(b, { ik: c.ik, sk: c.sk, ikSig: c.ikSig });
+      await route.fulfill({ response, json: body });
+    };
+    await alice.page.route('**/api/users/lookup', swap);
+    await chatItem(alice, 'Bob Okafor').click();
+    await alice.page.evaluate(() => window.sotto.engine.refreshContacts());
+    await alice.page.locator('.notice-bar', { hasText: 'The security key for Bob Okafor has changed' }).waitFor();
+    await chatItem(alice, 'Bob Okafor').locator('.chat-item-flag').waitFor();
+    await say(alice, 'Is this still you?');
+    const held = alice.page.locator('.row-out', { hasText: 'Is this still you?' });
+    await held.getByText('Not sent: their security key changed').waitFor();
+    await bob.page.waitForTimeout(400);
+    assert.equal(await bob.page.locator('.bubble-text', { hasText: 'Is this still you?' }).count(), 0);
+    // The warning explains itself and asks before accepting.
+    await alice.page.locator('.notice-bar').getByRole('button', { name: 'Review' }).click();
+    await alice.page.locator('.callout-danger', { hasText: 'Security key changed' }).waitFor();
+    await shot(alice, '05b-key-change');
+    await alice.page.getByRole('button', { name: 'Close' }).click();
+    // In the group, Bob is flagged too.
+    await chatItem(alice, 'Hiking Club 2027').click();
+    await alice.page.locator('.notice-bar', { hasText: 'Security key changed for Bob Okafor' }).waitFor();
+
+    // The server stops lying: the pinned key was never replaced, so all is well again.
+    await alice.page.unroute('**/api/users/lookup', swap);
+    await alice.page.evaluate(() => window.sotto.engine.refreshContacts());
+    await alice.page.locator('.notice-bar.hidden').waitFor({ state: 'attached' });
+    await chatItem(alice, 'Bob Okafor').click();
+    await held.getByRole('button', { name: 'Try again' }).click();
+    await chatItem(bob, 'Alice Rivera').click();
+    await expectText(bob.page.locator('.row-in .bubble-text'), 'Is this still you?');
+  });
+
   await step('safety numbers match on both sides', async () => {
     await chatItem(alice, 'Bob Okafor').click();
     await alice.page.getByRole('button', { name: 'Details' }).last().click();
