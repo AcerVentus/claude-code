@@ -30,6 +30,8 @@ dependency.
 - Blocking, account deletion, light and dark themes, desktop and phone
   layouts, notifications while the tab is open.
 
+<img src="docs/screenshots/phone-dark.png" alt="A group chat on a phone, dark theme" width="300">
+
 ## What it does not do (yet)
 
 Being straight about the gaps:
