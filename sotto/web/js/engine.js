@@ -275,6 +275,16 @@ export class Engine {
     this.connect();
   }
 
+  /** The browser says the network is gone: do not wait for the ping timeout. */
+  networkLost() {
+    if (this.running && this.socket) this.socket.close();
+  }
+
+  /** The browser says the network is back: try now rather than after the back-off. */
+  networkBack() {
+    if (this.running && (this.state === 'offline' || this.state === 'connecting')) this.reconnect();
+  }
+
   onSocketClose(socket, code) {
     if (this.socket !== socket) return;
     this.socket = null;
@@ -1423,8 +1433,8 @@ export class Engine {
 
   // ------------------------------------------------------------- user actions
 
-  /** Finds a user by username and opens (or creates) the chat with them. */
-  async startDirect(username) {
+  /** Looks a user up by username and pins their identity. Returns the contact. */
+  async findUser(username) {
     const name = String(username ?? '').trim().replace(/^@/, '').toLowerCase();
     if (!USERNAME_RE.test(name)) throw new EngineError('bad-username');
     if (name === this.account.username) throw new EngineError('self');
@@ -1436,19 +1446,21 @@ export class Engine {
       if (e instanceof ApiError && e.status === 404) throw new EngineError('not-found');
       throw e;
     }
-    const convId = await this.mutex.run(async () => {
+    const contact = await this.mutex.run(async () => {
       const writes = [];
-      const contact = await this.pinUser(record, writes);
-      if (!contact || contact.username !== name) throw new EngineError('not-found');
-      const id = `d:${contact.id}`;
-      const existing = await this.db.get('conversations', id);
-      if (!existing) writes.push({ store: 'conversations', put: this.directConversation(contact.id, null) });
+      const pinned = await this.pinUser(record, writes);
+      if (!pinned || pinned.username !== name) throw new EngineError('not-found');
       await this.commit(writes);
-      return id;
+      return pinned;
     });
-    this.emit('conversations');
     this.watchPresence();
-    return convId;
+    return contact;
+  }
+
+  /** Finds a user by username and opens (or creates) the chat with them. */
+  async startDirect(username) {
+    const contact = await this.findUser(username);
+    return this.openDirect(contact.id);
   }
 
   /** Opens (or creates) the chat with an already known contact. */
