@@ -74,14 +74,30 @@ export class Api {
     }
   }
 
-  /** Proves possession of the signing key and returns {token, expiresAt, epoch}. */
-  async authenticate(mode) {
+  /** Asks the server for a challenge and signs it for one purpose. */
+  async signedChallenge(mode) {
     const me = this.identity;
     if (!me) throw new ApiError(401, 'unauthorized');
     const challenge = await (await this.raw('POST', '/api/auth/challenge', { json: { userId: me.id } })).json();
-    const sig = await sign(me.skPriv, authData(mode, me.id, me.epoch, unb64(challenge.nonce)));
+    let nonce;
+    try {
+      nonce = unb64(challenge.nonce);
+    } catch {
+      throw new ApiError(502, 'bad-response');
+    }
+    const sig = await sign(me.skPriv, authData(mode, me.id, me.epoch, nonce));
+    return { nonce: challenge.nonce, sig: b64(sig) };
+  }
+
+  /**
+   * Proves possession of the signing key and returns {token, expiresAt, epoch}.
+   * @param {'login' | 'claim'} mode @param {object} [extra] sent along (a claim's new prekeys)
+   */
+  async authenticate(mode, extra = {}) {
+    const me = this.identity;
+    const proof = await this.signedChallenge(mode);
     const response = await this.raw('POST', '/api/auth/token', {
-      json: { userId: me.id, nonce: challenge.nonce, mode, epoch: me.epoch, sig: b64(sig) },
+      json: { ...extra, userId: me.id, mode, epoch: me.epoch, ...proof },
     });
     const result = await response.json();
     if (this.identity === me) {
@@ -129,9 +145,12 @@ export class Api {
     return (await this.raw('POST', '/api/register', { json: body })).json();
   }
 
-  /** Starts a new device epoch (used after restoring a backup). */
-  async claim() {
-    return this.authenticate('claim');
+  /**
+   * Starts a new device epoch (used after restoring a backup) and replaces
+   * the account's published prekeys with ones this device holds.
+   */
+  async claim(prekeys) {
+    return this.authenticate('claim', prekeys);
   }
 
   async userByName(username) {
@@ -178,8 +197,10 @@ export class Api {
     }
   }
 
+  /** Deleting is irreversible, so it takes a signature made for that purpose, not just a token. */
   async deleteAccount() {
-    return (await this.authed('DELETE', '/api/account')).json();
+    const proof = await this.signedChallenge('delete');
+    return (await this.authed('DELETE', '/api/account', { json: proof })).json();
   }
 
   socketUrl() {
@@ -216,7 +237,10 @@ export class Socket {
     try {
       token = await this.api.token();
     } catch (e) {
-      this.finish(e instanceof ApiError && e.status === 409 ? CLOSE.SUPERSEDED : e.status === 404 ? CLOSE.DELETED : 0);
+      // Only the server's own, explicit answers count. A 404 from a proxy
+      // or a misrouted request must not look like a deleted account.
+      const explicit = e instanceof ApiError ? `${e.status} ${e.code}` : '';
+      this.finish(explicit === '409 superseded' ? CLOSE.SUPERSEDED : explicit === '404 unknown-user' ? CLOSE.DELETED : 0);
       return;
     }
     if (this.closed) return;

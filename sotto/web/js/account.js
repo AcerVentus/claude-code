@@ -2,7 +2,7 @@
 
 import { b64, concat, fromUtf8, randomBytes, readU32, u32, unb64, utf8 } from '../common/bytes.js';
 import {
-  cleanName,
+  cleanDisplayName,
   ID_RE,
   identityKeySigData,
   MAX_DISPLAY_NAME,
@@ -34,6 +34,7 @@ export async function makeOneTimePrekeys(firstId, count) {
 }
 
 const publicPrekey = (k) => ({ id: k.id, pub: k.pub });
+const publicSignedPrekey = (k) => ({ id: k.id, pub: k.pub, sig: k.sig });
 
 /**
  * Generates fresh keys and stores them locally as a pending registration.
@@ -41,7 +42,7 @@ const publicPrekey = (k) => ({ id: k.id, pub: k.pub });
  */
 export async function prepareRegistration(db, { username, displayName, inviteCode = '' }) {
   if (!USERNAME_RE.test(username)) throw new ApiError(400, 'bad-username');
-  const name = cleanName(displayName, MAX_DISPLAY_NAME);
+  const name = cleanDisplayName(displayName);
   if (name === null) throw new ApiError(400, 'bad-display-name');
   const ik = await generateDH();
   const sk = await generateSigning();
@@ -188,25 +189,54 @@ export async function restoreBackup(db, api, bytes, passphrase) {
   const stores = await decryptBackup(bytes, passphrase);
   const entry = stores.kv.find((e) => e[0] === 'account');
   const account = entry[1];
+
+  // The device that made the backup has kept publishing prekeys since; this
+  // one does not hold their private halves. Start over with fresh ones, with
+  // ids taken from the clock so they cannot collide with anything older.
+  const now = Date.now();
+  const seconds = Math.floor(now / 1000);
+  const spk = await makeSignedPrekey(seconds, unb64(account.sk.priv), now);
+  const nextId = stores.kv.find((e) => e[0] === 'nextOneTimePrekeyId');
+  const firstId = Math.max(Number.isInteger(nextId?.[1]) ? nextId[1] : 1, seconds);
+  const opks = await makeOneTimePrekeys(firstId, ONE_TIME_PREKEY_BATCH);
+
   api.setAccount(account);
   let claimed;
   try {
-    claimed = await api.claim();
+    claimed = await api.claim({ spk: publicSignedPrekey(spk), opks: opks.map(publicPrekey) });
   } catch (e) {
     api.setAccount(null);
     throw e;
   }
   account.epoch = claimed.epoch;
+  stores.signedPrekeys = [...(stores.signedPrekeys ?? []), [spk.id, spk]];
+  stores.oneTimePrekeys = [...(stores.oneTimePrekeys ?? []), ...opks.map((k) => [k.id, k])];
+  stores.kv = stores.kv.filter((e) => e[0] !== 'nextOneTimePrekeyId');
+  stores.kv.push(['nextOneTimePrekeyId', firstId + ONE_TIME_PREKEY_BATCH]);
+
   // The secure sessions in a backup are a snapshot of the past: the device
   // that made it has usually moved them on since. Keep them for reading
   // anything still in flight, but never send on them again, and ask every
   // peer to start a fresh session so that their next message can be read.
-  stores.sessions = (stores.sessions ?? []).map(([key, rec]) => [key, { ...rec, stale: true }]);
+  stores.sessions = (stores.sessions ?? []).map(([key, rec]) => [
+    key,
+    { ...rec, list: (rec.list ?? []).map((session) => ({ ...session, stale: true })) },
+  ]);
   stores.tasks = [...(stores.tasks ?? [])];
   for (const [, rec] of stores.sessions) {
     if (typeof rec.peer === 'string' && ID_RE.test(rec.peer)) {
-      stores.tasks.push([null, { type: 'control', reset: true, items: [{ to: rec.peer, payload: { t: 'reset' } }] }]);
+      stores.tasks.push([null, { type: 'control', reset: true, createdAt: now, items: [{ to: rec.peer, payload: { t: 'reset' } }] }]);
     }
+  }
+  // Groups may have changed since the backup too: ask the other members for
+  // the current state. What they send back is signed, so it need not be
+  // taken on trust.
+  for (const [, conv] of stores.conversations ?? []) {
+    if (conv?.type !== 'group' || conv.group?.status !== 'active') continue;
+    const items = (conv.group.members ?? [])
+      .filter((id) => id !== account.id && typeof id === 'string' && ID_RE.test(id))
+      .map((to) => ({ to, payload: { t: 'sync', g: conv.group.id } }));
+    if (items.length > 0) stores.tasks.push([null, { type: 'control', createdAt: now, items }]);
   }
   await db.restore(stores);
   api.setAccount(account);

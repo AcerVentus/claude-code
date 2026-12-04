@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -19,10 +20,9 @@ import { WebSocketServer } from 'ws';
 import { b64, unb64 } from '../web/common/bytes.js';
 import {
   authData,
-  cleanName,
+  cleanDisplayName,
   ID_RE,
   identityKeySigData,
-  MAX_DISPLAY_NAME,
   MAX_GROUP_MEMBERS,
   registerProofData,
   signedPrekeySigData,
@@ -39,17 +39,26 @@ const DAY = 24 * HOUR;
 
 const TOKEN_TTL = 12 * HOUR;
 const CHALLENGE_TTL = 2 * MINUTE;
-const MAX_CHALLENGES = 50_000;
+const MAX_USED_CHALLENGES = 100_000;
+const MAX_RATE_WINDOWS = 200_000;
+const MAX_REMEMBERED_WATCH_LISTS = 50_000;
 const SUBMIT_MEMORY = 45 * DAY;
-const MAX_ENVELOPE_CHARS = 100_000;
+// Room for the longest message the client allows, padded, sealed and encoded.
+const MAX_ENVELOPE_CHARS = 80_000;
 const MAX_ENVELOPES_PER_SUBMIT = 2 * MAX_GROUP_MEMBERS;
 const MAX_JSON_BODY = 256 * 1024;
 const MAX_SUBMIT_BODY = 8 * 1024 * 1024;
+// Request bodies are held in memory while they arrive; these bound how much.
+const MAX_BODY_BYTES_PER_OWNER = 2 * MAX_SUBMIT_BODY;
+const MAX_BODY_BYTES_TOTAL = 256 * 1024 * 1024;
+const BODY_BASE_TIMEOUT = 20_000;
+const BODY_MIN_BYTES_PER_SECOND = 64 * 1024;
 const BLOB_OVERHEAD = 12 + 16; // nonce + tag added by client-side encryption
 const WS_MAX_PAYLOAD = 64 * 1024;
 const WS_HIGH_WATER = 1024 * 1024;
 const WS_AUTH_TIMEOUT = 10_000;
 const WS_HEARTBEAT = 30_000;
+const WS_FRAMES_PER_10S = 5000;
 const DELIVERY_PAGE = 100;
 const LOW_PREKEYS = 10;
 const MAX_UINT32 = 0xffffffff;
@@ -62,6 +71,11 @@ export const CLOSE = {
   UNAUTHORIZED: 4401,
 };
 
+// Names that would lend false authority to whoever registered them.
+const RESERVED_USERNAMES = new Set([
+  'admin', 'administrator', 'support', 'sotto', 'system', 'moderator', 'security', 'help', 'root', 'official', 'staff',
+]);
+
 const DEFAULT_LIMITS = {
   registerPerIpPerHour: 20,
   authPerIpPerMinute: 120,
@@ -69,6 +83,9 @@ const DEFAULT_LIMITS = {
   lookupsPerMinute: 120,
   bundlesPerPairPerHour: 20,
   bundlesPerHour: 600,
+  oneTimePrekeysPerTargetPerHour: 60,
+  queuedPerRecipient: 20_000,
+  queuedPerPair: 2000,
   submitsPerMinute: 300,
   envelopesPerMinute: 6000,
   uploadsPerHour: 200,
@@ -84,6 +101,7 @@ const DEFAULT_LIMITS = {
  * @param {number} [options.maxAttachmentBytes]
  * @param {number} [options.retentionDays] how long undelivered messages and attachments are kept
  * @param {Partial<typeof DEFAULT_LIMITS>} [options.limits]
+ * @param {number} [options.tokenTtl]      lifetime of a sign-in token in milliseconds (12 hours)
  * @param {(line: string) => void} [options.log]
  */
 export function createApp(options = {}) {
@@ -94,13 +112,24 @@ export function createApp(options = {}) {
     maxAttachmentBytes: options.maxAttachmentBytes ?? 16 * 1024 * 1024,
     retentionDays: options.retentionDays ?? 30,
     limits: { ...DEFAULT_LIMITS, ...options.limits },
+    tokenTtl: options.tokenTtl ?? TOKEN_TTL,
     log: options.log ?? ((line) => console.log(line)),
   };
   const retention = config.retentionDays * DAY;
 
+  // The data directory holds the token-signing secret: keep it to the service user.
   const blobDir = path.join(config.dataDir, 'blobs');
-  fs.mkdirSync(blobDir, { recursive: true });
-  const db = openDatabase(path.join(config.dataDir, 'sotto.db'));
+  fs.mkdirSync(blobDir, { recursive: true, mode: 0o700 });
+  const dbPath = path.join(config.dataDir, 'sotto.db');
+  const db = openDatabase(dbPath);
+  for (const file of [config.dataDir, blobDir]) fs.chmodSync(file, 0o700);
+  for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+    if (fs.existsSync(file)) fs.chmodSync(file, 0o600);
+  }
+  // Uploads that were cut off by a crash.
+  for (const name of fs.readdirSync(blobDir)) {
+    if (name.startsWith('.') && name.endsWith('.part')) fs.rmSync(path.join(blobDir, name), { force: true });
+  }
   const { q, tx } = db;
 
   let secretRow = q.metaGet.get('token-secret');
@@ -119,6 +148,11 @@ export function createApp(options = {}) {
     const now = Date.now();
     let w = windows.get(k);
     if (!w || w.resetAt <= now) {
+      if (!w && windows.size >= MAX_RATE_WINDOWS) {
+        for (const [key, old] of windows) if (old.resetAt <= now) windows.delete(key);
+        // Still full: refuse rather than grow without bound.
+        if (windows.size >= MAX_RATE_WINDOWS) return false;
+      }
       w = { used: 0, resetAt: now + windowMs };
       windows.set(k, w);
     }
@@ -150,14 +184,14 @@ export function createApp(options = {}) {
   // ----------------------------------------------------------------- tokens
 
   function issueToken(user) {
-    const expiresAt = Date.now() + TOKEN_TTL;
+    const expiresAt = Date.now() + config.tokenTtl;
     const body = Buffer.from(JSON.stringify({ u: user.id, e: user.epoch, x: expiresAt })).toString('base64url');
     const mac = crypto.createHmac('sha256', tokenSecret).update(body).digest('base64url');
     return { token: `${body}.${mac}`, expiresAt };
   }
 
-  /** @returns the live user row for a valid token, otherwise null */
-  function userForToken(token) {
+  /** @returns {{user: object, expiresAt: number} | null} for a valid token of a live user */
+  function readToken(token) {
     if (typeof token !== 'string' || token.length > 512) return null;
     const dot = token.indexOf('.');
     if (dot <= 0) return null;
@@ -174,12 +208,12 @@ export function createApp(options = {}) {
     if (!claims || typeof claims.x !== 'number' || claims.x <= Date.now()) return null;
     const user = liveUser(claims.u);
     if (!user || user.epoch !== claims.e) return null;
-    return user;
+    return { user, expiresAt: claims.x };
   }
 
   function authenticate(req) {
     const header = req.headers.authorization;
-    const user = header && header.startsWith('Bearer ') ? userForToken(header.slice(7)) : null;
+    const user = header && header.startsWith('Bearer ') ? readToken(header.slice(7))?.user : null;
     if (!user) throw new HttpError(401, 'unauthorized');
     return user;
   }
@@ -228,22 +262,52 @@ export function createApp(options = {}) {
 
   // -------------------------------------------------------------- challenges
 
-  const challenges = new Map();
-  function newChallenge(userId) {
-    if (challenges.size >= MAX_CHALLENGES) {
-      const now = Date.now();
-      for (const [k, v] of challenges) if (v.expiresAt <= now) challenges.delete(k);
-      if (challenges.size >= MAX_CHALLENGES) throw new HttpError(503, 'busy');
-    }
-    const nonce = crypto.randomBytes(32).toString('base64');
-    challenges.set(nonce, { userId, expiresAt: Date.now() + CHALLENGE_TTL });
-    return nonce;
+  // A challenge is self-authenticating (random || expiry || MAC), so handing
+  // one out costs the server no memory. Only challenges that were answered
+  // with a valid signature are remembered, until they expire, to make each
+  // one single-use.
+  const usedChallenges = new Map();
+  const CHALLENGE_RANDOM = 24;
+  const CHALLENGE_BYTES = CHALLENGE_RANDOM + 8 + 32;
+
+  function challengeMac(userId, head) {
+    return crypto.createHmac('sha256', tokenSecret).update('sotto-challenge\n').update(userId).update('\n').update(head).digest();
   }
-  function takeChallenge(nonce, userId) {
-    const c = typeof nonce === 'string' ? challenges.get(nonce) : null;
-    if (!c) return false;
-    challenges.delete(nonce); // single use, whatever the outcome
-    return c.userId === userId && c.expiresAt > Date.now();
+  function newChallenge(userId) {
+    const head = Buffer.alloc(CHALLENGE_RANDOM + 8);
+    crypto.randomFillSync(head, 0, CHALLENGE_RANDOM);
+    head.writeBigUInt64BE(BigInt(Date.now() + CHALLENGE_TTL), CHALLENGE_RANDOM);
+    return Buffer.concat([head, challengeMac(userId, head)]).toString('base64');
+  }
+  /** @returns the challenge's expiry time if it is genuine, unexpired and unused; otherwise 0 */
+  function checkChallenge(nonce, userId) {
+    if (typeof nonce !== 'string' || nonce.length > 128) return 0;
+    const raw = Buffer.from(nonce, 'base64');
+    if (raw.length !== CHALLENGE_BYTES || raw.toString('base64') !== nonce) return 0;
+    const head = raw.subarray(0, CHALLENGE_RANDOM + 8);
+    if (!crypto.timingSafeEqual(raw.subarray(CHALLENGE_RANDOM + 8), challengeMac(userId, head))) return 0;
+    const expiresAt = Number(head.readBigUInt64BE(CHALLENGE_RANDOM));
+    if (expiresAt <= Date.now() || usedChallenges.has(nonce)) return 0;
+    return expiresAt;
+  }
+  /** Marks a challenge used. @returns false if it was used in the meantime */
+  function consumeChallenge(nonce, expiresAt) {
+    if (usedChallenges.has(nonce)) return false;
+    if (usedChallenges.size >= MAX_USED_CHALLENGES) {
+      const now = Date.now();
+      for (const [k, x] of usedChallenges) if (x <= now) usedChallenges.delete(k);
+      if (usedChallenges.size >= MAX_USED_CHALLENGES) throw new HttpError(503, 'busy');
+    }
+    usedChallenges.set(nonce, expiresAt);
+    return true;
+  }
+  /** Verifies a signed challenge for `mode` and consumes it. Throws 401 otherwise. */
+  async function proveIdentity(user, mode, epoch, nonce, sig) {
+    const expiresAt = checkChallenge(nonce, user.id);
+    if (!expiresAt) throw new HttpError(401, 'unauthorized');
+    const data = authData(mode, user.id, epoch, unb64(nonce));
+    if (!(await verify(unb64(user.sk), sig, data))) throw new HttpError(401, 'unauthorized');
+    if (!consumeChallenge(nonce, expiresAt)) throw new HttpError(401, 'unauthorized');
   }
 
   // -------------------------------------------------------------- websocket
@@ -259,17 +323,38 @@ export function createApp(options = {}) {
     if (conn.ws.readyState === conn.ws.OPEN) conn.ws.send(JSON.stringify(message));
   }
 
-  function presenceOf(id) {
+  /**
+   * userId -> the ids that user last asked to watch, i.e. the people they
+   * chat with. Someone's presence is shown only to people on their own list,
+   * so a stranger who merely knows an id learns nothing. Kept in memory only.
+   */
+  const watchLists = new Map();
+  function rememberWatchList(userId, ids) {
+    watchLists.delete(userId);
+    watchLists.set(userId, ids);
+    if (watchLists.size > MAX_REMEMBERED_WATCH_LISTS) {
+      for (const k of watchLists.keys()) {
+        if (!online.has(k)) {
+          watchLists.delete(k);
+          if (watchLists.size <= MAX_REMEMBERED_WATCH_LISTS) break;
+        }
+      }
+    }
+  }
+
+  /** What `viewerId` may know about `id`. Hidden and offline look the same. */
+  function presenceOf(id, viewerId) {
     const u = liveUser(id);
-    if (!u || !u.share_presence) return { id, online: false, lastSeen: null };
+    if (!u || !u.share_presence || !watchLists.get(id)?.has(viewerId)) return { id, online: false, lastSeen: null };
     return { id, online: online.has(id), lastSeen: online.has(id) ? null : u.last_seen };
   }
 
   function broadcastPresence(id) {
     const set = watchers.get(id);
     if (!set) return;
-    const state = presenceOf(id);
-    for (const conn of set) wsSend(conn, { type: 'presence', users: [state] });
+    for (const conn of set) {
+      if (conn.userId) wsSend(conn, { type: 'presence', users: [presenceOf(id, conn.userId)] });
+    }
   }
 
   function unwatchAll(conn) {
@@ -332,6 +417,9 @@ export function createApp(options = {}) {
       pumpAgain: false,
       watching: new Set(),
       alive: true,
+      expiresAt: 0,
+      frames: 0,
+      framesResetAt: 0,
     };
     connections.add(conn);
     const authTimer = setTimeout(() => {
@@ -343,6 +431,16 @@ export function createApp(options = {}) {
     });
 
     ws.on('message', (data, isBinary) => {
+      const now = Date.now();
+      if (now >= conn.framesResetAt) {
+        conn.frames = 0;
+        conn.framesResetAt = now + 10_000;
+      }
+      conn.frames += 1;
+      if (conn.frames > WS_FRAMES_PER_10S) {
+        ws.close(1008, 'too many messages');
+        return;
+      }
       let m;
       try {
         if (isBinary) throw new Error('binary');
@@ -378,11 +476,13 @@ export function createApp(options = {}) {
   function onMessage(conn, m) {
     if (m.type === 'auth') {
       if (conn.userId) return;
-      const user = userForToken(m.token);
-      if (!user) {
+      const session = readToken(m.token);
+      if (!session) {
         conn.ws.close(CLOSE.UNAUTHORIZED, 'unauthorized');
         return;
       }
+      const user = session.user;
+      conn.expiresAt = session.expiresAt;
       const previous = online.get(user.id);
       if (previous) {
         online.delete(user.id);
@@ -391,14 +491,13 @@ export function createApp(options = {}) {
       }
       conn.userId = user.id;
       online.set(user.id, conn);
-      const max = q.envMaxSeq.get();
       wsSend(conn, {
         type: 'ready',
         userId: user.id,
         displayName: user.display_name,
         sharePresence: Boolean(user.share_presence),
         prekeys: q.opkCount.get(user.id).n,
-        maxSeq: max ? max.seq : 0,
+        maxSeq: user.next_seq,
         time: Date.now(),
       });
       broadcastPresence(user.id);
@@ -439,21 +538,29 @@ export function createApp(options = {}) {
         if (!Array.isArray(m.ids) || m.ids.length > 2000) return;
         unwatchAll(conn);
         const me = liveUser(conn.userId);
+        const ids = new Set();
+        for (const id of m.ids) {
+          if (typeof id === 'string' && ID_RE.test(id) && id !== conn.userId) ids.add(id);
+        }
         // Presence is reciprocal: hide yours and you do not see anyone else's.
         if (!me || !me.share_presence) {
+          rememberWatchList(conn.userId, new Set());
           wsSend(conn, { type: 'presence', users: [] });
+          broadcastPresence(conn.userId);
           return;
         }
+        rememberWatchList(conn.userId, ids);
         const states = [];
-        for (const id of new Set(m.ids)) {
-          if (typeof id !== 'string' || !ID_RE.test(id) || id === conn.userId) continue;
+        for (const id of ids) {
           conn.watching.add(id);
           let set = watchers.get(id);
           if (!set) watchers.set(id, (set = new Set()));
           set.add(conn);
-          states.push(presenceOf(id));
+          states.push(presenceOf(id, conn.userId));
         }
         wsSend(conn, { type: 'presence', users: states });
+        // The list decides who may see this user, so their view may have changed.
+        broadcastPresence(conn.userId);
         return;
       }
 
@@ -463,10 +570,15 @@ export function createApp(options = {}) {
     }
   }
 
-  const heartbeat = setInterval(() => {
+  function checkSockets() {
     for (const conn of connections) {
       if (!conn.alive) {
         conn.ws.terminate();
+        continue;
+      }
+      // A socket does not outlive the token that opened it; the client signs in again.
+      if (conn.userId && conn.expiresAt <= Date.now()) {
+        conn.ws.close(CLOSE.UNAUTHORIZED, 'token expired');
         continue;
       }
       conn.alive = false;
@@ -476,7 +588,8 @@ export function createApp(options = {}) {
         // socket already closing
       }
     }
-  }, WS_HEARTBEAT);
+  }
+  const heartbeat = setInterval(checkSockets, WS_HEARTBEAT);
   heartbeat.unref();
 
   // ------------------------------------------------------------------- http
@@ -516,7 +629,7 @@ export function createApp(options = {}) {
       }
     }
     need(typeof body.username === 'string' && USERNAME_RE.test(body.username), 'bad-username');
-    const displayName = cleanName(body.displayName, MAX_DISPLAY_NAME);
+    const displayName = cleanDisplayName(body.displayName);
     need(displayName !== null, 'bad-display-name');
     const ik = bytesOf(body.ik, PUBLIC_KEY_BYTES);
     const sk = bytesOf(body.sk, PUBLIC_KEY_BYTES);
@@ -527,6 +640,8 @@ export function createApp(options = {}) {
     need(await verify(sk, proof, registerProofData(body.username, ik, sk)), 'bad-signature');
     const spk = await checkSignedPrekey(body.spk, sk);
     const opks = await checkOneTimePrekeys(body.opks ?? []);
+
+    if (RESERVED_USERNAMES.has(body.username)) throw new HttpError(409, 'username-taken');
 
     return tx(() => {
       const existing = q.userByName.get(body.username);
@@ -562,9 +677,16 @@ export function createApp(options = {}) {
     need(body.mode === 'claim' || isUint32(body.epoch));
     const sig = bytesOf(body.sig, SIGNATURE_BYTES);
     const user = liveUser(body.userId);
-    if (!user || !takeChallenge(body.nonce, user.id)) throw new HttpError(401, 'unauthorized');
-    const data = authData(body.mode, user.id, body.epoch, unb64(body.nonce));
-    if (!(await verify(unb64(user.sk), sig, data))) throw new HttpError(401, 'unauthorized');
+    if (!user) throw new HttpError(401, 'unauthorized');
+    // A restored device does not hold the prekeys its predecessor published
+    // after the backup was made, so a claim replaces them all.
+    let spk = null;
+    let opks = [];
+    if (body.mode === 'claim') {
+      spk = await checkSignedPrekey(body.spk, unb64(user.sk));
+      opks = await checkOneTimePrekeys(body.opks ?? []);
+    }
+    await proveIdentity(user, body.mode, body.epoch, body.nonce, sig);
 
     // Re-read: the awaits above may have interleaved with another request.
     const current = liveUser(user.id);
@@ -573,7 +695,12 @@ export function createApp(options = {}) {
       if (body.epoch !== current.epoch) throw new HttpError(409, 'superseded');
     } else {
       current.epoch += 1;
-      q.userSetEpoch.run(current.epoch, current.id);
+      tx(() => {
+        q.userSetEpoch.run(current.epoch, current.id);
+        q.opkDeleteAll.run(current.id);
+        q.spkSet.run(current.id, spk.id, spk.pub, spk.sig, Date.now());
+        for (const k of opks) q.opkInsert.run(current.id, k.id, k.pub);
+      });
       dropConnections(current.id, CLOSE.SUPERSEDED, 'superseded');
     }
     return { ...issueToken(current), epoch: current.epoch };
@@ -610,7 +737,10 @@ export function createApp(options = {}) {
     const result = tx(() => {
       const spk = q.spkGet.get(target.id);
       if (!spk) throw new HttpError(404, 'no-prekeys');
-      const opk = q.opkNext.get(target.id);
+      // One-time prekeys are a finite supply that strangers could drain;
+      // beyond the hourly allowance bundles are served without one.
+      const spare = allow('opk-target', target.id, config.limits.oneTimePrekeysPerTargetPerHour, HOUR);
+      const opk = spare ? q.opkNext.get(target.id) : null;
       if (opk) q.opkDelete.run(target.id, opk.key_id);
       return {
         user: publicUser(target),
@@ -651,7 +781,7 @@ export function createApp(options = {}) {
     const body = await ctx.json();
     let displayName = me.display_name;
     if (body.displayName !== undefined) {
-      displayName = cleanName(body.displayName, MAX_DISPLAY_NAME);
+      displayName = cleanDisplayName(body.displayName);
       need(displayName !== null, 'bad-display-name');
     }
     need(body.sharePresence === undefined || typeof body.sharePresence === 'boolean');
@@ -672,7 +802,7 @@ export function createApp(options = {}) {
   route('POST', '/api/messages', async (ctx) => {
     const me = authenticate(ctx.req);
     limit('submit', me.id, config.limits.submitsPerMinute, MINUTE);
-    const body = await ctx.json(MAX_SUBMIT_BODY);
+    const body = await ctx.json(MAX_SUBMIT_BODY, me.id);
     need(typeof body.submitId === 'string' && ID_RE.test(body.submitId));
     need(Array.isArray(body.envelopes) && body.envelopes.length >= 1 && body.envelopes.length <= MAX_ENVELOPES_PER_SUBMIT);
     for (const e of body.envelopes) {
@@ -683,27 +813,47 @@ export function createApp(options = {}) {
 
     const now = Date.now();
     const gone = new Set();
+    let full = new Set();
     const recipients = new Set();
     tx(() => {
       if (!liveUser(me.id)) throw new HttpError(401, 'unauthorized');
       // A retry of a submit that already went through must not deliver twice:
       // the recipient has consumed the keys for the first copy.
-      const duplicate = Boolean(q.submitGet.get(me.id, body.submitId));
+      const earlier = q.submitGet.get(me.id, body.submitId);
+      if (earlier) {
+        full = new Set(earlier.full ? JSON.parse(earlier.full) : []);
+        for (const e of body.envelopes) if (!liveUser(e.to)) gone.add(e.to);
+        return;
+      }
+      const queued = new Map();
       for (const e of body.envelopes) {
         if (!liveUser(e.to)) {
           gone.add(e.to);
-        } else if (!duplicate) {
-          q.envInsert.run(e.to, me.id, e.content, now);
-          recipients.add(e.to);
+          continue;
         }
+        if (full.has(e.to)) continue;
+        let n = queued.get(e.to);
+        if (!n) {
+          n = { all: q.envCountFor.get(e.to).n, mine: q.envCountPair.get(e.to, me.id).n };
+          queued.set(e.to, n);
+        }
+        // Nobody can fill a recipient's queue, and no one sender most of it.
+        if (n.all >= config.limits.queuedPerRecipient || n.mine >= config.limits.queuedPerPair) {
+          full.add(e.to);
+          continue;
+        }
+        n.all += 1;
+        n.mine += 1;
+        q.envInsert.run(e.to, q.userNextSeq.get(e.to).next_seq, me.id, e.content, now);
+        recipients.add(e.to);
       }
-      if (!duplicate) q.submitInsert.run(me.id, body.submitId, now);
+      q.submitInsert.run(me.id, body.submitId, now, full.size > 0 ? JSON.stringify([...full]) : null);
     });
     for (const id of recipients) {
       const conn = online.get(id);
       if (conn) pump(conn);
     }
-    return { ok: true, gone: [...gone], time: now };
+    return { ok: true, gone: [...gone], full: [...full], time: now };
   });
 
   route('POST', '/api/blobs', async (ctx) => {
@@ -730,7 +880,10 @@ export function createApp(options = {}) {
       await fsp.rename(tmp, path.join(blobDir, id));
     } catch (e) {
       await fsp.rm(tmp, { force: true });
-      throw e instanceof HttpError ? e : new HttpError(400, 'upload-failed');
+      if (e instanceof HttpError) throw e;
+      // A full or failing disk is the server's problem, and worth retrying later.
+      if (/^E(NOSPC|DQUOT|IO|ROFS|MFILE|NFILE|ACCES|PERM)$/.test(e?.code ?? '')) throw e;
+      throw new HttpError(400, 'upload-failed');
     }
     q.blobInsert.run(id, me.id, size, Date.now());
     return { id };
@@ -758,7 +911,12 @@ export function createApp(options = {}) {
 
   route('DELETE', '/api/account', async (ctx) => {
     const me = authenticate(ctx.req);
+    // Irreversible, so a bearer token alone is not enough: the request must
+    // carry a fresh challenge signed for exactly this purpose.
+    const body = await ctx.json(MAX_JSON_BODY, me.id);
+    await proveIdentity(me, 'delete', me.epoch, body.nonce, bytesOf(body.sig, SIGNATURE_BYTES));
     const blobIds = tx(() => {
+      if (!liveUser(me.id)) throw new HttpError(401, 'unauthorized');
       const ids = q.blobsByOwner.all(me.id).map((r) => r.id);
       for (const id of ids) q.blobDelete.run(id);
       q.opkDeleteAll.run(me.id);
@@ -770,6 +928,7 @@ export function createApp(options = {}) {
       return ids;
     });
     for (const id of blobIds) await fsp.rm(path.join(blobDir, id), { force: true });
+    watchLists.delete(me.id);
     dropConnections(me.id, CLOSE.DELETED, 'account deleted');
     broadcastPresence(me.id);
     return { ok: true };
@@ -847,44 +1006,112 @@ export function createApp(options = {}) {
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
   };
 
+  let warnedAboutProxy = false;
+  /**
+   * The key that per-address limits are counted against. IPv6 addresses are
+   * grouped by /64, the smallest block a single customer normally gets.
+   */
   function clientIp(req) {
-    if (config.trustProxy) {
-      const xff = req.headers['x-forwarded-for'];
-      if (typeof xff === 'string' && xff.length > 0) {
+    let ip = req.socket.remoteAddress || 'unknown';
+    const xff = req.headers['x-forwarded-for'];
+    if (typeof xff === 'string' && xff.length > 0) {
+      if (config.trustProxy) {
         // The last entry is the one appended by our own proxy.
-        return xff.split(',').pop().trim();
+        ip = xff.split(',').pop().trim();
+      } else if (!warnedAboutProxy) {
+        warnedAboutProxy = true;
+        config.log(
+          'A request arrived through a proxy (X-Forwarded-For) but SOTTO_TRUST_PROXY is not set: ' +
+            'all visitors share one rate limit. Set SOTTO_TRUST_PROXY=1 if that proxy is yours.',
+        );
       }
     }
-    return req.socket.remoteAddress || 'unknown';
+    if (ip.startsWith('::ffff:') && net.isIPv4(ip.slice(7))) return ip.slice(7);
+    if (net.isIPv6(ip)) {
+      const [head, tail = ''] = ip.split('%')[0].split('::');
+      const left = head ? head.split(':') : [];
+      const right = tail ? tail.split(':') : [];
+      const groups = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+      return groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':') + '::/64';
+    }
+    return ip.length <= 64 ? ip : 'unknown';
   }
 
-  function readBody(req, max) {
+  /** owner -> bytes of request bodies currently being received for them */
+  const bodyBytes = new Map();
+  let bodyBytesTotal = 0;
+
+  /**
+   * Reads a request body into memory. `owner` (an account id or an address)
+   * is charged for the space until the body has been handled, so that slow or
+   * stalled uploads cannot pile up without limit.
+   */
+  function readBody(req, max, owner) {
     return new Promise((resolve, reject) => {
       const declared = Number(req.headers['content-length']);
       if (declared > max) {
         reject(new HttpError(413, 'too-large'));
         return;
       }
+      const reserve = Number.isSafeInteger(declared) && declared >= 0 ? declared : max;
+      const held = bodyBytes.get(owner) ?? 0;
+      if (held + reserve > MAX_BODY_BYTES_PER_OWNER || bodyBytesTotal + reserve > MAX_BODY_BYTES_TOTAL) {
+        reject(new HttpError(held > 0 ? 429 : 503, held > 0 ? 'rate-limited' : 'busy'));
+        return;
+      }
+      bodyBytes.set(owner, held + reserve);
+      bodyBytesTotal += reserve;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        clearTimeout(deadline);
+        bodyBytesTotal -= reserve;
+        const left = (bodyBytes.get(owner) ?? reserve) - reserve;
+        if (left > 0) bodyBytes.set(owner, left);
+        else bodyBytes.delete(owner);
+      };
+      const deadline = setTimeout(() => {
+        release();
+        reject(new HttpError(408, 'timeout'));
+        req.destroy();
+      }, BODY_BASE_TIMEOUT + (reserve / BODY_MIN_BYTES_PER_SECOND) * 1000);
+
       const chunks = [];
       let size = 0;
       req.on('data', (chunk) => {
         size += chunk.length;
-        if (size > max) {
+        if (size > max || size > reserve) {
+          release();
           reject(new HttpError(413, 'too-large'));
           req.destroy();
           return;
         }
         chunks.push(chunk);
       });
-      req.on('end', () => resolve(Buffer.concat(chunks)));
-      req.on('error', () => reject(new HttpError(400, 'bad-request')));
+      req.on('end', () => {
+        release();
+        resolve(Buffer.concat(chunks));
+      });
+      req.on('error', () => {
+        release();
+        reject(new HttpError(400, 'bad-request'));
+      });
+      req.on('close', () => {
+        release();
+        reject(new HttpError(400, 'bad-request')); // no effect if the body already arrived
+      });
     });
   }
 
   async function handle(req, res) {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
-    const url = new URL(req.url, 'http://localhost');
-    const pathname = url.pathname;
+    let pathname;
+    try {
+      pathname = new URL(req.url, 'http://localhost').pathname;
+    } catch {
+      throw new HttpError(400, 'bad-request');
+    }
 
     if (pathname.startsWith('/api/') || pathname === '/healthz') {
       for (const r of routes) {
@@ -900,8 +1127,8 @@ export function createApp(options = {}) {
           res,
           params,
           ip: clientIp(req),
-          json: async (max = MAX_JSON_BODY) => {
-            const raw = await readBody(req, max);
+          json: async (max = MAX_JSON_BODY, owner = clientIp(req)) => {
+            const raw = await readBody(req, max, owner);
             let body;
             try {
               body = JSON.parse(raw.toString('utf8'));
@@ -933,7 +1160,7 @@ export function createApp(options = {}) {
     res.end(text);
   }
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer({ headersTimeout: 20_000, requestTimeout: 5 * MINUTE }, (req, res) => {
     handle(req, res).catch((e) => {
       const status = e instanceof HttpError ? e.status : 500;
       const code = e instanceof HttpError ? e.code : 'internal';
@@ -992,7 +1219,7 @@ export function createApp(options = {}) {
       await fsp.rm(path.join(blobDir, id), { force: true });
     }
     for (const [k, w] of windows) if (w.resetAt <= now) windows.delete(k);
-    for (const [k, c] of challenges) if (c.expiresAt <= now) challenges.delete(k);
+    for (const [k, x] of usedChallenges) if (x <= now) usedChallenges.delete(k);
   }
   const pruneTimer = setInterval(() => {
     prune().catch((e) => config.log(`prune failed: ${e.message}`));
@@ -1003,6 +1230,7 @@ export function createApp(options = {}) {
     server,
     config,
     prune,
+    checkSockets,
     /** @returns {Promise<number>} the port that was bound */
     listen(port = 0, host = '127.0.0.1') {
       return new Promise((resolve, reject) => {

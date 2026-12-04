@@ -16,8 +16,10 @@
 //     resent byte-for-byte until the server confirms it; the server ignores
 //     repeats. A message is therefore encrypted exactly once.
 
-import { b64, fromUtf8, pad, randomBytes, randomId, unb64, unpad, utf8 } from '../common/bytes.js';
+import { b64, b64url, fromUtf8, pad, randomBytes, randomId, unb64, unpad, utf8 } from '../common/bytes.js';
+import { GROUP_NONCE_BYTES, groupId, MAX_HANDOVERS, signHandover, signSnapshot, verifySnapshot } from '../common/group.js';
 import {
+  cleanDisplayName,
   cleanName,
   fingerprint,
   ID_RE,
@@ -30,7 +32,7 @@ import {
   USERNAME_RE,
 } from '../common/identity.js';
 import { cleanFileName, MAX_RECEIPT_IDS, validatePayload } from '../common/payload.js';
-import { open, PUBLIC_KEY_BYTES, seal, SIGNATURE_BYTES, verify } from '../common/primitives.js';
+import { open, PUBLIC_KEY_BYTES, seal, sha256, SIGNATURE_BYTES, verify } from '../common/primitives.js';
 import { acceptSession, decrypt, encrypt, initiateSession, parseMessage, SessionError } from '../common/session.js';
 import { encryptBackup, makeOneTimePrekeys, makeSignedPrekey, ONE_TIME_PREKEY_BATCH } from './account.js';
 import { ApiError, CLOSE, Socket } from './api.js';
@@ -42,6 +44,10 @@ const DAY = 24 * HOUR;
 const MAX_SESSIONS_PER_PEER = 5;
 const MAX_BAD_SESSION_IDS = 20;
 const MAX_RESETS_PER_HOUR = 3;
+const MAX_SEEN_SESSION_IDS = 200;
+const NOTICE_QUIET = 10 * MINUTE;
+const CONTROL_RETRY_MAX_AGE = 7 * DAY;
+const OUTBOX_CHUNK = 100;
 const PREKEY_LOW_WATER = 25;
 const MAX_LOCAL_ONE_TIME_PREKEYS = 500;
 const SIGNED_PREKEY_LIFETIME = 7 * DAY;
@@ -83,7 +89,23 @@ class Mutex {
 const isTransient = (e) => e instanceof ApiError && e.transient;
 
 function emptySessions(peer) {
-  return { peer, list: [], badSids: [], resets: [] };
+  return { peer, list: [], badSids: [], resets: [], seenSids: [] };
+}
+
+/**
+ * Puts a new session first. Sessions pushed off the end are remembered by id
+ * so that a replay of the message that created one cannot bring it back.
+ */
+function withSession(rec, state) {
+  const list = [state, ...rec.list];
+  const dropped = list.splice(MAX_SESSIONS_PER_PEER);
+  const seenSids = [...(rec.seenSids ?? []), ...dropped.map((s) => s.sid)].slice(-MAX_SEEN_SESSION_IDS);
+  return { ...rec, list, seenSids };
+}
+
+/** Where an attachment's decrypted bytes are cached: one entry per message. */
+function attachmentKey(msg) {
+  return `m:${msg.conv}:${msg.sender}:${msg.id}`;
 }
 
 function summarize(msg) {
@@ -112,6 +134,8 @@ export class Engine {
    * @param {(line: string) => void} [deps.log]
    */
   constructor({ db, api, log = () => {} }) {
+    /** Base delay before retrying an envelope that could not be processed (milliseconds). */
+    this.inboxRetryDelay = 1500;
     this.db = db;
     this.api = api;
     this.log = log;
@@ -152,7 +176,16 @@ export class Engine {
 
     this.receiptTaskQueued = false;
     this.prekeysBusy = false;
-    this.bounced = new Map();
+    /** key -> time, for things done at most once in a while */
+    this.recent = new Map();
+    this.pendingEmits = new Set();
+    this.hurry = false;
+    this.watchTimer = null;
+    this.watchSent = null;
+    this.watchSocket = null;
+    this.typingTags = new Map();
+    this.typingGroups = new Map();
+    this.typingIndexedAt = 0;
     this.typingSent = new Map();
     this.downloads = new Map();
     this.refreshTimer = null;
@@ -224,6 +257,7 @@ export class Engine {
     clearTimeout(this.inboxTimer);
     clearTimeout(this.tasksTimer);
     clearTimeout(this.outboxTimer);
+    clearTimeout(this.watchTimer);
     clearInterval(this.refreshTimer);
     for (const users of this.typing.values()) for (const t of users.values()) clearTimeout(t);
     this.typing.clear();
@@ -341,7 +375,7 @@ export class Engine {
         }
         return;
       case 'typing':
-        this.onTyping(m);
+        this.onTyping(m).catch(() => {});
         return;
       case 'presence':
         if (Array.isArray(m.users)) {
@@ -378,7 +412,7 @@ export class Engine {
 
   /** Adopts profile fields the server holds (they may be newer after a restore). */
   async syncProfile(m) {
-    const name = cleanName(m.displayName, MAX_DISPLAY_NAME);
+    const name = cleanDisplayName(m.displayName);
     await this.mutex.run(async () => {
       const writes = [];
       if (name !== null && name !== this.account.displayName) {
@@ -405,11 +439,37 @@ export class Engine {
 
   /** Commits a batch and refreshes the in-memory contact cache when needed. */
   async commit(writes) {
+    const emits = [...this.pendingEmits];
+    this.pendingEmits.clear();
+    const hurry = this.hurry;
+    this.hurry = false;
     await this.db.batch(writes);
     if (writes.some((w) => w.store === 'contacts')) {
       await this.reloadContacts();
       this.emit('contacts');
+      this.watchPresence();
     }
+    for (const conv of emits) this.emit('messages', conv);
+    if (emits.length > 0) this.emit('conversations');
+    if (hurry) this.hurryControls().catch(() => {});
+  }
+
+  /** Something that was holding back queued protocol messages has cleared: retry them now. */
+  async hurryControls() {
+    await this.mutex.run(async () => {
+      const waiting = (await this.db.getAll('tasks')).filter((t) => t.type === 'control' && t.notBefore);
+      if (waiting.length > 0) await this.db.batch(waiting.map((t) => ({ store: 'tasks', put: { ...t, notBefore: 0 } })));
+    });
+    this.kickTasks();
+  }
+
+  /** True at most once per `quiet` milliseconds for a given key. */
+  allowOnce(key, quiet) {
+    const now = Date.now();
+    if (now - (this.recent.get(key) ?? 0) < quiet) return false;
+    if (this.recent.size > 5000) this.recent.clear();
+    this.recent.set(key, now);
+    return true;
   }
 
   /**
@@ -430,10 +490,16 @@ export class Engine {
     }
     if (ik.length !== PUBLIC_KEY_BYTES || sk.length !== PUBLIC_KEY_BYTES || sig.length !== SIGNATURE_BYTES) return null;
     if (!(await verify(sk, sig, identityKeySigData(ik)))) return null;
-    const displayName = cleanName(u.displayName, MAX_DISPLAY_NAME) ?? u.username;
+    const displayName = cleanDisplayName(u.displayName) ?? u.username;
 
     const existing = await this.db.get('contacts', u.id);
     if (!existing) {
+      // A username belongs to one account for ever. The same name under a
+      // different account id is not that person, whatever the server says.
+      if (this.usernameTaken(u.username, u.id, writes)) {
+        this.log(`refusing account ${u.id}: @${u.username} is already pinned to another account`);
+        return null;
+      }
       const contact = {
         id: u.id,
         username: u.username,
@@ -449,16 +515,34 @@ export class Engine {
       writes.push({ store: 'contacts', put: contact });
       return contact;
     }
+    // The username stays as pinned: it is how the user knows who this is.
     const next = { ...existing, displayName, gone: false };
     if (existing.ik !== u.ik || existing.sk !== u.sk) {
       // Identities never change legitimately. Keep the pinned key and flag it;
       // nothing is encrypted to the new key unless the user accepts it.
       next.keyChange = { ik: u.ik, sk: u.sk, at: existing.keyChange?.at ?? Date.now() };
     } else {
+      if (existing.keyChange) this.hurry = true;
       next.keyChange = null;
+    }
+    if (existing.gone) this.hurry = true;
+    if (existing.displayName !== displayName) {
+      // Names are whatever the server reports, so a change is put on record.
+      const conv = await this.db.get('conversations', `d:${u.id}`);
+      if (conv && !conv.hidden) {
+        this.addSystem(conv, { k: 'renamed-contact', who: u.id, was: existing.displayName, now: displayName }, writes);
+        this.pendingEmits.add(conv.id);
+      }
     }
     if (JSON.stringify(next) !== JSON.stringify(existing)) writes.push({ store: 'contacts', put: next });
     return next;
+  }
+
+  /** Whether a username is already pinned to an account other than `id` (or is the user's own). */
+  usernameTaken(username, id, writes = []) {
+    if (username === this.account.username) return true;
+    for (const c of this.contacts.values()) if (c.username === username && c.id !== id) return true;
+    return writes.some((w) => w.store === 'contacts' && w.put && w.put.username === username && w.put.id !== id);
   }
 
   /** The pinned contact for a user id, fetching and pinning it on first sight. */
@@ -536,6 +620,7 @@ export class Engine {
       ];
       const conv = await this.db.get('conversations', `d:${id}`);
       if (conv) this.addSystem(conv, { k: 'key-accepted', who: id }, writes);
+      this.hurry = true;
       await this.commit(writes);
     });
     this.emit('conversations');
@@ -543,11 +628,15 @@ export class Engine {
   }
 
   /** The 60-digit number both sides can compare to verify each other. */
-  async safetyNumber(id) {
+  async safetyNumber(id, { pending = false } = {}) {
     const c = this.contacts.get(id);
     if (!c) throw new EngineError('not-found');
+    // `pending`: the number for the key the server now reports, so that it
+    // can be compared with the contact before deciding whether to accept it.
+    const keys = pending ? c.keyChange : c;
+    if (!keys) throw new EngineError('not-found');
     const mine = await fingerprint(this.selfKeys.ik.pub, this.selfKeys.sk.pub);
-    const theirs = await fingerprint(unb64(c.ik), unb64(c.sk));
+    const theirs = await fingerprint(unb64(keys.ik), unb64(keys.sk));
     return safetyNumber(mine, theirs);
   }
 
@@ -559,16 +648,53 @@ export class Engine {
 
   // ---------------------------------------------------------------- presence
 
-  watchPresence() {
-    if (!this.socket) return;
-    this.socket.send({ type: 'watch', ids: [...this.contacts.keys()].slice(0, 2000) });
+  /**
+   * Tells the server whose online status we want to see. The same list is
+   * who may see ours, so it leaves out anyone blocked.
+   */
+  watchPresence(force = false) {
+    if (force) this.watchSent = null;
+    clearTimeout(this.watchTimer);
+    this.watchTimer = setTimeout(() => {
+      if (!this.socket || this.state !== 'online') return;
+      const ids = [...this.contacts.values()].filter((c) => !c.blocked && !c.gone).map((c) => c.id).slice(0, 2000);
+      const key = ids.join(',');
+      if (this.watchSent === key && this.watchSocket === this.socket) return;
+      this.watchSent = key;
+      this.watchSocket = this.socket;
+      this.socket.send({ type: 'watch', ids });
+    }, 150);
   }
 
-  onTyping(m) {
+  /**
+   * Typing signals are not encrypted, so a group is named in them by a tag
+   * derived from its id rather than by the id itself.
+   */
+  async typingTag(groupId_) {
+    let tag = this.typingTags.get(groupId_);
+    if (!tag) {
+      tag = b64url((await sha256(utf8(`sotto-typing-v1\n${groupId_}`))).slice(0, 16));
+      this.typingTags.set(groupId_, tag);
+      this.typingGroups.set(tag, groupId_);
+    }
+    return tag;
+  }
+
+  async onTyping(m) {
     if (typeof m.from !== 'string') return;
     const contact = this.contacts.get(m.from);
     if (!contact || contact.blocked) return;
-    const conv = m.conv === null ? `d:${m.from}` : typeof m.conv === 'string' ? `g:${m.conv}` : null;
+    let conv = null;
+    if (m.conv === null) {
+      conv = `d:${m.from}`;
+    } else if (typeof m.conv === 'string') {
+      if (!this.typingGroups.has(m.conv) && Date.now() - this.typingIndexedAt > 5000) {
+        this.typingIndexedAt = Date.now();
+        for (const c of await this.db.getAll('conversations')) if (c.type === 'group') await this.typingTag(c.group.id);
+      }
+      const g = this.typingGroups.get(m.conv);
+      if (g) conv = `g:${g}`;
+    }
     if (!conv) return;
     // Group membership is checked when rendering, where the conversation is at hand.
     this.setTypingState(conv, m.from, Boolean(m.on));
@@ -607,7 +733,7 @@ export class Engine {
       this.socket?.send({ type: 'typing', to: [conv.peer], conv: null, on });
     } else if (conv.group.status === 'active') {
       const to = conv.group.members.filter((id) => id !== this.me);
-      if (to.length) this.socket?.send({ type: 'typing', to, conv: conv.group.id, on });
+      if (to.length) this.socket?.send({ type: 'typing', to, conv: await this.typingTag(conv.group.id), on });
     }
   }
 
@@ -686,7 +812,7 @@ export class Engine {
       }
       if (!forceNew.has(id)) {
         const rec = await this.db.get('sessions', id);
-        if (rec && rec.list.length > 0 && !rec.stale) continue;
+        if (rec && rec.list.some((s) => !s.stale)) continue;
       }
       let res;
       try {
@@ -740,15 +866,16 @@ export class Engine {
       if (failed.has(to)) continue;
       let rec = records.get(to);
       if (!rec) rec = (await this.db.get('sessions', to)) ?? emptySessions(to);
-      // "stale" marks sessions restored from a backup: fine for reading, never for sending.
-      const wantNew = rec.list.length === 0 || rec.stale || (forceNew.has(to) && !fresh.has(to));
-      if (wantNew) {
-        const contact = await this.db.get('contacts', to);
+      const contact = await this.db.get('contacts', to);
+      if (!contact || contact.keyChange) {
+        failed.set(to, 'key-change');
+        continue;
+      }
+      // "stale" marks a session restored from a backup: its state is older
+      // than what the peer holds, so it may still read but must never send.
+      let at = rec.list.findIndex((s) => !s.stale);
+      if (at < 0 || (forceNew.has(to) && !fresh.has(to))) {
         const bundle = bundles.get(to);
-        if (!contact || contact.keyChange) {
-          failed.set(to, 'key-change');
-          continue;
-        }
         if (!bundle) {
           failed.set(to, 'no-session');
           continue;
@@ -759,7 +886,8 @@ export class Engine {
             peer: { ik: unb64(contact.ik), sk: unb64(contact.sk) },
             bundle,
           });
-          rec = { ...rec, list: [state, ...rec.list].slice(0, MAX_SESSIONS_PER_PEER), stale: false };
+          rec = withSession(rec, state);
+          at = 0;
           fresh.add(to);
         } catch (e) {
           if (!(e instanceof SessionError)) throw e;
@@ -767,8 +895,10 @@ export class Engine {
           continue;
         }
       }
-      const out = await encrypt(rec.list[0], pad(utf8(JSON.stringify(payload))));
-      rec = { ...rec, list: [out.state, ...rec.list.slice(1)] };
+      const out = await encrypt(rec.list[at], pad(utf8(JSON.stringify(payload))));
+      const list = rec.list.slice();
+      list[at] = out.state;
+      rec = { ...rec, list };
       records.set(to, rec);
       envelopes.push({ to, content: out.message });
     }
@@ -779,10 +909,11 @@ export class Engine {
   outboxWrites(sealed, msgRef = null) {
     const writes = [];
     for (const rec of sealed.records.values()) writes.push({ store: 'sessions', put: rec });
-    if (sealed.envelopes.length > 0) {
+    // The server takes a limited number of envelopes per request.
+    for (let i = 0; i < sealed.envelopes.length; i += OUTBOX_CHUNK) {
       writes.push({
         store: 'outbox',
-        put: { submitId: randomId(), envelopes: sealed.envelopes, msgRef, createdAt: Date.now() },
+        put: { submitId: randomId(), envelopes: sealed.envelopes.slice(i, i + OUTBOX_CHUNK), msgRef, createdAt: Date.now() },
       });
     }
     return writes;
@@ -883,7 +1014,7 @@ export class Engine {
     const recipients = conv.type === 'direct' ? [conv.peer] : conv.group.members.filter((id) => id !== this.me);
 
     if (msg.att && !msg.att.blob) {
-      const cached = await this.db.get('blobs', msg.att.local);
+      const cached = await this.db.get('blobs', attachmentKey(msg));
       if (!cached) throw new EngineError('attachment-missing');
       const key = randomBytes(32);
       const uploaded = await this.api.uploadBlob(await seal(key, cached.bytes));
@@ -893,11 +1024,7 @@ export class Engine {
         if (!current || current.status !== 'queued' || !current.att) return null;
         const next = { ...current, att: { ...current.att, blob: uploaded.id, key: b64(key) } };
         delete next.att.local;
-        await this.db.batch([
-          { store: 'messages', put: next },
-          { store: 'blobs', put: cached, key: uploaded.id },
-          { store: 'blobs', del: current.att.local },
-        ]);
+        await this.db.put('messages', next);
         return next;
       });
       if (!msg) {
@@ -913,22 +1040,41 @@ export class Engine {
         await this.db.del('tasks', task.n);
         return;
       }
+      // The member list may have changed while we were talking to the server.
+      const live = await this.db.get('conversations', task.conv);
+      if (!live || (live.type === 'group' && live.group.status !== 'active')) {
+        await this.db.batch([
+          { store: 'messages', put: { ...current, status: 'failed', error: 'not-member' } },
+          { store: 'tasks', del: task.n },
+        ]);
+        return;
+      }
+      const targets = live.type === 'direct' ? [live.peer] : live.group.members.filter((id) => id !== this.me);
       const payload = { t: 'msg', id: current.id, ts: current.ts };
-      if (conv.type === 'group') payload.g = conv.group.id;
+      if (live.type === 'group') payload.g = live.group.id;
       if (current.text) payload.text = current.text;
       if (current.att) payload.att = current.att;
       if (current.re) payload.re = current.re;
-      const items = recipients.filter((id) => !skipped.has(id)).map((to) => ({ to, payload }));
+      const items = targets.filter((id) => !skipped.has(id)).map((to) => ({ to, payload }));
       const sealed = await this.sealFor(items, bundles);
       const reached = sealed.envelopes.map((e) => e.to);
+      // Who did not get it, and why. The message must never look more
+      // delivered than it is.
+      const missed = {};
+      for (const id of targets) {
+        const why = skipped.get(id) ?? sealed.failed.get(id);
+        if (why) missed[id] = why;
+      }
       const next = { ...current, recipients: Object.fromEntries(reached.map((id) => [id, 'sent'])) };
+      delete next.missed;
+      if (Object.keys(missed).length > 0) next.missed = missed;
       if (reached.length > 0) {
         next.status = 'pending';
-      } else if (recipients.length === 0) {
+      } else if (targets.length === 0) {
         next.status = 'sent'; // a group with nobody else in it
       } else {
         next.status = 'failed';
-        next.error = skipped.values().next().value ?? sealed.failed.values().next().value ?? 'error';
+        next.error = Object.values(missed)[0] ?? 'error';
       }
       await this.db.batch([
         ...this.outboxWrites(sealed, { conv: task.conv, id: task.id }),
@@ -977,26 +1123,54 @@ export class Engine {
     this.kickOutbox();
   }
 
-  /** Sends protocol messages: group changes, deletions, session resets. */
+  /**
+   * Sends protocol messages: group changes, deletions, session resets.
+   * Whatever cannot be sent to someone right now (their key changed, no
+   * session could be made) is kept and tried again, for up to a week.
+   */
   async taskControl(task) {
-    const forceNew = new Set(task.reset ? task.items.map((i) => i.to) : []);
+    const now = Date.now();
+    const items = [];
+    for (const item of task.items) items.push(await this.freshControl(item));
+    const forceNew = new Set(task.reset ? items.map((i) => i.to) : []);
     const { bundles, skipped } = await this.prepare(
-      task.items.map((i) => i.to),
+      items.map((i) => i.to),
       forceNew,
     );
     await this.mutex.run(async () => {
       const sealed = await this.sealFor(
-        task.items.filter((i) => !skipped.has(i.to)),
+        items.filter((i) => !skipped.has(i.to)),
         bundles,
         forceNew,
       );
-      await this.db.batch([...this.outboxWrites(sealed), { store: 'tasks', del: task.n }]);
+      const writes = [...this.outboxWrites(sealed), { store: 'tasks', del: task.n }];
+      const undone = items.filter((i) => {
+        const why = skipped.get(i.to) ?? sealed.failed.get(i.to);
+        return why && why !== 'gone';
+      });
+      const born = task.createdAt ?? now;
+      if (undone.length > 0 && now - born < CONTROL_RETRY_MAX_AGE) {
+        const attempts = (task.attempts ?? 0) + 1;
+        const retry = { type: 'control', items: undone, createdAt: born, attempts, notBefore: now + Math.min(HOUR, MINUTE * 2 ** (attempts - 1)) };
+        if (task.reset) retry.reset = true;
+        writes.push({ store: 'tasks', put: retry });
+      }
+      await this.db.batch(writes);
     });
     this.kickOutbox();
   }
 
+  /** A queued group snapshot is replaced by the newest one before it goes out. */
+  async freshControl(item) {
+    if (item.payload.t !== 'group') return item;
+    const conv = await this.db.get('conversations', `g:${item.payload.g}`);
+    const newest = conv ? this.snapshot(conv.group) : null;
+    if (!newest || newest.v <= item.payload.v) return item;
+    return { to: item.to, payload: newest };
+  }
+
   controlTask(items, extra = {}) {
-    return { store: 'tasks', put: { type: 'control', items, ...extra } };
+    return { store: 'tasks', put: { type: 'control', items, createdAt: Date.now(), ...extra } };
   }
 
   // ------------------------------------------------------------------ outbox
@@ -1050,15 +1224,27 @@ export class Engine {
       const touched = await this.mutex.run(async () => {
         const writes = [{ store: 'outbox', del: entry.n }];
         const gone = new Set(Array.isArray(result?.gone) ? result.gone : []);
+        const full = new Set(Array.isArray(result?.full) ? result.full : []);
         const msg = entry.msgRef ? await this.db.messageByRef(entry.msgRef.conv, this.me, entry.msgRef.id) : null;
         if (msg && msg.status === 'pending') {
           const next = { ...msg };
-          const everyoneGone = entry.envelopes.every((e) => gone.has(e.to));
-          if (failure || everyoneGone) {
+          const lost = entry.envelopes.map((e) => e.to).filter((id) => gone.has(id) || full.has(id));
+          if (failure) {
             next.status = 'failed';
-            next.error = failure ? (failure.code ?? 'error') : 'gone';
+            next.error = failure.code ?? 'error';
+          } else if (lost.length === entry.envelopes.length) {
+            next.status = 'failed';
+            next.error = lost.every((id) => gone.has(id)) ? 'gone' : 'full';
           } else {
             next.status = 'sent';
+            if (lost.length > 0) {
+              next.recipients = { ...next.recipients };
+              next.missed = { ...next.missed };
+              for (const id of lost) {
+                delete next.recipients[id];
+                next.missed[id] = gone.has(id) ? 'gone' : 'full';
+              }
+            }
           }
           writes.push({ store: 'messages', put: next });
         }
@@ -1088,12 +1274,16 @@ export class Engine {
           this.noteFailure(e);
           if (!this.running) return;
           env.attempts += 1;
-          if (isTransient(e) || env.attempts < 3) {
-            this.inboxTimer = setTimeout(() => this.drainInbox(), Math.min(30_000, 1500 * env.attempts));
+          this.receiptTaskQueued = false;
+          // Trouble with the network, the server or local storage says
+          // nothing about the envelope: wait and try again, however long.
+          const external = e instanceof ApiError || e?.name === 'DOMException' || e instanceof DOMException;
+          if (external || env.attempts < 3) {
+            this.inboxTimer = setTimeout(() => this.drainInbox(), Math.min(60_000, this.inboxRetryDelay * env.attempts));
             return;
           }
-          // Something about this envelope breaks us every time. Losing one
-          // message is better than never receiving another.
+          // This envelope itself breaks us every time. Losing one message is
+          // better than never receiving another.
           this.log(`dropping envelope ${env.seq}: ${e.message}`);
           await this.mutex.run(async () => {
             await this.db.put('kv', env.seq, 'cursor');
@@ -1114,7 +1304,7 @@ export class Engine {
   async processEnvelope(env) {
     if (env.seq <= this.cursor) return;
     const contact = await this.ensureContact(env.from);
-    const after = { convs: new Set(), listChanged: false, incoming: null, tasks: false };
+    const after = { convs: new Set(), listChanged: false, incoming: null, tasks: false, pin: new Map() };
     await this.mutex.run(async () => {
       if (env.seq <= this.cursor) return;
       const writes = [];
@@ -1127,6 +1317,17 @@ export class Engine {
     if (after.listChanged || after.convs.size > 0) this.emit('conversations');
     if (after.incoming) this.emit('incoming', after.incoming);
     if (after.tasks) this.kickTasks(150);
+    // Accounts a group snapshot mentioned that we have not met. Where the
+    // snapshot had to be set aside for that reason, ask for it again.
+    for (const [id, resend] of after.pin) {
+      this.ensureContact(id)
+        .then(async (known) => {
+          if (!known || !resend || !this.allowOnce(`resync|${resend.g}|${resend.from}`, MINUTE)) return;
+          await this.mutex.run(() => this.db.batch([this.controlTask([{ to: resend.from, payload: { t: 'sync', g: resend.g } }])]));
+          this.kickTasks();
+        })
+        .catch(() => {});
+    }
   }
 
   /** Decrypts one envelope and applies its payload. Inside the mutex. */
@@ -1147,6 +1348,8 @@ export class Engine {
         rec = { ...rec, list: [out.state, ...list] };
         plaintext = out.plaintext;
       } else if (parsed.pk) {
+        // A session we already had and let go of: this is a replay.
+        if ((rec.seenSids ?? []).includes(parsed.sid)) throw new SessionError('duplicate');
         const spk = await this.db.get('signedPrekeys', parsed.pk.spk);
         if (!spk) throw new SessionError('no-prekey');
         let opk = null;
@@ -1163,7 +1366,7 @@ export class Engine {
           opk: opk ? { priv: unb64(opk.priv) } : null,
         });
         const out = await decrypt(state, parsed);
-        rec = { ...rec, list: [out.state, ...rec.list].slice(0, MAX_SESSIONS_PER_PEER) };
+        rec = withSession(rec, out.state);
         plaintext = out.plaintext;
         // A one-time prekey is used once: forget it together with accepting the session.
         if (opk) sessionWrites.push({ store: 'oneTimePrekeys', del: opk.id });
@@ -1172,6 +1375,8 @@ export class Engine {
       }
     } catch (e) {
       if (!(e instanceof SessionError)) throw e;
+      // A message we have already read, delivered again: nothing is wrong.
+      if (e.code === 'duplicate') return;
       await this.undecryptable(contact, rec, parsed ? parsed.sid : null, writes, after);
       return;
     }
@@ -1185,7 +1390,7 @@ export class Engine {
     }
     if (contact.blocked) return;
     const effects = [];
-    const local = { convs: new Set(), listChanged: false, incoming: null, tasks: false };
+    const local = { convs: new Set(), listChanged: false, incoming: null, tasks: false, pin: after.pin };
     try {
       await this.apply(contact, payload, effects, local);
     } catch (e) {
@@ -1211,16 +1416,21 @@ export class Engine {
     const next = { ...rec, badSids, resets: (rec.resets ?? []).filter((t) => now - t < HOUR) };
     if (!known) {
       if (sid !== null) next.badSids = [...badSids, sid].slice(-MAX_BAD_SESSION_IDS);
+      // Someone who is blocked gets no reaction at all, visible or not.
       if (!contact.blocked) {
-        const conv = this.directConversation(contact.id, await this.db.get('conversations', `d:${contact.id}`));
-        if (conv.hidden) delete conv.hidden;
-        this.addSystem(conv, { k: 'undecryptable', who: contact.id }, writes);
-        after.convs.add(conv.id);
-      }
-      if (!contact.keyChange && next.resets.length < MAX_RESETS_PER_HOUR) {
-        next.resets = [...next.resets, now];
-        writes.push(this.controlTask([{ to: contact.id, payload: { t: 'reset' } }], { reset: true }));
-        after.tasks = true;
+        // One notice covers a burst of failures.
+        if (now - (rec.noticeAt ?? 0) > NOTICE_QUIET) {
+          next.noticeAt = now;
+          const conv = this.directConversation(contact.id, await this.db.get('conversations', `d:${contact.id}`));
+          if (conv.hidden) delete conv.hidden;
+          this.addSystem(conv, { k: 'undecryptable', who: contact.id }, writes);
+          after.convs.add(conv.id);
+        }
+        if (!contact.keyChange && next.resets.length < MAX_RESETS_PER_HOUR) {
+          next.resets = [...next.resets, now];
+          writes.push(this.controlTask([{ to: contact.id, payload: { t: 'reset' } }], { reset: true }));
+          after.tasks = true;
+        }
       }
     }
     writes.push({ store: 'sessions', put: next });
@@ -1262,13 +1472,24 @@ export class Engine {
     after.tasks = true;
   }
 
-  /** Tells a sender that we are not (or no longer) part of a group. */
+  /** Tells a sender that we have left a group they still think we are in. */
   bounce(from, group, writes, after) {
-    const key = `${group}|${from}`;
-    const now = Date.now();
-    if (now - (this.bounced.get(key) ?? 0) < MINUTE) return;
-    this.bounced.set(key, now);
+    if (!this.allowOnce(`bounce|${group}|${from}`, MINUTE)) return;
     writes.push(this.controlTask([{ to: from, payload: { t: 'leave', g: group } }]));
+    after.tasks = true;
+  }
+
+  /** Asks someone for the current state of a group, at most once in a while. */
+  requestSync(to, group, writes, after) {
+    if (!this.allowOnce(`sync|${group}|${to}`, 10 * MINUTE) || !this.allowOnce(`sync-any|${to}`, 5000)) return;
+    writes.push(this.controlTask([{ to, payload: { t: 'sync', g: group } }]));
+    after.tasks = true;
+  }
+
+  /** As admin: tells someone they are not in a group they are writing to. */
+  tellOut(to, group, writes, after) {
+    if (!this.allowOnce(`out|${group}|${to}`, 10 * MINUTE)) return;
+    writes.push(this.controlTask([{ to, payload: { t: 'out', g: group } }]));
     after.tasks = true;
   }
 
@@ -1280,11 +1501,23 @@ export class Engine {
         let conv;
         if (p.g) {
           conv = await this.db.get('conversations', `g:${p.g}`);
-          if (!conv || conv.group.status !== 'active') {
+          if (!conv) {
+            // Perhaps a group we were just added to and have not been told
+            // about yet: ask the sender for its state.
+            this.requestSync(from, p.g, writes, after);
+            return;
+          }
+          if (conv.group.status !== 'active') {
             this.bounce(from, p.g, writes, after);
             return;
           }
-          if (!conv.group.members.includes(from)) return;
+          if (!conv.group.members.includes(from)) {
+            // Either they were removed and do not know it, or they were
+            // added and we do not know it yet.
+            if (conv.group.admin === this.me) this.tellOut(from, p.g, writes, after);
+            else if (conv.group.admin) this.requestSync(conv.group.admin, p.g, writes, after);
+            return;
+          }
         } else {
           conv = this.directConversation(from, await this.db.get('conversations', `d:${from}`));
         }
@@ -1330,6 +1563,7 @@ export class Engine {
         } else if (group.admin === this.me) {
           // As admin, publish the new member list so everyone converges on it.
           group.v += 1;
+          group.snap = await this.signGroup(group);
           const others = group.members.filter((id) => id !== this.me);
           if (others.length > 0) {
             writes.push(this.controlTask(others.map((to) => ({ to, payload: this.snapshot(group) }))));
@@ -1338,6 +1572,29 @@ export class Engine {
         }
         conv.group = group;
         this.addSystem(conv, { k: 'left', who: from }, writes);
+        after.convs.add(conv.id);
+        return;
+      }
+
+      case 'sync': {
+        const conv = await this.db.get('conversations', `g:${p.g}`);
+        if (!conv || conv.group.status !== 'active') return;
+        if (conv.group.members.includes(from)) {
+          if (!this.allowOnce(`sync-reply|${p.g}|${from}`, MINUTE)) return;
+          // The snapshot proves itself, so any member may pass it on.
+          writes.push(this.controlTask([{ to: from, payload: this.snapshot(conv.group) }]));
+          after.tasks = true;
+        } else if (conv.group.admin === this.me) {
+          this.tellOut(from, p.g, writes, after);
+        }
+        return;
+      }
+
+      case 'out': {
+        const conv = await this.db.get('conversations', `g:${p.g}`);
+        if (!conv || conv.group.status !== 'active' || from !== conv.group.admin) return;
+        conv.group = { ...conv.group, members: conv.group.members.filter((id) => id !== this.me), status: 'removed' };
+        this.addSystem(conv, { k: 'removed-you', by: from }, writes);
         after.convs.add(conv.id);
         return;
       }
@@ -1365,31 +1622,75 @@ export class Engine {
   tombstone(msg, writes) {
     const next = { ...msg, deleted: true, text: null, att: null, re: null };
     writes.push({ store: 'messages', put: next });
-    if (msg.att?.blob) writes.push({ store: 'blobs', del: msg.att.blob });
-    if (msg.att?.local) writes.push({ store: 'blobs', del: msg.att.local });
+    if (msg.att) writes.push({ store: 'blobs', del: attachmentKey(msg) });
     return next;
   }
 
+  /**
+   * The newest signed snapshot we hold for a group: what we send to others.
+   * The working copy next to it can be ahead of it (a member who left is
+   * dropped at once, before the admin has signed the new list).
+   */
   snapshot(group) {
-    return { t: 'group', g: group.id, v: group.v, name: group.name, members: group.members, admin: group.admin };
+    return group.snap;
+  }
+
+  /** Signs a group's state as its admin. Returns the complete snapshot. */
+  signGroup(group) {
+    return signSnapshot(this.selfKeys.sk.priv, { ...group, g: group.id });
   }
 
   /**
-   * A group's state as published by its admin. Only the admin we currently
-   * know may change a group, and only forwards (by version number).
+   * A group's state. A snapshot is accepted on what it proves, not on who
+   * delivered it: it must lead back to the group's creator through signed
+   * handovers, be signed by the admin, name an admin whose key is the one we
+   * have pinned for that account, and be newer than what we hold without
+   * rewriting the handovers we already know.
    */
   async applyGroup(from, p, writes, after) {
+    let proof;
+    try {
+      proof = await verifySnapshot(p);
+    } catch (e) {
+      this.log(`ignoring a group snapshot from ${from}: ${e.message}`);
+      return;
+    }
+    const pinned = p.admin === this.me ? this.account.sk.pub : (await this.db.get('contacts', p.admin))?.sk;
+    if (!pinned) {
+      // We cannot judge this before we know the admin's account.
+      if (p.members.includes(this.me)) after.pin.set(p.admin, { from, g: p.g });
+      return;
+    }
+    if (pinned !== proof.adminSk) {
+      this.log(`ignoring a group snapshot from ${from}: the admin's key is not the one we know`);
+      return;
+    }
     const id = `g:${p.g}`;
     const conv = await this.db.get('conversations', id);
-    const next = { id: p.g, v: p.v, name: p.name, members: p.members, admin: p.admin, status: 'active' };
+    const meet = () => {
+      for (const m of p.members) if (m !== this.me && !this.contacts.has(m) && !after.pin.has(m)) after.pin.set(m, null);
+    };
+    const next = {
+      id: p.g,
+      v: p.v,
+      name: p.name,
+      members: p.members,
+      admin: p.admin,
+      status: 'active',
+      nonce: p.nonce,
+      creator: p.creator,
+      chain: p.chain,
+      snap: p,
+    };
 
     if (!conv) {
       // Being added to a group we have never seen.
-      if (from !== p.admin || !p.members.includes(this.me)) return;
+      if (!p.members.includes(this.me) || (from !== p.admin && !p.members.includes(from))) return;
       const created = { id, type: 'group', group: next, last: null, sort: Date.now(), unread: 0, createdAt: Date.now() };
-      this.addSystem(created, p.v === 1 ? { k: 'created', by: from, name: p.name } : { k: 'added-you', by: from }, writes);
+      this.addSystem(created, p.v === 1 ? { k: 'created', by: p.admin, name: p.name } : { k: 'added-you', by: p.admin }, writes);
       after.convs.add(id);
       after.listChanged = true;
+      meet();
       return;
     }
     if (conv.group.status !== 'active') {
@@ -1398,11 +1699,16 @@ export class Engine {
       return;
     }
     const old = conv.group;
-    if (from !== old.admin || p.v <= old.v) return;
+    if (p.v <= old.v) return;
+    if (old.chain.length > p.chain.length || old.chain.some((link, i) => link.sig !== p.chain[i].sig)) {
+      this.log(`ignoring a group snapshot from ${from}: it rewrites the group's history`);
+      return;
+    }
+    const by = proof.signer;
 
     if (!p.members.includes(this.me)) {
       conv.group = { ...next, status: 'removed' };
-      this.addSystem(conv, { k: 'removed-you', by: from }, writes);
+      this.addSystem(conv, { k: 'removed-you', by }, writes);
       after.convs.add(id);
       return;
     }
@@ -1411,15 +1717,15 @@ export class Engine {
     const removed = old.members.filter((m) => !next.members.includes(m));
     let noted = false;
     for (const who of removed) {
-      this.addSystem(conv, who === from ? { k: 'left', who } : { k: 'removed', by: from, who }, writes);
+      this.addSystem(conv, who === by ? { k: 'left', who } : { k: 'removed', by, who }, writes);
       noted = true;
     }
     if (added.length > 0) {
-      this.addSystem(conv, { k: 'added', by: from, who: added }, writes);
+      this.addSystem(conv, { k: 'added', by, who: added }, writes);
       noted = true;
     }
     if (next.name !== old.name) {
-      this.addSystem(conv, { k: 'renamed', by: from, name: next.name }, writes);
+      this.addSystem(conv, { k: 'renamed', by, name: next.name }, writes);
       noted = true;
     }
     if (next.admin !== old.admin) {
@@ -1429,6 +1735,7 @@ export class Engine {
     if (!noted) writes.push({ store: 'conversations', put: conv });
     after.convs.add(id);
     after.listChanged = true;
+    meet();
   }
 
   // ------------------------------------------------------------- user actions
@@ -1448,6 +1755,8 @@ export class Engine {
     }
     const contact = await this.mutex.run(async () => {
       const writes = [];
+      // The server answered with an account other than the one we know by this name.
+      if (record && typeof record.id === 'string' && this.usernameTaken(name, record.id)) throw new EngineError('identity-mismatch');
       const pinned = await this.pinUser(record, writes);
       if (!pinned || pinned.username !== name) throw new EngineError('not-found');
       await this.commit(writes);
@@ -1504,12 +1813,12 @@ export class Engine {
       const writes = [];
       if (file) {
         const mime = typeof file.mime === 'string' && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(file.mime) ? file.mime.toLowerCase() : 'application/octet-stream';
-        msg.att = { local: `local:${id}`, name: cleanFileName(file.name), mime, size: file.bytes.length };
+        msg.att = { local: true, name: cleanFileName(file.name), mime, size: file.bytes.length };
         if (Number.isInteger(file.width) && Number.isInteger(file.height) && file.width > 0 && file.height > 0) {
           msg.att.w = file.width;
           msg.att.h = file.height;
         }
-        writes.push({ store: 'blobs', put: { bytes: file.bytes, mime }, key: msg.att.local });
+        writes.push({ store: 'blobs', put: { bytes: file.bytes, mime }, key: attachmentKey(msg) });
       }
       if (replyTo && ID_RE.test(replyTo.id) && (ID_RE.test(replyTo.from) || replyTo.from === this.me)) {
         msg.re = { id: replyTo.id, from: replyTo.from };
@@ -1569,8 +1878,7 @@ export class Engine {
         if (isLast) conv.last = summarize(next);
       } else {
         writes.push({ store: 'messages', del: n });
-        if (msg.att?.blob) writes.push({ store: 'blobs', del: msg.att.blob });
-        if (msg.att?.local) writes.push({ store: 'blobs', del: msg.att.local });
+        if (msg.att) writes.push({ store: 'blobs', del: attachmentKey(msg) });
         if (isLast) conv.last = null;
       }
       if (isLast) writes.push({ store: 'conversations', put: conv });
@@ -1621,6 +1929,8 @@ export class Engine {
       if (conv.type === 'group' && conv.group.status === 'active') throw new EngineError('leave-first');
       const keys = await this.db.allMessageKeys(convId);
       const writes = keys.map((n) => ({ store: 'messages', del: n }));
+      // The decrypted files that went with those messages go too.
+      for (const key of await this.db.keysWithPrefix('blobs', `m:${convId}:`)) writes.push({ store: 'blobs', del: key });
       if (conv.type === 'group') {
         // Keep a hidden marker so the group stays closed if someone tries to re-add us.
         writes.push({ store: 'conversations', put: { ...conv, hidden: true, last: null, unread: 0 } });
@@ -1641,7 +1951,20 @@ export class Engine {
     const others = [...new Set(memberIds)].filter((id) => id !== this.me);
     if (others.some((id) => !this.contacts.has(id))) throw new EngineError('not-found');
     if (others.length + 1 > MAX_GROUP_MEMBERS) throw new EngineError('group-full');
-    const group = { id: randomId(), v: 1, name: clean, members: [this.me, ...others], admin: this.me, status: 'active' };
+    // The id is derived from the creator, so nobody else can claim this group.
+    const nonce = randomBytes(GROUP_NONCE_BYTES);
+    const group = {
+      id: await groupId(this.me, this.selfKeys.sk.pub, nonce),
+      v: 1,
+      name: clean,
+      members: [this.me, ...others],
+      admin: this.me,
+      status: 'active',
+      nonce: b64(nonce),
+      creator: { id: this.me, sk: this.account.sk.pub },
+      chain: [],
+    };
+    group.snap = await this.signGroup(group);
     const conv = { id: `g:${group.id}`, type: 'group', group, last: null, sort: Date.now(), unread: 0, createdAt: Date.now() };
     await this.mutex.run(async () => {
       const writes = [];
@@ -1664,6 +1987,7 @@ export class Engine {
       const { name, members, notices } = change(old);
       if (members.length > MAX_GROUP_MEMBERS) throw new EngineError('group-full');
       const group = { ...old, v: old.v + 1, name, members };
+      group.snap = await this.signGroup(group);
       conv.group = group;
       const writes = [];
       for (const sys of notices) this.addSystem(conv, sys, writes);
@@ -1703,7 +2027,7 @@ export class Engine {
     }));
   }
 
-  /** Leaves a group. An admin hands the role to the longest-standing member first. */
+  /** Leaves a group. An admin first hands the role, in writing, to the next member. */
   async leaveGroup(convId) {
     await this.mutex.run(async () => {
       const conv = await this.db.get('conversations', convId);
@@ -1711,14 +2035,24 @@ export class Engine {
       const old = conv.group;
       const others = old.members.filter((id) => id !== this.me);
       const writes = [];
+      let final = { ...old, members: others, status: 'left' };
       if (others.length > 0) {
-        const payload =
-          old.admin === this.me
-            ? this.snapshot({ ...old, v: old.v + 1, members: others, admin: others[0] })
-            : { t: 'leave', g: old.id };
+        let payload = { t: 'leave', g: old.id };
+        if (old.admin === this.me) {
+          final.admin = null;
+          const heir = others.map((id) => this.contacts.get(id)).find((c) => c && !c.gone && !c.keyChange);
+          if (heir && old.chain.length < MAX_HANDOVERS) {
+            const v = old.v + 1;
+            const link = await signHandover(this.selfKeys.sk.priv, old.id, old.chain.length, { to: heir.id, sk: heir.sk, v });
+            final = { ...final, v, admin: heir.id, chain: [...old.chain, link] };
+            // The snapshot that carries the handover is the outgoing admin's last signature.
+            payload = await this.signGroup(final);
+            final.snap = payload;
+          }
+        }
         writes.push(this.controlTask(others.map((to) => ({ to, payload }))));
       }
-      conv.group = { ...old, members: others, admin: old.admin === this.me ? (others[0] ?? null) : old.admin, status: 'left' };
+      conv.group = final;
       this.addSystem(conv, { k: 'you-left' }, writes);
       await this.db.batch(writes);
     });
@@ -1733,11 +2067,11 @@ export class Engine {
    * The decrypted bytes of an attachment, from the local cache or the server.
    * @returns {Promise<{bytes: Uint8Array, mime: string}>}
    */
-  attachment(att) {
-    const cacheKey = att.blob ?? att.local;
+  attachment(msg) {
+    const cacheKey = attachmentKey(msg);
     let pending = this.downloads.get(cacheKey);
     if (!pending) {
-      pending = this.loadAttachment(att, cacheKey).finally(() => this.downloads.delete(cacheKey));
+      pending = this.loadAttachment(msg.att, cacheKey).finally(() => this.downloads.delete(cacheKey));
       this.downloads.set(cacheKey, pending);
     }
     return pending;
@@ -1746,7 +2080,7 @@ export class Engine {
   async loadAttachment(att, cacheKey) {
     const cached = await this.db.get('blobs', cacheKey);
     if (cached) return cached;
-    if (!att.blob) throw new EngineError('attachment-missing');
+    if (!att?.blob) throw new EngineError('attachment-missing');
     let sealed;
     try {
       sealed = await this.api.downloadBlob(att.blob);
@@ -1781,8 +2115,8 @@ export class Engine {
   async updateProfile({ displayName, sharePresence }) {
     const body = {};
     if (displayName !== undefined) {
-      const clean = cleanName(displayName, MAX_DISPLAY_NAME);
-      if (clean === null) throw new EngineError('bad-name');
+      const clean = cleanDisplayName(displayName);
+      if (clean === null) throw new EngineError('bad-display-name');
       body.displayName = clean;
     }
     if (sharePresence !== undefined) body.sharePresence = Boolean(sharePresence);
@@ -1805,7 +2139,7 @@ export class Engine {
     if (sharePresence !== undefined) {
       this.presence.clear();
       this.emit('presence');
-      this.watchPresence();
+      this.watchPresence(true);
     }
   }
 
@@ -1824,7 +2158,8 @@ export class Engine {
     // Give the goodbyes a moment to go out; deletion proceeds regardless.
     const deadline = Date.now() + 10_000;
     while (Date.now() < deadline) {
-      if ((await this.db.count('tasks')) === 0 && (await this.db.count('outbox')) === 0) break;
+      const waiting = (await this.db.getAll('tasks')).filter((t) => !t.notBefore || t.notBefore <= Date.now());
+      if (waiting.length === 0 && (await this.db.count('outbox')) === 0) break;
       await new Promise((r) => setTimeout(r, 200));
     }
     await this.api.deleteAccount();

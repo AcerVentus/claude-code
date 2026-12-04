@@ -46,6 +46,9 @@ const B64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$
 export function unb64(s) {
   if (typeof s !== 'string' || !B64_RE.test(s)) throw new Error('invalid base64');
   const bin = atob(s);
+  // Unused trailing bits must be zero, so every byte string has exactly one
+  // encoding and encoded keys can be compared as text.
+  if (s.endsWith('=') && btoa(bin.slice(s.endsWith('==') ? -1 : -2)) !== s.slice(-4)) throw new Error('invalid base64');
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;

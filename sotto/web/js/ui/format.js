@@ -90,6 +90,8 @@ export function systemText(sys, engine) {
       return `A message from ${engine.nameOf(sys.who)} could not be decrypted. The secure session has been renewed; ask them to send it again.`;
     case 'key-accepted':
       return `You accepted a new security key for ${engine.nameOf(sys.who)}`;
+    case 'renamed-contact':
+      return `This contact's name changed from “${sys.was}” to “${sys.now}”. Their username is what identifies them.`;
     default:
       return 'Notice';
   }
@@ -111,7 +113,7 @@ export function previewText(last, engine, isGroup) {
 
 const ERRORS = {
   'bad-username': 'Usernames are 3–20 characters: lowercase letters, digits and underscores.',
-  'bad-display-name': 'Please enter a name of up to 40 characters.',
+  'bad-display-name': 'Please enter a name of up to 40 characters. It cannot be “You”.',
   'bad-name': 'Please enter a name.',
   'username-taken': 'That username is already taken.',
   'invite-required': 'This server needs a valid invite code to sign up.',
@@ -135,6 +137,10 @@ const ERRORS = {
   'attachment-corrupt': 'This attachment could not be verified and was discarded.',
   'attachment-missing': 'This attachment is no longer on this device.',
   superseded: 'This account is now active on another device.',
+  'identity-mismatch':
+    'The server answered with a different account than the one you already know under that username. Nothing was sent. If this keeps happening, do not trust this server.',
+  busy: 'The server is busy. Please try again in a moment.',
+  timeout: 'The connection was too slow. Please try again.',
 };
 
 export function errorText(e) {
@@ -148,13 +154,42 @@ const SEND_ERRORS = {
   expired: 'Not sent: could not reach the server in time',
   'attachment-missing': 'Not sent: the file is no longer on this device',
   'too-large': 'Not sent: the file is too large',
+  full: 'Not sent: they have too many messages waiting. Try again once they have been online',
+  'no-session': 'Not sent: a secure session could not be set up',
+  'bad-bundle': 'Not sent: the server gave out keys that did not check out',
 };
 
 export function sendErrorText(code) {
   return SEND_ERRORS[code] ?? 'Not sent';
 }
 
-const URL_RE = /\bhttps?:\/\/[^\s<>"']+/gi;
+const MISSED_REASONS = {
+  'key-change': 'their security key changed',
+  gone: 'the account no longer exists',
+  full: 'they have too many messages waiting',
+  'no-session': 'a secure session could not be set up',
+  'bad-bundle': 'the server gave out keys that did not check out',
+};
+
+/**
+ * For a group message that reached only some members: who it missed and why.
+ * @param {Record<string, string>} missed member id -> reason
+ * @returns {string | null}
+ */
+export function missedText(missed, engine) {
+  const ids = Object.keys(missed ?? {});
+  if (ids.length === 0) return null;
+  const names = ids.length <= 3 ? list(ids.map((id) => engine.nameOf(id))) : `${ids.length} members`;
+  const reasons = new Set(Object.values(missed));
+  const why = reasons.size === 1 ? MISSED_REASONS[[...reasons][0]] : null;
+  return `Not sent to ${names}${why ? `: ${why}` : ''}`;
+}
+
+// A link ends at whitespace, quotes, angle brackets, and at the invisible
+// characters that change text direction (which could make an address read as
+// a different one).
+const URL_RE = /\bhttps?:\/\/[^\s<>"'\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gi;
+const TRAILING = new Set('.,;:!?)]}');
 
 /**
  * Splits text into plain parts and safe web links.
@@ -165,7 +200,9 @@ export function linkify(text) {
   let last = 0;
   for (const match of text.matchAll(URL_RE)) {
     // Trailing punctuation is almost never part of the address.
-    const raw = match[0].replace(/[.,;:!?)\]}]+$/, '');
+    let end = match[0].length;
+    while (end > 0 && TRAILING.has(match[0][end - 1])) end -= 1;
+    const raw = match[0].slice(0, end);
     let href = null;
     try {
       const url = new URL(raw);

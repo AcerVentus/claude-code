@@ -110,8 +110,7 @@ export function openNewChat(view) {
 }
 
 /** A checklist of contacts plus a way to add more by username. */
-function memberPicker(engine, exclude = new Set()) {
-  const chosen = new Set();
+function memberPicker(engine, exclude = new Set(), chosen = new Set()) {
   const listEl = h('ul', { class: 'person-list' });
   const error = h('p', { class: 'form-error', role: 'alert' });
   const render = () => {
@@ -182,13 +181,16 @@ export function openContactInfo(view, contactId) {
   const render = async () => {
     const c = engine.contacts.get(contactId);
     if (!c) return;
-    let number = '';
-    try {
-      number = await engine.safetyNumber(contactId);
-    } catch {
-      number = '';
-    }
-    const groups = number.split(' ');
+    const numberFor = async (options) => {
+      try {
+        return (await engine.safetyNumber(contactId, options)).split(' ');
+      } catch {
+        return [];
+      }
+    };
+    const groups = await numberFor();
+    // With a key change pending, the number to compare is the one for the new key.
+    const pendingGroups = c.keyChange ? await numberFor({ pending: true }) : [];
     fill(body, 
       h('div', { class: 'info-head' }, avatar(c.id, c.displayName, 'lg'), h('h3', { text: c.displayName }), h('p', { class: 'muted', text: `@${c.username}` })),
       c.gone ? h('p', { class: 'callout callout-warn', text: 'This account no longer exists.' }) : null,
@@ -198,15 +200,17 @@ export function openContactInfo(view, contactId) {
             { class: 'callout callout-danger' },
             h('strong', null, icon('alert', 16), ' Security key changed'),
             h('p', {
-              text: `The server now reports a different security key for ${c.displayName}. Keys never change on their own in Sotto, so this may mean someone is trying to intercept your conversation. Check with ${c.displayName} through another channel before accepting.`,
+              text: `The server now reports a different security key for ${c.displayName}. Keys never change on their own in Sotto, so this may mean someone is trying to intercept your conversation. Before accepting, compare the number below with the safety number ${c.displayName} sees for you, in person or over a call.`,
             }),
+            h('p', { class: 'small' }, h('strong', { text: 'Safety number with the new key' })),
+            h('div', { class: 'safety', 'aria-label': 'Safety number with the new key' }, pendingGroups.map((g) => h('span', { text: g }))),
             h(
               'button',
               {
                 class: 'button button-danger',
                 type: 'button',
                 onclick: async () => {
-                  const ok = await confirmDialog('Accept the new key?', `Only do this if ${c.displayName} confirmed the change. Your next messages will be encrypted for the new key.`, { confirmLabel: 'Accept new key', danger: true });
+                  const ok = await confirmDialog('Accept the new key?', `Only do this if ${c.displayName} confirmed the change and the safety number with the new key matches theirs. Your next messages will be encrypted for the new key.`, { confirmLabel: 'Accept new key', danger: true });
                   if (ok) await engine.acceptKeyChange(c.id);
                 },
               },
@@ -214,7 +218,7 @@ export function openContactInfo(view, contactId) {
             ),
           )
         : null,
-      h('h3', { class: 'section-title' }, 'Safety number'),
+      h('h3', { class: 'section-title' }, c.keyChange ? 'Safety number with the key you trusted' : 'Safety number'),
       h('div', { class: 'safety', 'aria-label': 'Safety number' }, groups.map((g) => h('span', { text: g }))),
       h('p', {
         class: 'muted small',
@@ -254,6 +258,10 @@ export function openGroupInfo(view, convId) {
   const engine = view.engine;
   const body = h('div', { class: 'info' });
   let closeDialog = () => {};
+  let shown = null;
+  // What the user has typed or ticked survives a redraw.
+  let draftName = null;
+  const chosen = new Set();
   const render = async () => {
     const conv = await engine.conversation(convId);
     if (!conv || conv.hidden) {
@@ -261,16 +269,28 @@ export function openGroupInfo(view, convId) {
       return;
     }
     const g = conv.group;
+    // Events arrive for every chat; redraw only when this dialog's content changed.
+    const people = [...engine.contacts.values()].map((c) => [c.id, c.displayName, c.username, Boolean(c.keyChange), Boolean(c.gone)]);
+    const signature = JSON.stringify([g.v, g.name, g.members, g.admin, g.status, engine.account.displayName, people]);
+    if (signature === shown) return;
+    shown = signature;
     const active = g.status === 'active';
     const admin = active && g.admin === engine.me;
     const parts = [h('div', { class: 'info-head' }, avatar(g.id, g.name, 'lg', true), h('h3', { text: g.name }), h('p', { class: 'muted', text: active ? `${g.members.length} member${g.members.length === 1 ? '' : 's'}` : 'You are no longer a member' }))];
 
     if (admin) {
       const name = h('input', { class: 'input', type: 'text', maxlength: '60', 'aria-label': 'Group name' });
-      name.value = g.name;
+      name.value = draftName ?? g.name;
+      name.addEventListener('input', () => {
+        draftName = name.value;
+      });
       const save = h('button', { class: 'button', type: 'submit', text: 'Rename' });
       const error = h('p', { class: 'form-error', role: 'alert' });
-      parts.push(h('form', { class: 'form', onsubmit: guarded(save, error, () => engine.renameGroup(convId, name.value)) }, h('div', { class: 'input-row' }, name, save), error));
+      const rename = async () => {
+        await engine.renameGroup(convId, name.value);
+        draftName = null;
+      };
+      parts.push(h('form', { class: 'form', onsubmit: guarded(save, error, rename) }, h('div', { class: 'input-row' }, name, save), error));
     }
 
     parts.push(h('h3', { class: 'section-title', text: 'Members' }));
@@ -310,14 +330,17 @@ export function openGroupInfo(view, convId) {
     );
 
     if (admin) {
-      const picker = memberPicker(engine, new Set(g.members));
+      for (const id of chosen) if (g.members.includes(id)) chosen.delete(id);
+      const picker = memberPicker(engine, new Set(g.members), chosen);
       const addButton = h('button', { class: 'button button-primary', type: 'button', text: 'Add selected' });
       const error = h('p', { class: 'form-error', role: 'alert' });
       addButton.addEventListener(
         'click',
         guarded(addButton, error, async () => {
-          if (picker.chosen.size === 0) return;
-          await engine.addGroupMembers(convId, [...picker.chosen]);
+          if (chosen.size === 0) return;
+          const ids = [...chosen];
+          await engine.addGroupMembers(convId, ids);
+          for (const id of ids) chosen.delete(id);
         }),
       );
       parts.push(h('h3', { class: 'section-title', text: 'Add people' }), picker.el, error, h('div', { class: 'dialog-actions' }, addButton));
@@ -335,7 +358,7 @@ export function openGroupInfo(view, convId) {
                 class: 'button button-danger-quiet',
                 type: 'button',
                 onclick: async () => {
-                  const ok = await confirmDialog('Leave this group?', admin && g.members.length > 1 ? 'You are the admin. The longest-standing member will become admin when you leave.' : 'You will stop receiving messages from this group.', { confirmLabel: 'Leave group', danger: true });
+                  const ok = await confirmDialog('Leave this group?', admin && g.members.length > 1 ? 'You are the admin. The next member in the list will become admin when you leave.' : 'You will stop receiving messages from this group.', { confirmLabel: 'Leave group', danger: true });
                   if (ok) await engine.leaveGroup(convId);
                 },
               },

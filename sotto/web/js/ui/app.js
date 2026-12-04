@@ -2,11 +2,18 @@
 
 import { deliveryState, isImageMime } from '../engine.js';
 import { avatar, confirmDialog, fill, h, icon, iconButton, saveFile, toast } from './dom.js';
-import { clock, dayKey, dayLabel, errorText, fileSize, lastSeen, linkify, listTime, previewText, sendErrorText, systemText } from './format.js';
+import { clock, dayKey, dayLabel, errorText, fileSize, lastSeen, linkify, listTime, missedText, previewText, sendErrorText, systemText } from './format.js';
 import { openContactInfo, openGroupInfo, openNewChat, openNewGroup, openSettings } from './dialogs.js';
 
 const PAGE = 80;
 const GROUP_GAP = 5 * 60 * 1000;
+// Photos load as they come into view, a few at a time; big ones wait for a tap.
+const IMAGE_LOADS_AT_ONCE = 3;
+const AUTO_IMAGE_BYTES = 6 * 1024 * 1024;
+
+const CANCELLED = Symbol('cancelled');
+/** One decrypted copy per message, never shared between messages. */
+const imageKey = (msg) => `${msg.sender}:${msg.id}`;
 
 const STATE_TEXT = {
   starting: 'Starting…',
@@ -36,6 +43,12 @@ export class AppView {
     this.unreadTotal = 0;
     this.sending = false;
     this.lastOwnN = undefined;
+    this.nameCounts = null;
+    this.imageObserver = null;
+    this.imageQueue = [];
+    this.imageWaiting = new WeakMap();
+    this.imageLoads = 0;
+    this.closeViewer = null;
   }
 
   mount() {
@@ -101,11 +114,15 @@ export class AppView {
       }),
       e.on('presence', () => this.refreshHeader()),
       e.on('contacts', () => {
+        this.nameCounts = null;
         this.refreshList();
         this.refreshConversation();
         if (this.active) this.refreshMessages();
       }),
-      e.on('account', () => this.refreshMe()),
+      e.on('account', () => {
+        this.nameCounts = null;
+        this.refreshMe();
+      }),
       e.on('state', () => this.refreshBanner()),
       e.on('incoming', (info) => this.onIncoming(info)),
     );
@@ -132,8 +149,38 @@ export class AppView {
     for (const off of this.offs) off();
     this.offs = [];
     this.closeMenu();
+    this.releaseImages();
+  }
+
+  /** Frees the decrypted photos of the chat that was open. */
+  releaseImages() {
+    this.closeViewer?.();
+    this.imageObserver?.disconnect();
+    this.imageObserver = null;
+    for (const job of this.imageQueue) job.reject(CANCELLED);
+    this.imageQueue = [];
     for (const url of this.blobUrls.values()) URL.revokeObjectURL(url);
     this.blobUrls.clear();
+  }
+
+  /**
+   * Display names are chosen freely and can repeat. Where one could be taken
+   * for another contact, or for the user, the username (which is unique and
+   * pinned) is shown next to it.
+   * @returns {string | null} "@username" when the name alone is ambiguous
+   */
+  handleIfAmbiguous(id) {
+    const contact = this.engine.contacts.get(id);
+    if (!contact) return null;
+    if (!this.nameCounts) {
+      const counts = new Map([[this.engine.account.displayName.toLowerCase(), 1]]);
+      for (const c of this.engine.contacts.values()) {
+        const key = c.displayName.toLowerCase();
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      this.nameCounts = counts;
+    }
+    return this.nameCounts.get(contact.displayName.toLowerCase()) > 1 ? `@${contact.username}` : null;
   }
 
   // ------------------------------------------------------------- sidebar
@@ -165,9 +212,10 @@ export class AppView {
     for (const conv of convs) {
       unread += conv.unread ?? 0;
       const title = this.convTitle(conv);
-      if (this.filter && !title.toLowerCase().includes(this.filter)) continue;
-      const typing = this.typingText(conv);
       const contact = conv.type === 'direct' ? this.engine.contacts.get(conv.peer) : null;
+      const searchable = contact ? `${title} @${contact.username}`.toLowerCase() : title.toLowerCase();
+      if (this.filter && !searchable.includes(this.filter)) continue;
+      const typing = this.typingText(conv);
       const preview = typing ?? previewText(conv.last, this.engine, conv.type === 'group');
       items.push(
         h(
@@ -188,7 +236,8 @@ export class AppView {
               h(
                 'span',
                 { class: 'chat-item-top' },
-                h('span', { class: 'chat-item-title', text: title }),
+                h('span', { class: 'chat-item-title' }, title, contact && this.handleIfAmbiguous(contact.id) ? h('span', { class: 'handle', text: ` ${this.handleIfAmbiguous(contact.id)}` }) : null),
+                contact?.verified && !contact.keyChange ? h('span', { class: 'verified', title: 'Verified', 'aria-label': 'Verified', role: 'img' }, icon('shield', 14)) : null,
                 contact?.keyChange ? h('span', { class: 'chat-item-flag', title: 'Security key changed' }, icon('alert', 14)) : null,
                 h('span', { class: 'chat-item-time', text: conv.last ? listTime(conv.last.at) : '' }),
               ),
@@ -300,6 +349,7 @@ export class AppView {
       this.lastOwnN = undefined;
       this.nodes.clear();
       this.messagesEl.replaceChildren();
+      this.releaseImages();
       this.closeMenu();
       this.setReply(null);
       this.setFile(null);
@@ -327,6 +377,9 @@ export class AppView {
     }
     this.active = null;
     this.conv = null;
+    this.nodes.clear();
+    this.messagesEl.replaceChildren();
+    this.releaseImages();
     this.closeMenu();
     this.showConversation(false);
     this.refreshList();
@@ -386,7 +439,12 @@ export class AppView {
     if (!conv) return;
     const title = this.convTitle(conv);
     fill(this.headAvatar, avatar(conv.type === 'group' ? conv.group.id : conv.peer, title, 'md', conv.type === 'group'));
-    this.headTitle.textContent = title;
+    const peer = conv.type === 'direct' ? this.engine.contacts.get(conv.peer) : null;
+    fill(
+      this.headTitle,
+      title,
+      peer?.verified && !peer.keyChange ? h('span', { class: 'verified', title: 'Verified', 'aria-label': 'Verified', role: 'img' }, icon('shield', 15)) : null,
+    );
     const typing = this.typingText(conv);
     let sub;
     if (typing) {
@@ -395,11 +453,12 @@ export class AppView {
       const n = conv.group.members.length;
       sub = conv.group.status === 'active' ? `${n} member${n === 1 ? '' : 's'}` : 'No longer a member';
     } else {
-      const contact = this.engine.contacts.get(conv.peer);
+      // The username is always in view: it, not the display name, is the identity.
       const presence = this.engine.presence.get(conv.peer);
-      if (presence?.online) sub = 'online';
-      else if (presence?.lastSeen) sub = lastSeen(presence.lastSeen);
-      else sub = contact ? `@${contact.username}` : '';
+      const handle = peer ? `@${peer.username}` : '';
+      if (presence?.online) sub = `${handle} · online`;
+      else if (presence?.lastSeen) sub = `${handle} · ${lastSeen(presence.lastSeen)}`;
+      else sub = handle;
     }
     this.headSub.textContent = sub;
     this.headSub.classList.toggle('is-typing', Boolean(typing));
@@ -466,9 +525,9 @@ export class AppView {
       msg.deleted ? 1 : 0,
       msg.att ? [msg.att.blob ?? msg.att.local, msg.att.name] : 0,
       msg.re ? msg.re.id : 0,
-      own ? [deliveryState(msg), msg.error ?? 0] : 0,
+      own ? [deliveryState(msg), msg.error ?? 0, msg.missed ?? 0] : 0,
       continued ? 1 : 0,
-      isGroup && !own ? this.engine.nameOf(msg.sender) : 0,
+      isGroup && !own ? [this.engine.nameOf(msg.sender), this.handleIfAmbiguous(msg.sender)] : 0,
       msg.ts,
     ]);
   }
@@ -482,7 +541,10 @@ export class AppView {
     if (isGroup && !own && !continued) {
       let hash = 0;
       for (let i = 0; i < msg.sender.length; i++) hash = (hash * 31 + msg.sender.charCodeAt(i)) >>> 0;
-      bubble.append(h('div', { class: 'bubble-sender', style: { '--hue': String(hash % 360) }, text: this.engine.nameOf(msg.sender) }));
+      const handle = this.handleIfAmbiguous(msg.sender);
+      bubble.append(
+        h('div', { class: 'bubble-sender', style: { '--hue': String(hash % 360) } }, this.engine.nameOf(msg.sender), handle ? h('span', { class: 'handle', text: ` ${handle}` }) : null),
+      );
     }
     if (msg.deleted) {
       bubble.append(h('div', { class: 'bubble-deleted' }, icon('block', 14), own ? 'You deleted this message' : 'This message was deleted'));
@@ -492,7 +554,8 @@ export class AppView {
       if (msg.text) {
         const text = h('div', { class: 'bubble-text' });
         for (const part of linkify(msg.text)) {
-          text.append(part.href ? h('a', { href: part.href, target: '_blank', rel: 'noopener noreferrer', text: part.text }) : part.text);
+          // dir="ltr" keeps an address reading in its true order whatever surrounds it.
+          text.append(part.href ? h('a', { href: part.href, target: '_blank', rel: 'noopener noreferrer', dir: 'ltr', text: part.text }) : part.text);
         }
         bubble.append(text);
       }
@@ -516,6 +579,8 @@ export class AppView {
         ),
       );
     }
+    const missed = own && !msg.deleted && msg.status !== 'failed' ? missedText(msg.missed, this.engine) : null;
+    if (missed) bubble.append(h('div', { class: 'bubble-failed' }, missed));
     const menuButton = iconButton('more', 'Message options', (event) => this.openMenu(event.currentTarget, msg), 'bubble-menu');
     return h('div', { class: `row ${own ? 'row-out' : 'row-in'}${continued ? ' row-cont' : ''}`, dataset: { n: String(msg.n) } }, bubble, menuButton);
   }
@@ -555,23 +620,42 @@ export class AppView {
       const frame = h('button', { class: 'image-frame', type: 'button', 'aria-label': `Photo: ${att.name}` });
       if (att.w && att.h) frame.style.setProperty('aspect-ratio', `${att.w} / ${att.h}`);
       if (att.w) frame.style.setProperty('width', `${Math.min(att.w, 360)}px`);
-      const status = h('span', { class: 'image-status', text: 'Loading…' });
+      const status = h('span', { class: 'image-status' });
       frame.append(status);
-      this.imageUrl(att).then(
-        (url) => {
-          const img = h('img', { alt: att.name, src: url, draggable: 'false' });
-          img.addEventListener('load', () => {
-            const s = this.scroller;
-            if (s.scrollHeight - s.scrollTop - s.clientHeight < 200) s.scrollTop = s.scrollHeight;
-          });
-          fill(frame, img);
-          frame.addEventListener('click', () => this.openViewer(att, url));
-        },
-        (e) => {
-          status.textContent = errorText(e);
-          frame.classList.add('image-failed');
-        },
-      );
+      let started = false;
+      const load = () => {
+        if (started) return;
+        started = true;
+        status.textContent = 'Loading…';
+        this.queueImage(msg).then(
+          (url) => {
+            const img = h('img', { alt: att.name, src: url, draggable: 'false' });
+            img.addEventListener('load', () => {
+              const s = this.scroller;
+              if (s.scrollHeight - s.scrollTop - s.clientHeight < 200) s.scrollTop = s.scrollHeight;
+            });
+            fill(frame, img);
+            frame.onclick = () => this.openViewer(msg, url);
+          },
+          (e) => {
+            if (e === CANCELLED) return;
+            status.textContent = errorText(e);
+            frame.classList.add('image-failed');
+            frame.onclick = null;
+          },
+        );
+      };
+      const own = msg.sender === this.engine.me;
+      if (this.blobUrls.has(imageKey(msg))) {
+        // Already decrypted for this chat: show it without a flicker.
+        load();
+      } else if (att.size > AUTO_IMAGE_BYTES && !own) {
+        // A large photo is fetched only when asked for.
+        status.textContent = `Show photo · ${fileSize(att.size)}`;
+        frame.onclick = load;
+      } else {
+        this.whenVisible(frame, load);
+      }
       return frame;
     }
     const button = h(
@@ -581,27 +665,77 @@ export class AppView {
       h('span', { class: 'file-text' }, h('strong', { text: att.name }), h('span', { class: 'muted', text: fileSize(att.size) })),
       h('span', { class: 'file-action' }, icon('download', 18)),
     );
-    button.addEventListener('click', () => this.download(att, button));
+    button.addEventListener('click', () => this.download(msg, button));
     return button;
   }
 
-  async imageUrl(att) {
-    const key = att.blob ?? att.local;
+  /** Runs `fn` once `el` is on, or close to, the screen. */
+  whenVisible(el, fn) {
+    if (typeof IntersectionObserver === 'undefined') {
+      fn();
+      return;
+    }
+    if (!this.imageObserver) {
+      this.imageObserver = new IntersectionObserver(
+        (entries, observer) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            observer.unobserve(entry.target);
+            const run = this.imageWaiting.get(entry.target);
+            this.imageWaiting.delete(entry.target);
+            run?.();
+          }
+        },
+        { root: this.scroller, rootMargin: '600px 0px' },
+      );
+    }
+    this.imageWaiting.set(el, fn);
+    this.imageObserver.observe(el);
+  }
+
+  /** Resolves to an object URL for a photo, loading only a few at a time. */
+  queueImage(msg) {
+    const known = this.blobUrls.get(imageKey(msg));
+    if (known) return Promise.resolve(known);
+    return new Promise((resolve, reject) => {
+      this.imageQueue.push({ msg, resolve, reject, conv: this.active });
+      this.pumpImages();
+    });
+  }
+
+  pumpImages() {
+    while (this.imageLoads < IMAGE_LOADS_AT_ONCE && this.imageQueue.length > 0) {
+      // Newest first: those are the ones on screen when a chat opens.
+      const job = this.imageQueue.pop();
+      this.imageLoads += 1;
+      this.imageUrl(job.msg, job.conv)
+        .then(job.resolve, job.reject)
+        .finally(() => {
+          this.imageLoads -= 1;
+          this.pumpImages();
+        });
+    }
+  }
+
+  async imageUrl(msg, conv) {
+    const key = imageKey(msg);
     const known = this.blobUrls.get(key);
     if (known) return known;
-    const { bytes } = await this.engine.attachment(att);
+    const { bytes } = await this.engine.attachment(msg);
+    // The chat was closed meanwhile: do not leave a decrypted copy behind.
+    if (this.active !== conv) throw CANCELLED;
     const again = this.blobUrls.get(key);
     if (again) return again;
-    const url = URL.createObjectURL(new Blob([bytes], { type: att.mime }));
+    const url = URL.createObjectURL(new Blob([bytes], { type: msg.att.mime }));
     this.blobUrls.set(key, url);
     return url;
   }
 
-  async download(att, button) {
+  async download(msg, button) {
     if (button) button.disabled = true;
     try {
-      const { bytes } = await this.engine.attachment(att);
-      saveFile(bytes, att.name);
+      const { bytes } = await this.engine.attachment(msg);
+      saveFile(bytes, msg.att.name);
     } catch (e) {
       toast(errorText(e), 'error');
     } finally {
@@ -609,10 +743,13 @@ export class AppView {
     }
   }
 
-  openViewer(att, url) {
+  openViewer(msg, url) {
+    const att = msg.att;
+    this.closeViewer?.();
     const close = () => {
       viewer.remove();
       document.removeEventListener('keydown', onKey);
+      if (this.closeViewer === close) this.closeViewer = null;
     };
     const onKey = (event) => {
       if (event.key === 'Escape') close();
@@ -624,13 +761,14 @@ export class AppView {
         'div',
         { class: 'viewer-bar' },
         h('span', { class: 'viewer-name', text: att.name }),
-        iconButton('download', 'Download', () => this.download(att)),
+        iconButton('download', 'Download', () => this.download(msg)),
         iconButton('close', 'Close', close),
       ),
       h('img', { src: url, alt: att.name }),
     );
     document.addEventListener('keydown', onKey);
     document.body.append(viewer);
+    this.closeViewer = close;
   }
 
   onScroll() {

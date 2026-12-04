@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
   share_presence INTEGER NOT NULL DEFAULT 1,
   deleted        INTEGER NOT NULL DEFAULT 0,
   created_at     INTEGER NOT NULL,
-  last_seen      INTEGER
+  last_seen      INTEGER,
+  next_seq       INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS signed_prekeys (
@@ -38,20 +39,24 @@ CREATE TABLE IF NOT EXISTS one_time_prekeys (
   PRIMARY KEY (user_id, key_id)
 ) STRICT, WITHOUT ROWID;
 
+-- seq counts per recipient (users.next_seq), so that a sequence number says
+-- nothing about how busy the rest of the server is.
 CREATE TABLE IF NOT EXISTS envelopes (
-  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
   recipient  TEXT NOT NULL,
+  seq        INTEGER NOT NULL,
   sender     TEXT NOT NULL,
   content    TEXT NOT NULL,
   created_at INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX IF NOT EXISTS envelopes_by_recipient ON envelopes (recipient, seq);
+CREATE UNIQUE INDEX IF NOT EXISTS envelopes_by_recipient ON envelopes (recipient, seq);
+CREATE INDEX IF NOT EXISTS envelopes_by_pair ON envelopes (recipient, sender);
 CREATE INDEX IF NOT EXISTS envelopes_by_age ON envelopes (created_at);
 
 CREATE TABLE IF NOT EXISTS submits (
   sender     TEXT NOT NULL,
   submit_id  TEXT NOT NULL,
   created_at INTEGER NOT NULL,
+  full       TEXT,
   PRIMARY KEY (sender, submit_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS submits_by_age ON submits (created_at);
@@ -72,7 +77,8 @@ export const MAX_STORED_ONE_TIME_PREKEYS = 200;
 export function openDatabase(path) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA synchronous = NORMAL');
+  // FULL: an acknowledged write must survive a power cut (delivery, device epochs, deletions).
+  db.exec('PRAGMA synchronous = FULL');
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA busy_timeout = 5000');
   db.exec(SCHEMA);
@@ -89,7 +95,8 @@ export function openDatabase(path) {
     userSetName: db.prepare('UPDATE users SET display_name = ? WHERE id = ?'),
     userSetPresence: db.prepare('UPDATE users SET share_presence = ? WHERE id = ?'),
     userSetEpoch: db.prepare('UPDATE users SET epoch = ? WHERE id = ?'),
-    userSetLastSeen: db.prepare('UPDATE users SET last_seen = ? WHERE id = ?'),
+    userSetLastSeen: db.prepare('UPDATE users SET last_seen = ? WHERE id = ? AND deleted = 0'),
+    userNextSeq: db.prepare('UPDATE users SET next_seq = next_seq + 1 WHERE id = ? RETURNING next_seq'),
     userTombstone: db.prepare(
       "UPDATE users SET deleted = 1, display_name = '', ik = '', sk = '', ik_sig = '', last_seen = NULL WHERE id = ?",
     ),
@@ -107,17 +114,18 @@ export function openDatabase(path) {
     opkDeleteAll: db.prepare('DELETE FROM one_time_prekeys WHERE user_id = ?'),
     opkCount: db.prepare('SELECT COUNT(*) AS n FROM one_time_prekeys WHERE user_id = ?'),
 
-    envInsert: db.prepare('INSERT INTO envelopes (recipient, sender, content, created_at) VALUES (?, ?, ?, ?)'),
+    envInsert: db.prepare('INSERT INTO envelopes (recipient, seq, sender, content, created_at) VALUES (?, ?, ?, ?, ?)'),
+    envCountFor: db.prepare('SELECT COUNT(*) AS n FROM envelopes WHERE recipient = ?'),
+    envCountPair: db.prepare('SELECT COUNT(*) AS n FROM envelopes WHERE recipient = ? AND sender = ?'),
     envPage: db.prepare(
       'SELECT seq, sender, content, created_at FROM envelopes WHERE recipient = ? AND seq > ? ORDER BY seq LIMIT ?',
     ),
     envAck: db.prepare('DELETE FROM envelopes WHERE recipient = ? AND seq <= ?'),
     envDeleteFor: db.prepare('DELETE FROM envelopes WHERE recipient = ?'),
     envPrune: db.prepare('DELETE FROM envelopes WHERE created_at < ?'),
-    envMaxSeq: db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'envelopes'"),
 
-    submitGet: db.prepare('SELECT 1 AS x FROM submits WHERE sender = ? AND submit_id = ?'),
-    submitInsert: db.prepare('INSERT INTO submits (sender, submit_id, created_at) VALUES (?, ?, ?)'),
+    submitGet: db.prepare('SELECT full FROM submits WHERE sender = ? AND submit_id = ?'),
+    submitInsert: db.prepare('INSERT INTO submits (sender, submit_id, created_at, full) VALUES (?, ?, ?, ?)'),
     submitPrune: db.prepare('DELETE FROM submits WHERE created_at < ?'),
 
     blobInsert: db.prepare('INSERT INTO blobs (id, owner, size, created_at) VALUES (?, ?, ?, ?)'),

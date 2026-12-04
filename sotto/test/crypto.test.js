@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 
 import { b64, b64url, compare, equal, fromUtf8, pad, randomBytes, randomId, unb64, unpad, utf8 } from '../web/common/bytes.js';
 import * as P from '../web/common/primitives.js';
-import { cleanName, fingerprint, ID_RE, safetyNumber, signedPrekeySigData } from '../web/common/identity.js';
+import { cleanDisplayName, cleanName, fingerprint, ID_RE, safetyNumber, signedPrekeySigData } from '../web/common/identity.js';
+import { GROUP_NONCE_BYTES, groupId, signHandover, signSnapshot, verifySnapshot } from '../web/common/group.js';
+import { validatePayload } from '../web/common/payload.js';
 import { acceptSession, decrypt, encrypt, initiateSession, MAX_SKIP, parseMessage, SessionError } from '../web/common/session.js';
 
 // ------------------------------------------------------------------- helpers
@@ -209,15 +211,95 @@ test('fingerprints and safety numbers', async () => {
   assert.notEqual(sn, await safetyNumber(fa, await fingerprint(c.ik.pub, c.sk.pub)));
 });
 
+test('base64 has exactly one accepted spelling per value', () => {
+  for (const n of [0, 1, 2, 3, 4, 16, 31, 32, 33, 65]) {
+    const bytes = randomBytes(n);
+    assert.deepEqual(unb64(b64(bytes)), bytes);
+  }
+  // Same bytes, different text: unused bits set in the last character.
+  assert.deepEqual(unb64('AA=='), new Uint8Array([0]));
+  for (const loose of ['AB==', 'AP==', 'AAB=', 'AAF=', 'AA', 'AA=', 'A', 'AA==\n', ' AA==', 'AA==AA==', 'A-_=', '!!!!']) {
+    assert.throws(() => unb64(loose), `rejects ${JSON.stringify(loose)}`);
+  }
+  assert.throws(() => unb64(12));
+});
+
 test('cleanName normalises whitespace and strips spoofing characters', () => {
   assert.equal(cleanName('  Ada   Lovelace ', 40), 'Ada Lovelace');
-  assert.equal(cleanName('a‮b', 40), 'a b');
+  assert.equal(cleanName('a\u202eb', 40), 'ab', 'bidi overrides are removed');
+  assert.equal(cleanName('Al\u200bice', 40), 'Alice', 'zero-width characters are removed');
   assert.equal(cleanName('line\nbreak', 40), 'line break');
-  assert.equal(cleanName('   ', 40), null);
-  assert.equal(cleanName('\u0000', 40), null);
+  for (const blank of ['   ', '\u0000', '\u200b', '\u200d', '\u3164', '\u2800', '\ufeff\u2060']) {
+    assert.equal(cleanName(blank, 40), null, `nothing visible in ${JSON.stringify(blank)}`);
+  }
   assert.equal(cleanName('x'.repeat(41), 40), null);
-  assert.equal(cleanName('😀'.repeat(40), 40), '😀'.repeat(40));
+  assert.equal(cleanName('\u{1F600}'.repeat(40), 40), '\u{1F600}'.repeat(40));
+  const family = '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}';
+  assert.equal(cleanName(`${family} home`, 40), `${family} home`, 'joined emoji stay joined');
+  assert.equal(cleanName('\u{1F44B}\u{1F3FD}\u200d\u{1F600}', 40), '\u{1F44B}\u{1F3FD}\u200d\u{1F600}');
+  assert.equal(cleanName('Al\u200dice', 40), 'Alice', 'a joiner between letters is invisible, so it goes');
+  assert.equal(cleanName('\u200dAda\u200d \u200d', 40), 'Ada');
+  assert.equal(cleanName('Al\u034fi\ufe00ce\u180e', 40), 'Alice', 'other invisible marks go too');
+  assert.equal(cleanName('\u2764\ufe0f Ada', 40), '\u2764\ufe0f Ada', 'the emoji-style selector is kept');
+  assert.equal(cleanName('e\u0301', 40), '\u00e9', 'normalised to one form');
   assert.equal(cleanName(12, 40), null);
+});
+
+test('display names cannot pass for the app\'s own word for the user', () => {
+  assert.equal(cleanDisplayName('Ada'), 'Ada');
+  assert.equal(cleanDisplayName('You'), null);
+  assert.equal(cleanDisplayName(' y\u200bOU '), null);
+  assert.equal(cleanDisplayName('You two'), 'You two');
+});
+
+test('group snapshots prove their own history', async () => {
+  const people = [];
+  for (let i = 0; i < 4; i++) people.push({ id: randomId(), sk: await P.generateSigning() });
+  const [alice, bob, carol, mallory] = people;
+  const pub = (p) => b64(p.sk.pub);
+  const nonce = randomBytes(GROUP_NONCE_BYTES);
+  const g = await groupId(alice.id, alice.sk.pub, nonce);
+  assert.match(g, /^[A-Za-z0-9_-]{22}$/);
+  const base = { g, name: 'Club', nonce: b64(nonce), creator: { id: alice.id, sk: pub(alice) } };
+  const check = async (p) => verifySnapshot(validatePayload(JSON.parse(JSON.stringify(p))));
+
+  const v1 = await signSnapshot(alice.sk.priv, { ...base, v: 1, members: [alice.id, bob.id], admin: alice.id, chain: [] });
+  assert.deepEqual(await check(v1), { adminSk: pub(alice), signer: alice.id });
+
+  // Any change to what was signed is noticed.
+  for (const change of [{ v: 2 }, { name: 'Other' }, { members: [alice.id, bob.id, mallory.id] }, { members: [bob.id, alice.id] }]) {
+    await assert.rejects(check({ ...v1, ...change }), /signature/);
+  }
+  // Someone else cannot issue a snapshot for this group, as admin or by naming themselves creator.
+  const forged = await signSnapshot(mallory.sk.priv, { ...base, v: 9, members: [alice.id, mallory.id], admin: mallory.id, chain: [] });
+  await assert.rejects(check(forged), /chain/);
+  const stolen = await signSnapshot(mallory.sk.priv, { ...base, creator: { id: mallory.id, sk: pub(mallory) }, v: 9, members: [mallory.id], admin: mallory.id, chain: [] });
+  await assert.rejects(check(stolen), /creator/);
+  const posing = await signSnapshot(mallory.sk.priv, { ...base, creator: { id: alice.id, sk: pub(mallory) }, v: 9, members: [alice.id], admin: alice.id, chain: [] });
+  await assert.rejects(check(posing), /creator/, 'the creator\'s key is part of the group id');
+
+  // Alice hands over to Bob at version 2; that snapshot is her last word.
+  const link = await signHandover(alice.sk.priv, g, 0, { to: bob.id, sk: pub(bob), v: 2 });
+  const v2 = await signSnapshot(alice.sk.priv, { ...base, v: 2, members: [bob.id, carol.id], admin: bob.id, chain: [link] });
+  assert.deepEqual(await check(v2), { adminSk: pub(bob), signer: alice.id });
+  const late = await signSnapshot(alice.sk.priv, { ...base, v: 3, members: [alice.id, bob.id], admin: bob.id, chain: [link] });
+  await assert.rejects(check(late), /signature/, 'the old admin cannot sign anything after the handover');
+  const v3 = await signSnapshot(bob.sk.priv, { ...base, v: 3, members: [bob.id, carol.id, mallory.id], admin: bob.id, chain: [link] });
+  assert.deepEqual(await check(v3), { adminSk: pub(bob), signer: bob.id });
+
+  // A handover nobody signed, or one moved to another position or group, is refused.
+  const fake = await signHandover(mallory.sk.priv, g, 0, { to: mallory.id, sk: pub(mallory), v: 2 });
+  await assert.rejects(check(await signSnapshot(mallory.sk.priv, { ...base, v: 3, members: [mallory.id], admin: mallory.id, chain: [fake] })), /handover/);
+  const elsewhere = await signHandover(alice.sk.priv, await groupId(alice.id, alice.sk.pub, randomBytes(GROUP_NONCE_BYTES)), 0, { to: bob.id, sk: pub(bob), v: 2 });
+  await assert.rejects(check(await signSnapshot(bob.sk.priv, { ...base, v: 3, members: [bob.id], admin: bob.id, chain: [elsewhere] })), /handover/);
+  // Versions in the chain only go up, and never beyond the snapshot's own.
+  const future = await signHandover(alice.sk.priv, g, 0, { to: bob.id, sk: pub(bob), v: 7 });
+  await assert.rejects(check(await signSnapshot(bob.sk.priv, { ...base, v: 3, members: [bob.id], admin: bob.id, chain: [future] })), /order/);
+
+  // Malformed proofs never get as far as verification.
+  for (const broken of [{ nonce: 'AAAA' }, { creator: null }, { creator: { id: alice.id, sk: 'x' } }, { chain: 'no' }, { chain: [{ to: bob.id }] }, { sig: '' }, { chain: Array(17).fill(link) }]) {
+    assert.throws(() => validatePayload({ ...v1, ...broken }), /invalid payload/);
+  }
 });
 
 // ------------------------------------------------------------------ sessions

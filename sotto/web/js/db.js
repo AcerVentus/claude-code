@@ -184,6 +184,12 @@ export class Db {
     return wrap(index.getAllKeys(IDBKeyRange.bound([conv, 0], [conv, Infinity])));
   }
 
+  /** The keys in a store that start with `prefix` (string keys only). */
+  keysWithPrefix(store, prefix) {
+    const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+    return wrap(this.idb.transaction(store, 'readonly').objectStore(store).getAllKeys(range));
+  }
+
   // ------------------------------------------------------------------ backup
 
   /** @returns {Promise<Record<string, Array<[IDBValidKey, any]>>>} */

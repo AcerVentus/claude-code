@@ -2,7 +2,7 @@
 
 import { discardRegistration, finishRegistration, prepareRegistration, restoreBackup } from '../account.js';
 import { ApiError } from '../api.js';
-import { cleanName, MAX_DISPLAY_NAME } from '../../common/identity.js';
+import { cleanDisplayName } from '../../common/identity.js';
 import { fill, h, icon } from './dom.js';
 import { errorText } from './format.js';
 
@@ -45,7 +45,7 @@ export async function showOnboarding(root, db, api, onDone) {
     try {
       const wanted = { username: username.value.trim(), displayName: displayName.value, inviteCode: invite.value.trim() };
       const pending = await db.get('kv', 'pendingRegistration');
-      const name = cleanName(wanted.displayName, MAX_DISPLAY_NAME);
+      const name = cleanDisplayName(wanted.displayName);
       if (pending && pending.username === wanted.username && name !== null) {
         // An earlier attempt for this username may have reached the server
         // without us hearing back. Retry with the same keys, not new ones.
@@ -56,11 +56,12 @@ export async function showOnboarding(root, db, api, onDone) {
       await finishRegistration(db, api);
       onDone();
     } catch (e) {
-      // The form is still on screen, so the next attempt starts from scratch
-      // with fresh keys. (A registration that the server did accept but whose
-      // answer was lost is picked up again at the next page load.)
-      const lostAnswer = e instanceof ApiError && e.status === 0;
-      if (!lostAnswer) await discardRegistration(db).catch(() => {});
+      // When the server clearly said no, the next attempt starts from scratch
+      // with fresh keys. When we cannot tell whether it accepted (no answer,
+      // or a server error), the keys are kept: the retry reuses them, and so
+      // does the next page load.
+      const unsure = e instanceof ApiError && e.transient;
+      if (!unsure) await discardRegistration(db).catch(() => {});
       error.textContent = errorText(e);
       busy(false);
     }

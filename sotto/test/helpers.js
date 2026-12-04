@@ -25,6 +25,7 @@ export const RELAXED = {
   submitsPerMinute: 100000,
   envelopesPerMinute: 1000000,
   uploadsPerHour: 100000,
+  oneTimePrekeysPerTargetPerHour: 100000,
 };
 
 export async function startServer(options = {}) {

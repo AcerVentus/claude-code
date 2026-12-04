@@ -3,6 +3,9 @@
 import path from 'node:path';
 import { createApp } from './app.js';
 
+// Everything the server writes is for the service user only.
+process.umask(0o077);
+
 function intEnv(name, fallback) {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
@@ -20,7 +23,7 @@ const host = process.env.HOST || '127.0.0.1';
 const app = createApp({
   dataDir: path.resolve(process.env.SOTTO_DATA_DIR || 'data'),
   inviteCode: process.env.SOTTO_INVITE_CODE || null,
-  trustProxy: process.env.SOTTO_TRUST_PROXY === '1',
+  trustProxy: ['1', 'true', 'yes'].includes((process.env.SOTTO_TRUST_PROXY ?? '').toLowerCase()),
   maxAttachmentBytes: intEnv('SOTTO_MAX_ATTACHMENT_MB', 16) * 1024 * 1024,
   retentionDays: intEnv('SOTTO_RETENTION_DAYS', 30),
 });

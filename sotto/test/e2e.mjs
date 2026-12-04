@@ -487,8 +487,14 @@ try {
     await expectText(fresh.page.locator('.row-in .bubble-text'), 'Welcome back');
     assert.equal(await bob.page.locator('.system-warn').count(), 0, 'bob saw no decryption failures');
 
-    // The old browser offers to erase itself and returns to the welcome screen.
+    // The old browser offers to erase itself, asks before doing it, and
+    // returns to the welcome screen.
     await alice.page.getByRole('button', { name: 'Erase data in this browser' }).click();
+    await alice.page.getByText('Without a backup file they cannot be recovered.').waitFor();
+    await alice.page.getByRole('button', { name: 'Cancel' }).click();
+    await alice.page.getByText('This account moved to another device').waitFor();
+    await alice.page.getByRole('button', { name: 'Erase data in this browser' }).click();
+    await alice.page.getByRole('button', { name: 'Erase', exact: true }).click();
     await alice.page.getByRole('button', { name: 'Create account' }).waitFor();
     await alice.context.close();
     alice = fresh;

@@ -5,6 +5,7 @@
 // dropped; unknown message types are rejected (and then ignored by callers).
 
 import { unb64 } from './bytes.js';
+import { validateGroupProof } from './group.js';
 import { cleanName, ID_RE, MAX_GROUP_MEMBERS, MAX_GROUP_NAME, MAX_TEXT_CHARS } from './identity.js';
 
 export const MAX_RECEIPT_IDS = 200;
@@ -84,11 +85,21 @@ export function validatePayload(p) {
       if (!Array.isArray(p.members) || p.members.length === 0 || p.members.length > MAX_GROUP_MEMBERS) fail('members');
       if (!p.members.every(isId) || new Set(p.members).size !== p.members.length) fail('members');
       if (!isId(p.admin) || !p.members.includes(p.admin)) fail('admin');
-      return { t: 'group', g, v: p.v, name, members: [...p.members], admin: p.admin };
+      // The proof fields are only checked for shape here; verifySnapshot()
+      // checks what they prove.
+      return { t: 'group', g, v: p.v, name, members: [...p.members], admin: p.admin, ...validateGroupProof(p) };
     }
     case 'leave':
       if (g === null) fail('group id');
       return { t: 'leave', g };
+    case 'sync':
+      // "Send me the current state of this group."
+      if (g === null) fail('group id');
+      return { t: 'sync', g };
+    case 'out':
+      // From a group's admin: "you are not a member of this group."
+      if (g === null) fail('group id');
+      return { t: 'out', g };
     case 'delete':
       if (!isId(p.id)) fail('id');
       return { t: 'delete', id: p.id, g };

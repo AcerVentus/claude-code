@@ -1635,3 +1635,30 @@ label.person:hover {
     scroll-behavior: auto !important;
   }
 }
+
+/* A username shown next to a display name that could be mistaken for another. */
+.handle {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.9em;
+}
+
+.verified {
+  display: inline-flex;
+  flex: none;
+  margin-left: 4px;
+  color: var(--accent);
+  vertical-align: -2px;
+}
+
+.chat-item-top .verified {
+  margin-left: 0;
+}
+
+.bubble-text a {
+  unicode-bidi: isolate;
+}
+
+.callout .safety {
+  margin: 6px 0 10px;
+}

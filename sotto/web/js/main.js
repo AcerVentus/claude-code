@@ -6,6 +6,7 @@ import { Db } from './db.js';
 import { Engine } from './engine.js';
 import { AppView } from './ui/app.js';
 import { applyTheme } from './ui/dialogs.js';
+import { confirmDialog } from './ui/dom.js';
 import { showBlocker, showOnboarding } from './ui/onboarding.js';
 
 const root = document.getElementById('app');
@@ -67,6 +68,16 @@ async function becomeTheOnlyTab() {
   return (handler) => {
     onTakeover = handler;
   };
+}
+
+/** Erasing is final: the keys in this browser are the account. Ask first. */
+async function eraseAfterConfirming(engine, db) {
+  const ok = await confirmDialog(
+    'Erase everything in this browser?',
+    'Your keys and your message history here will be deleted for good. Without a backup file they cannot be recovered.',
+    { confirmLabel: 'Erase', danger: true },
+  );
+  if (ok) await eraseAndRestart(engine, db);
 }
 
 async function eraseAndRestart(engine, db) {
@@ -132,14 +143,17 @@ async function run() {
       showBlocker(root, {
         title: 'This account moved to another device',
         text: 'A backup of this account was restored somewhere else, so this browser has been signed out. Your messages here are no longer up to date.',
-        actions: [{ label: 'Erase data in this browser', danger: true, onClick: () => eraseAndRestart(engine, db) }],
+        actions: [{ label: 'Erase data in this browser', danger: true, onClick: () => eraseAfterConfirming(engine, db) }],
       });
     } else if (state === 'deleted') {
       view?.destroy();
       showBlocker(root, {
         title: 'This account no longer exists',
-        text: 'The server does not know this account any more. It may have been deleted, or the server may have been reset.',
-        actions: [{ label: 'Erase data in this browser', danger: true, onClick: () => eraseAndRestart(engine, db) }],
+        text: 'The server says it does not know this account. It may have been deleted, or the server may have been reset or be having trouble. Your keys and messages are still in this browser: try again before giving up on them.',
+        actions: [
+          { label: 'Try again', onClick: () => location.reload() },
+          { label: 'Erase data in this browser', danger: true, onClick: () => eraseAfterConfirming(engine, db) },
+        ],
       });
     } else if (state === 'replaced') {
       document.getElementById('replaced')?.remove();
