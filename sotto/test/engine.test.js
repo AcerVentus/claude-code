@@ -657,6 +657,50 @@ test('signed group state can be passed on by any member, but its history cannot 
   assert.equal((await carol.engine.conversation(g)).group.v, 7);
 });
 
+test('a group seen for the first time is only believed from a signer we know', async () => {
+  const bob = await client('Bob');
+  const carol = await client('Carol');
+  const mallory = await client('Mallory');
+  await carol.engine.startDirect(bob.username);
+  await carol.engine.startDirect(mallory.username);
+  const { generateSigning } = await import('../web/common/primitives.js');
+
+  // Builds a group that was "handed over" to Bob at version 5 by whoever
+  // `creator` is, signed with `key`. Bob knows nothing about it.
+  const handedToBob = async (creator, key, members) => {
+    const nonce = randomBytes(GROUP_NONCE_BYTES);
+    const { unb64 } = await import('../web/common/bytes.js');
+    const g = await groupId(creator.id, unb64(creator.sk), nonce);
+    const link = await signHandover(key, g, 0, { to: bob.id, sk: bob.account.sk.pub, v: 5 });
+    return signSnapshot(key, { g, v: 5, name: 'Run by Bob', members, admin: bob.id, nonce: b64(nonce), creator, chain: [link] });
+  };
+  const members = [mallory.id, bob.id, carol.id];
+
+  // 1. The chain starts at a key pair made up on the spot, filed under an account that does not exist.
+  const throwaway = await generateSigning();
+  const nobody = await handedToBob({ id: randomId(), sk: b64(throwaway.pub) }, throwaway.priv, members);
+  await forge(mallory, carol, nobody);
+  // 2. The same, filed under a real account Carol knows (Bob himself), with a key that is not his.
+  const posing = await handedToBob({ id: bob.id, sk: b64(throwaway.pub) }, throwaway.priv, members);
+  await forge(mallory, carol, posing);
+  await settle(mallory, carol, bob);
+  await sleep(200);
+  for (const fake of [nobody, posing]) {
+    assert.equal(await carol.engine.conversation(`g:${fake.g}`), undefined, 'nothing vouches for this group');
+    assert.equal(await bob.engine.conversation(`g:${fake.g}`), undefined);
+  }
+
+  // 3. Under her own name Mallory can do what any creator can: make a group
+  // and name its admin. It is then shown as her doing, not Bob's.
+  const own = await handedToBob({ id: mallory.id, sk: mallory.account.sk.pub }, signingKey(mallory), members);
+  await forge(mallory, carol, own);
+  const conv = await carol.engine.conversation(`g:${own.g}`);
+  assert.equal(conv.group.admin, bob.id);
+  const note = (await carol.engine.messages(`g:${own.g}`, 10)).find((m) => m.kind === 'sys');
+  assert.deepEqual(note.sys, { k: 'added-you', by: mallory.id });
+  await settle(mallory, carol, bob);
+});
+
 // ------------------------------------------------------------ message actions
 
 test('replies, delete for everyone and delete for me', async () => {

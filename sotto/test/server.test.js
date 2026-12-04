@@ -5,6 +5,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { request as httpRequest } from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -992,4 +993,57 @@ test('challenges cannot be reused, moved between accounts, or made up', async ()
   // Asking for many challenges costs the server nothing and none of them blocks a real sign-in.
   for (let i = 0; i < 50; i++) await http('POST', '/api/auth/challenge', { json: { userId: user.id } });
   assert.equal((await login(user)).status, 200);
+});
+
+test('stalled request bodies hold nothing, and what is held is capped', async () => {
+  const alice = await register();
+  const bob = await register();
+  const { hostname, port } = new URL(server.url);
+  const MIB = 1024 * 1024;
+  // Opens a submit request that announces `declared` bytes, sends `sent` of them, and then goes quiet.
+  const stall = (declared, sent) =>
+    new Promise((resolve) => {
+      const socket = net.connect(Number(port), hostname, () => {
+        socket.write(
+          ['POST /api/messages HTTP/1.1', `Host: ${hostname}:${port}`, `Authorization: Bearer ${alice.token}`, 'Content-Type: application/json', `Content-Length: ${declared}`, '', ''].join('\r\n'),
+        );
+        if (sent > 0) socket.write(Buffer.alloc(sent, 0x20), () => resolve(socket));
+        else resolve(socket);
+      });
+      socket.on('error', () => {});
+    });
+  const submit = async (padding) => {
+    const json = JSON.stringify({ submitId: randomId(), envelopes: [{ to: bob.id, content: 'x' }] });
+    try {
+      return (await http('POST', '/api/messages', { body: json + ' '.repeat(padding), token: alice.token, headers: { 'Content-Type': 'application/json' } })).status;
+    } catch {
+      return 'refused';
+    }
+  };
+
+  // Many connections that announce a large body and never send it cost the server nothing.
+  const idle = [];
+  for (let i = 0; i < 40; i++) idle.push(await stall(8 * MIB, 0));
+  await sleep(100);
+  assert.equal(await submit(0), 200);
+  assert.equal(await submit(MIB), 200);
+
+  // Bodies that did arrive and then stalled are held, up to a cap per account and address.
+  const heavy = [await stall(8 * MIB, 8 * MIB - 10), await stall(8 * MIB, 7.5 * MIB)];
+  await sleep(400);
+  assert.equal(await submit(0), 200, 'small requests still fit');
+  assert.notEqual(await submit(MIB), 200, 'a large one does not, while the others are held');
+  // One upload too many is answered and hung up on, rather than left to sit there.
+  const extra = await stall(8 * MIB, MIB);
+  let answer = '';
+  extra.on('data', (chunk) => (answer += chunk));
+  const hungUp = new Promise((resolve) => extra.on('close', resolve));
+  await waitFor(() => /^HTTP\/1\.1 429 /.test(answer), 'the extra upload is refused');
+  await hungUp;
+  assert.equal(await submit(0), 200, 'and what it sent is no longer held');
+
+  for (const socket of heavy) socket.destroy();
+  await waitFor(async () => (await submit(MIB)) === 200, 'room again once the stalled uploads are gone');
+  for (const socket of idle) socket.destroy();
+  assert.equal((await http('GET', '/healthz')).status, 200);
 });

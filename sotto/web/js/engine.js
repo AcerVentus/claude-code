@@ -1672,9 +1672,12 @@ export class Engine {
   /**
    * A group's state. A snapshot is accepted on what it proves, not on who
    * delivered it: it must lead back to the group's creator through signed
-   * handovers, be signed by the admin, name an admin whose key is the one we
-   * have pinned for that account, and be newer than what we hold without
-   * rewriting the handovers we already know.
+   * handovers and be signed by the admin (or, for a handover, the admin
+   * before). The keys of the admin and of whoever signed must be the ones we
+   * have pinned for those accounts. For a group we hold, it must be newer
+   * without rewriting the handovers we already know. For a group we have
+   * never seen there is no earlier state to lean on, so the signer has to be
+   * an account we know.
    */
   async applyGroup(from, p, writes, after) {
     let proof;
@@ -1696,6 +1699,16 @@ export class Engine {
     }
     const id = `g:${p.g}`;
     const conv = await this.db.get('conversations', id);
+    // The signature is worth what we know about the key behind it. A chain
+    // only shows that each admin was named by the one before, back to a
+    // creator anyone can make up: the signer must be who we know them to be.
+    const signerPin = proof.signer === this.me ? this.account.sk.pub : (await this.db.get('contacts', proof.signer))?.sk;
+    if (signerPin ? signerPin !== proof.signerSk : !conv) {
+      if (!signerPin && p.members.includes(this.me)) after.pin.set(proof.signer, { from, g: p.g });
+      else this.log(`ignoring a group snapshot from ${from}: the signer's key is not the one we know`);
+      return;
+    }
+    if (!signerPin && !after.pin.has(proof.signer)) after.pin.set(proof.signer, null);
     const meet = () => {
       for (const m of p.members) if (m !== this.me && !this.contacts.has(m) && !after.pin.has(m)) after.pin.set(m, null);
     };
@@ -1716,7 +1729,9 @@ export class Engine {
       // Being added to a group we have never seen.
       if (!p.members.includes(this.me) || (from !== p.admin && !p.members.includes(from))) return;
       const created = { id, type: 'group', group: next, last: null, sort: Date.now(), unread: 0, createdAt: Date.now() };
-      this.addSystem(created, p.v === 1 ? { k: 'created', by: p.admin, name: p.name } : { k: 'added-you', by: p.admin }, writes);
+      // Whoever signed is who brought us in; that is not always the admin.
+      const founding = p.v === 1 && p.chain.length === 0;
+      this.addSystem(created, founding ? { k: 'created', by: p.admin, name: p.name } : { k: 'added-you', by: proof.signer }, writes);
       after.convs.add(id);
       after.listChanged = true;
       meet();

@@ -1037,70 +1037,70 @@ export function createApp(options = {}) {
     return ip.length <= 64 ? ip : 'unknown';
   }
 
-  /** owner -> bytes of request bodies currently being received for them */
+  /** owner -> bytes of request bodies currently held in memory for them while they arrive */
   const bodyBytes = new Map();
   let bodyBytesTotal = 0;
 
   /**
-   * Reads a request body into memory. `owner` (an account id or an address)
-   * is charged for the space until the body has been handled, so that slow or
-   * stalled uploads cannot pile up without limit.
+   * Reads a request body into memory. What has arrived is charged to each of
+   * `owners` (the account and the address it comes from) until the body is
+   * complete, so that slow or stalled uploads cannot pile up without limit.
+   * A connection that sends nothing holds nothing.
    */
-  function readBody(req, max, owner) {
+  function readBody(req, max, owners) {
     return new Promise((resolve, reject) => {
       const declared = Number(req.headers['content-length']);
       if (declared > max) {
         reject(new HttpError(413, 'too-large'));
         return;
       }
-      const reserve = Number.isSafeInteger(declared) && declared >= 0 ? declared : max;
-      const held = bodyBytes.get(owner) ?? 0;
-      if (held + reserve > MAX_BODY_BYTES_PER_OWNER || bodyBytesTotal + reserve > MAX_BODY_BYTES_TOTAL) {
-        reject(new HttpError(held > 0 ? 429 : 503, held > 0 ? 'rate-limited' : 'busy'));
-        return;
-      }
-      bodyBytes.set(owner, held + reserve);
-      bodyBytesTotal += reserve;
-      let released = false;
-      const release = () => {
-        if (released) return;
-        released = true;
-        clearTimeout(deadline);
-        bodyBytesTotal -= reserve;
-        const left = (bodyBytes.get(owner) ?? reserve) - reserve;
-        if (left > 0) bodyBytes.set(owner, left);
-        else bodyBytes.delete(owner);
-      };
-      const deadline = setTimeout(() => {
-        release();
-        reject(new HttpError(408, 'timeout'));
-        req.destroy();
-      }, BODY_BASE_TIMEOUT + (reserve / BODY_MIN_BYTES_PER_SECOND) * 1000);
-
+      const limit = Number.isSafeInteger(declared) && declared >= 0 ? declared : max;
       const chunks = [];
       let size = 0;
+      let done = false;
+      const finish = (error) => {
+        if (done) return;
+        done = true;
+        clearTimeout(deadline);
+        bodyBytesTotal -= size;
+        for (const owner of owners) {
+          const left = (bodyBytes.get(owner) ?? size) - size;
+          if (left > 0) bodyBytes.set(owner, left);
+          else bodyBytes.delete(owner);
+        }
+        if (error) {
+          // The answer goes out with "Connection: close", which also ends the
+          // connection; anything still arriving for this body is thrown away.
+          chunks.length = 0;
+          reject(error);
+        } else {
+          resolve(Buffer.concat(chunks));
+        }
+      };
+      const deadline = setTimeout(() => finish(new HttpError(408, 'timeout')), BODY_BASE_TIMEOUT + (limit / BODY_MIN_BYTES_PER_SECOND) * 1000);
+
       req.on('data', (chunk) => {
-        size += chunk.length;
-        if (size > max || size > reserve) {
-          release();
-          reject(new HttpError(413, 'too-large'));
-          req.destroy();
+        if (done) return;
+        if (size + chunk.length > limit) {
+          finish(new HttpError(413, 'too-large'));
           return;
         }
+        if (owners.some((owner) => (bodyBytes.get(owner) ?? 0) + chunk.length > MAX_BODY_BYTES_PER_OWNER)) {
+          finish(new HttpError(429, 'rate-limited'));
+          return;
+        }
+        if (bodyBytesTotal + chunk.length > MAX_BODY_BYTES_TOTAL) {
+          finish(new HttpError(503, 'busy'));
+          return;
+        }
+        size += chunk.length;
+        bodyBytesTotal += chunk.length;
+        for (const owner of owners) bodyBytes.set(owner, (bodyBytes.get(owner) ?? 0) + chunk.length);
         chunks.push(chunk);
       });
-      req.on('end', () => {
-        release();
-        resolve(Buffer.concat(chunks));
-      });
-      req.on('error', () => {
-        release();
-        reject(new HttpError(400, 'bad-request'));
-      });
-      req.on('close', () => {
-        release();
-        reject(new HttpError(400, 'bad-request')); // no effect if the body already arrived
-      });
+      req.on('end', () => finish(null));
+      req.on('error', () => finish(new HttpError(400, 'bad-request')));
+      req.on('close', () => finish(new HttpError(400, 'bad-request'))); // no effect if the body already arrived
     });
   }
 
@@ -1127,8 +1127,9 @@ export function createApp(options = {}) {
           res,
           params,
           ip: clientIp(req),
-          json: async (max = MAX_JSON_BODY, owner = clientIp(req)) => {
-            const raw = await readBody(req, max, owner);
+          json: async (max = MAX_JSON_BODY, account = null) => {
+            const ip = clientIp(req);
+            const raw = await readBody(req, max, account ? [account, `ip:${ip}`] : [`ip:${ip}`]);
             let body;
             try {
               body = JSON.parse(raw.toString('utf8'));

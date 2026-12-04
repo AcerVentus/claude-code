@@ -270,12 +270,20 @@ A client accepts a snapshot when all of this holds:
    it, versions in the chain only go up, and the snapshot's signature
    verifies.
 2. The admin's signing key in the chain is the key the client has **pinned**
-   for that account.
+   for that account, and so is the key that signed the snapshot (the admin's,
+   or the outgoing admin's for a handover). A chain of valid signatures that
+   starts from a key nobody has ever vouched for proves nothing.
 3. For a group it already holds: the version is higher, and the handovers it
    already knows are an unchanged prefix of the new chain (history cannot be
    rewritten).
-4. For a group it has never seen: it is itself listed as a member, and the
-   snapshot came from the admin or a listed member.
+4. For a group it has never seen: it is itself listed as a member, the
+   snapshot came from the admin or a listed member, and the signer is an
+   account whose keys it has pinned.
+
+When rule 2 fails only because the client has no keys yet for the admin or
+the signer, it looks that account up, pins what it gets (trust on first use,
+as for any new contact) and asks for the state again. A key that *differs*
+from a pinned one is never accepted.
 
 A snapshot proves itself, so it does not matter who delivers it: any member
 may pass the current one on. That is how clients catch up. Someone who
@@ -406,6 +414,14 @@ Stated plainly, so nobody relies on something Sotto does not do.
 - Members trust the admin. An admin decides who is in the group, and a
   malicious admin (or a former admin, using their last signature) can show a
   false member list to people who have never seen the group before.
+- Nobody is asked before being added. Anyone who knows your username can
+  create a group with you in it; it shows who added you, and you can leave
+  and block them. Being listed as a member or named as the next admin takes
+  no consent either, so a member list says who the admin put there, not who
+  agreed to be there.
+- Someone added to a group whose newest snapshot is a handover signed by an
+  account that has since been deleted cannot check that signer's key, and
+  only sees the group once the new admin makes a change.
 - Two members can briefly disagree about membership while a change is in
   flight. During that window a message may go to someone just removed, or
   miss someone just added.

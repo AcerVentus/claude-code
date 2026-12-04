@@ -264,7 +264,7 @@ test('group snapshots prove their own history', async () => {
   const check = async (p) => verifySnapshot(validatePayload(JSON.parse(JSON.stringify(p))));
 
   const v1 = await signSnapshot(alice.sk.priv, { ...base, v: 1, members: [alice.id, bob.id], admin: alice.id, chain: [] });
-  assert.deepEqual(await check(v1), { adminSk: pub(alice), signer: alice.id });
+  assert.deepEqual(await check(v1), { adminSk: pub(alice), signer: alice.id, signerSk: pub(alice) });
 
   // Any change to what was signed is noticed.
   for (const change of [{ v: 2 }, { name: 'Other' }, { members: [alice.id, bob.id, mallory.id] }, { members: [bob.id, alice.id] }]) {
@@ -281,11 +281,11 @@ test('group snapshots prove their own history', async () => {
   // Alice hands over to Bob at version 2; that snapshot is her last word.
   const link = await signHandover(alice.sk.priv, g, 0, { to: bob.id, sk: pub(bob), v: 2 });
   const v2 = await signSnapshot(alice.sk.priv, { ...base, v: 2, members: [bob.id, carol.id], admin: bob.id, chain: [link] });
-  assert.deepEqual(await check(v2), { adminSk: pub(bob), signer: alice.id });
+  assert.deepEqual(await check(v2), { adminSk: pub(bob), signer: alice.id, signerSk: pub(alice) }, 'the handover is signed by the outgoing admin');
   const late = await signSnapshot(alice.sk.priv, { ...base, v: 3, members: [alice.id, bob.id], admin: bob.id, chain: [link] });
   await assert.rejects(check(late), /signature/, 'the old admin cannot sign anything after the handover');
   const v3 = await signSnapshot(bob.sk.priv, { ...base, v: 3, members: [bob.id, carol.id, mallory.id], admin: bob.id, chain: [link] });
-  assert.deepEqual(await check(v3), { adminSk: pub(bob), signer: bob.id });
+  assert.deepEqual(await check(v3), { adminSk: pub(bob), signer: bob.id, signerSk: pub(bob) });
 
   // A handover nobody signed, or one moved to another position or group, is refused.
   const fake = await signHandover(mallory.sk.priv, g, 0, { to: mallory.id, sk: pub(mallory), v: 2 });

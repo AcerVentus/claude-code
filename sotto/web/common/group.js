@@ -14,7 +14,10 @@
 //     carries a new handover link: it is signed by the admin who is handing
 //     over, and is only valid for the exact version named in the link.
 //
-// A snapshot therefore proves itself. It does not matter who relays it.
+// A snapshot therefore proves its own history, and it does not matter who
+// relays it. What it cannot prove is that the keys in it belong to the
+// accounts they are filed under: the receiver must check the signer and the
+// admin against the keys it has pinned for those accounts (see applyGroup).
 
 import { b64, b64url, concat, unb64, utf8 } from './bytes.js';
 import { ID_RE } from './identity.js';
@@ -69,8 +72,9 @@ export async function signSnapshot(skPriv, state) {
 
 /**
  * Checks a snapshot that already passed validatePayload().
- * @returns {Promise<{adminSk: string, signer: string}>} the signing key (base64)
- *   the chain assigns to the admin, and the id of the account that signed
+ * @returns {Promise<{adminSk: string, signer: string, signerSk: string}>} the
+ *   signing key (base64) the chain assigns to the admin, and the id and key
+ *   of the account whose signature is on the snapshot
  * @throws when anything does not add up
  */
 export async function verifySnapshot(p) {
@@ -90,7 +94,7 @@ export async function verifySnapshot(p) {
   // The snapshot that introduces a handover is the previous admin's last act.
   const signer = p.chain.length > 0 && p.v === lastVersion ? holders[holders.length - 2] : admin;
   if (!(await verify(unb64(signer.sk), unb64(p.sig), snapshotData(p)))) throw new Error('bad snapshot signature');
-  return { adminSk: admin.sk, signer: signer.id };
+  return { adminSk: admin.sk, signer: signer.id, signerSk: signer.sk };
 }
 
 const isId = (v) => typeof v === 'string' && ID_RE.test(v);
