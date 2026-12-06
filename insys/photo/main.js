@@ -2,7 +2,7 @@
 // Everything that touches the disk or the operating system lives here. The
 // page (app/) runs sandboxed and may only read and write files the user picked.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, clipboard, nativeImage } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, clipboard, nativeImage, ClipboardItem } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -379,16 +379,24 @@ function registerIpc() {
     createWindow(null, ok ? { width: spec.width, height: spec.height, background: bg } : null);
   });
   // Copy and paste of pictures go through here, because the page itself is not given clipboard permission.
-  ipcMain.handle('clipboard-read-image', () => {
-    const img = clipboard.readImage();
-    return img.isEmpty() ? null : img.toPNG();
+  ipcMain.handle('clipboard-read-image', async () => {
+    try {
+      for (const item of await clipboard.read()) {
+        const type = item.types.includes('image/png') ? 'image/png' : item.types.find((t) => /^image\/(jpeg|webp|bmp|gif|tiff)$/.test(t));
+        if (!type) continue;
+        const bytes = Buffer.from(await (await item.getType(type)).arrayBuffer());
+        if (type === 'image/png') return bytes;
+        const img = nativeImage.createFromBuffer(bytes);
+        if (!img.isEmpty()) return img.toPNG();
+      }
+    } catch { /* nothing usable on the clipboard */ }
+    return null;
   });
-  ipcMain.handle('clipboard-write-image', (_e, png) => {
+  ipcMain.handle('clipboard-write-image', async (_e, png) => {
     if (!png || png.byteLength > 512 * 1024 * 1024) return false;
-    const img = nativeImage.createFromBuffer(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
-    if (img.isEmpty()) return false;
-    clipboard.writeImage(img);
-    return true;
+    const bytes = Buffer.from(png.buffer, png.byteOffset, png.byteLength);
+    if (nativeImage.createFromBuffer(bytes).isEmpty()) return false; // only real pictures go out
+    try { await clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]); return true; } catch { return false; }
   });
   // The Edit menu inside a text box (a layer name, a number) works on that text.
   ipcMain.handle('edit-command', (e, name) => { const fn = EDIT_COMMANDS[name]; if (fn) e.sender[fn](); });
