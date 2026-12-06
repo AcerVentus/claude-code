@@ -1,0 +1,19 @@
+{
+  "name": "insys-pdf-reader",
+  "productName": "InSys Pdf Reader",
+  "version": "1.0.0",
+  "description": "InSys Pdf Reader - a local, offline PDF reader and editor for macOS and Windows.",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "dependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
+    "node-forge": "^1.4.4",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "vite": "^8.4.1"
+  }
+}
