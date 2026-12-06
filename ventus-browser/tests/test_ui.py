@@ -138,8 +138,8 @@ class VentusTestCase(unittest.TestCase):
     def js(self, script: str, *args):
         return self.m.execute(PRELUDE + script, list(args))
 
-    def wait(self, script: str, message: str = ""):
-        return self.m.wait_for(PRELUDE + script, message=message)
+    def wait(self, script: str, message: str = "", timeout: float = 20.0):
+        return self.m.wait_for(PRELUDE + script, timeout=timeout, message=message)
 
     def open_tab(self, name: str, select: bool = False) -> None:
         """Open a demo page in a new tab and wait for its title."""
@@ -149,7 +149,9 @@ class VentusTestCase(unittest.TestCase):
             select,
         )
         title = PAGES[name][0]
-        self.wait(f"return gBrowser.tabs.some(t => t.label == {json.dumps(title)});", f"the tab '{title}'")
+        # The first page of a run also starts the first content process, which a slow
+        # machine takes its time over.
+        self.wait(f"return gBrowser.tabs.some(t => t.label == {json.dumps(title)});", f"the tab '{title}'", timeout=60)
 
     def labels(self, **where) -> list[str]:
         """Labels of the tabs matching every given property, in tab-strip order."""

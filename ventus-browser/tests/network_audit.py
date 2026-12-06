@@ -69,6 +69,8 @@ EXPECTED = {
     "easylist.to": "uBlock Origin's filter lists",
     "pgl.yoyo.org": "uBlock Origin's filter lists",
     "malware-filter.gitlab.io": "uBlock Origin's filter lists",
+    "curbengh.github.io": "uBlock Origin's filter lists",
+    "publicsuffix.org": "the list of domain endings uBlock Origin works with",
     "safebrowsing.googleapis.com": "Google Safe Browsing (only in a build given a key)",
 }
 

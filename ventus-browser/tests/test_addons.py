@@ -28,8 +28,15 @@ UBLOCK = "uBlock0@raymondhill.net"
 STORE = "https://addons.mozilla.org"
 # A small extension published by Mozilla itself, to install from the store.
 SECOND = {"id": "@testpilot-containers", "slug": "multi-account-containers"}
-# An address on every ad-blocking list.
-AD = "https://googleads.g.doubleclick.net/pagead/id"
+# Addresses on the advertising and tracking hosts that every blocking list covers. The
+# paths are made up on purpose: for the well-known scripts on these hosts uBlock Origin
+# answers with a harmless stand-in instead of blocking, which a page cannot tell from
+# the real thing.
+ADS = [
+    "https://ad.doubleclick.net/ventus-check",
+    "https://www.google-analytics.com/ventus-check",
+    "https://pixel.quantserve.com/ventus-check",
+]
 
 ADDONS = 'const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");'
 
@@ -124,25 +131,29 @@ class AddonsTest(VentusTestCase):
         self.open_page("https://example.com/")
         fetch = "try { await fetch(arguments[0], { mode: 'no-cors', cache: 'no-store' }); return 'loaded'; } catch (e) { return 'blocked'; }"
 
-        def state():
-            return self.in_page(fetch, AD).get("value")
+        def states():
+            return {url: self.in_page(fetch, url).get("value") for url in ADS}
 
         # uBlock Origin reads its filter lists the first time it starts.
-        deadline, outcome = 60, None
-        for _ in range(deadline):
-            outcome = state()
-            if outcome == "blocked":
+        with_ublock = {}
+        for _ in range(60):
+            with_ublock = states()
+            if set(with_ublock.values()) == {"blocked"}:
                 break
             self.js("return new Promise(r => setTimeout(r, 1000));")
-        self.assertEqual(outcome, "blocked", "an advertising address still loads with uBlock Origin on")
+        self.assertEqual(set(with_ublock.values()), {"blocked"}, f"advertising addresses still load with uBlock Origin on: {with_ublock}")
 
-        # The same address without uBlock Origin, to know it was uBlock that stopped it.
+        # The same addresses without uBlock Origin, to know it was uBlock that stopped
+        # them. One of these hosts being out of reach proves nothing either way; all of
+        # them being out of reach would mean nothing was proved.
         self.background("await (await AddonManager.getAddonByID(args[0])).disable();", UBLOCK)
         try:
             self.open_page("https://example.com/")
-            self.assertEqual(state(), "loaded", "the address does not load even without uBlock Origin: nothing was proved")
+            without = states()
         finally:
             self.background("await (await AddonManager.getAddonByID(args[0])).enable();", UBLOCK)
+        print(f"\nwith uBlock Origin: {with_ublock}\nwithout: {without}", file=sys.stderr)
+        self.assertIn("loaded", without.values(), "the addresses do not load even without uBlock Origin: nothing was proved")
         self.assertTrue(self.addon(UBLOCK)["active"])
 
     def test_3_the_add_on_store_opens_and_talks_to_the_browser(self):
