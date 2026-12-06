@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InSys Photo</title>
+<link rel="icon" type="image/svg+xml" href="vendor/suite/icon-small.svg">
+<link rel="stylesheet" href="vendor/suite/suite.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="ix-app">
+<header id="topbar" class="ix-top">
+  <div class="ix-bar" id="mainbar">
+    <span class="ix-mark" title="InSys Photo"><img src="vendor/suite/icon-small.svg" alt=""><span>Photo</span></span>
+    <span class="sep"></span>
+    <button class="tb" data-action="toggle-sidebar" data-icon="sidebar" title="Show or hide the side panel"></button>
+    <span class="sep"></span>
+    <button class="tb" data-action="new" data-icon="new" title="New picture"><span>New</span></button>
+    <button class="tb" data-action="open" data-icon="open" title="Open a picture or a project"><span>Open</span></button>
+    <button class="tb" data-action="save" data-icon="save" title="Save"><span>Save</span></button>
+    <button class="tb" data-action="export" data-icon="export" title="Export as PNG, JPEG or WebP"><span>Export</span></button>
+    <span class="sep"></span>
+    <button class="tb" data-action="undo" data-icon="undo" title="Undo" id="btnUndo"></button>
+    <button class="tb" data-action="redo" data-icon="redo" title="Redo" id="btnRedo"></button>
+    <span class="sep"></span>
+    <span id="docName" title=""></span>
+    <span class="grow"></span>
+    <button class="tb" data-menu="edit" title="Edit"><span>Edit</span></button>
+    <button class="tb" data-menu="image" title="Image"><span>Image</span></button>
+    <button class="tb" data-menu="layer" title="Layer"><span>Layer</span></button>
+    <button class="tb" data-menu="select" title="Select"><span>Select</span></button>
+    <button class="tb" data-menu="adjust" title="Adjustments"><span>Adjust</span></button>
+    <button class="tb" data-menu="filter" title="Filters"><span>Filter</span></button>
+    <button class="tb" data-menu="view" title="View"><span>View</span></button>
+    <button class="tb" data-menu="more" data-icon="more" title="More"></button>
+  </div>
+  <div class="ix-bar ix-strip" id="toolbar" role="toolbar" aria-label="Tools">
+    <div id="tools" role="radiogroup" aria-label="Tools"></div>
+    <span class="sep"></span>
+    <div id="colors" title="Painting colour (in front) and background colour (behind)">
+      <button id="bgColor" class="chip" data-action="pick-bg" aria-label="Background colour" title="Background colour"></button>
+      <button id="fgColor" class="chip" data-action="pick-fg" aria-label="Painting colour" title="Painting colour"></button>
+      <button class="mini" data-action="swap-colors" data-icon="swap" title="Swap the two colours (X)"></button>
+      <button class="mini" data-action="default-colors" data-icon="defaultcolors" title="Black and white (D)"></button>
+    </div>
+    <span class="sep"></span>
+    <div id="toolOptions" aria-label="Options for the current tool"></div>
+  </div>
+</header>
+
+<main class="ix-work">
+  <aside class="ix-side" id="sidebar">
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-pane="layersPane" role="tab">Layers</button>
+      <button class="tab" data-pane="historyPane" role="tab">History</button>
+      <button class="tab" data-pane="infoPane" role="tab">Info</button>
+    </div>
+    <div class="tabpane" id="layersPane">
+      <div class="panebar layerprops">
+        <select id="layerBlend" title="How this layer mixes with the layers under it" aria-label="Blend mode"></select>
+        <label class="opac" title="Opacity of the layer"><input id="layerOpacity" type="number" min="0" max="100" step="1" value="100" aria-label="Layer opacity"><span>%</span></label>
+      </div>
+      <div class="panebar layerprops"><input id="layerOpacityRange" type="range" min="0" max="100" value="100" aria-label="Layer opacity slider"></div>
+      <div id="layerList" class="sidelist" role="listbox" aria-label="Layers"></div>
+      <div class="panebar bottom" id="layerButtons">
+        <button class="tb" data-action="layer-new" data-icon="plus" title="New layer"></button>
+        <button class="tb" data-menu="new-adjust" data-icon="adjust" title="New adjustment layer"></button>
+        <button class="tb" data-action="mask-add" data-icon="mask" title="Add a mask (from the selection, when there is one)"></button>
+        <button class="tb" data-action="layer-effects" data-icon="fx" title="Layer effects: shadow, glow, outline, colour"></button>
+        <button class="tb" data-action="layer-duplicate" data-icon="duplicate" title="Duplicate layer"></button>
+        <span class="grow"></span>
+        <button class="tb" data-action="layer-delete" data-icon="trash" title="Delete layer"></button>
+      </div>
+    </div>
+    <div class="tabpane" id="historyPane" hidden>
+      <div id="historyList" class="sidelist" role="listbox" aria-label="History"></div>
+    </div>
+    <div class="tabpane" id="infoPane" hidden>
+      <div class="sidelist">
+        <h4>Histogram</h4>
+        <canvas id="histogram" width="208" height="90"></canvas>
+        <h4>Under the pointer</h4>
+        <table class="kv" id="infoTable"></table>
+        <h4>Picture</h4>
+        <table class="kv" id="docTable"></table>
+      </div>
+    </div>
+  </aside>
+  <section class="ix-stage" id="stage">
+    <div id="notice" class="ix-notice" hidden></div>
+    <div id="viewHost" tabindex="0" aria-label="Picture">
+      <canvas id="view"></canvas>
+    </div>
+    <div id="welcome">
+      <div class="card">
+        <div class="logo"><img src="vendor/suite/icon.svg" alt=""></div>
+        <h1>InSys Photo</h1>
+        <p>Edit photos with layers, selections, retouching tools, adjustments and filters.</p>
+        <div class="row">
+          <button class="primary" data-action="open">Open a picture</button>
+          <button data-action="new">New picture</button>
+        </div>
+        <p class="hint">Or drop a picture anywhere in this window. Opens PNG, JPEG, WebP, GIF, BMP, Photoshop (PSD) and InSys Photo projects.</p>
+      </div>
+    </div>
+    <div id="panel" hidden></div>
+  </section>
+</main>
+
+<footer id="status" class="ix-status">
+  <span id="statusHint" class="grow">Open a picture to start.</span>
+  <span id="statusPos"></span>
+  <span id="statusSize"></span>
+  <span class="zoombox">
+    <button class="tb" data-action="zoom-out" data-icon="minus" title="Zoom out"></button>
+    <button class="tb" data-menu="zoom" id="zoomLabel" title="Zoom">100%</button>
+    <button class="tb" data-action="zoom-in" data-icon="plus" title="Zoom in"></button>
+  </span>
+</footer>
+
+<div id="busy" class="ix-busy" hidden><div class="spinner"></div><div id="busyText">Working…</div></div>
+<div id="toasts" class="ix-toasts" aria-live="polite"></div>
+<div id="menus"></div>
+<div id="dialogs"></div>
+<input type="file" id="filePicker" hidden>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -62,7 +62,7 @@ export const APPS = {
       <rect x="455" y="357" width="116" height="90" fill="#ffc83d"/>`,
   },
   photo: {
-    name: 'InSys Photo', colour: 'Orchid', light: '#d768dc', deep: '#8f239c', status: 'logo only, app not built yet',
+    name: 'InSys Photo', colour: 'Orchid', light: '#d768dc', deep: '#8f239c', status: 'shipping',
     glyph: (c) => `
       <rect x="372" y="232" width="280" height="80" rx="26" fill="#fff" opacity=".4"/>
       <rect x="342" y="266" width="340" height="80" rx="28" fill="#fff" opacity=".65"/>
