@@ -685,7 +685,7 @@ export class Grid {
     const cx = o.clipLeft !== undefined ? Math.max(clipX, o.clipLeft) : clipX;
     ctx.rect(cx, o.y, clipW - (cx - clipX), o.h - 1);
     ctx.clip();
-    ctx.font = font; ctx.fillStyle = color; ctx.textBaseline = 'alphabetic';
+    ctx.font = font; ctx.fillStyle = color; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
     const total = lines.length * lineH;
     const valign = st.valign || 'bottom';
     let y = valign === 'top' ? o.y + Math.round(2 * z) : valign === 'middle' ? o.y + (o.h - total) / 2 : o.y + o.h - total - Math.round(2 * z);

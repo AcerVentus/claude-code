@@ -253,6 +253,21 @@ function rewrite(src, fn) {
   return changed ? out + src.slice(last) : src;
 }
 
+/** The formula as it reads once it is entered: function names, TRUE, FALSE and cell references in capitals. */
+export function tidyFormula(src) {
+  let tokens;
+  try { tokens = tokenize(src); } catch { return src; }
+  let out = '', last = 0;
+  for (const t of tokens) {
+    let text = null;
+    if (t.t === 'func') text = src.slice(t.s, t.e).endsWith('(') ? `${t.v}(` : src.slice(t.s, t.e).toUpperCase();
+    else if (t.t === 'bool') text = t.v ? 'TRUE' : 'FALSE';
+    else if (t.t === 'ref') text = refText(t);
+    if (text !== null) { out += src.slice(last, t.s) + text; last = t.e; }
+  }
+  return out + src.slice(last);
+}
+
 /** The formula as it reads after being copied `dr` rows down and `dc` columns right. */
 export function shiftFormula(src, dr, dc) {
   if (!dr && !dc) return src;

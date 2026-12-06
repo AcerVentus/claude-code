@@ -717,6 +717,8 @@ export async function pivotEditor(app, existing) {
   const place = select([['new', 'On a new sheet'], ['here', 'On this sheet, at']], 'new', { 'aria-label': 'Where' });
   const b = wb.bounds(sheet);
   const at = text(cellName(0, b.cols + 1), { 'aria-label': 'Cell', style: { maxWidth: '90px' } });
+  at.hidden = true;
+  place.addEventListener('change', () => { at.hidden = place.value !== 'here'; });
   const grandRows = check('Grand total for rows', def.grandRows !== false), grandCols = check('Grand total for columns', def.grandCols !== false), subtotals = check('Subtotals', def.subtotals !== false);
   const fieldsBox = h('div', { class: 'listbox fieldlist' });
   const boxes = { filters: h('div', { class: 'listbox' }), cols: h('div', { class: 'listbox' }), rows: h('div', { class: 'listbox' }), values: h('div', { class: 'listbox' }) };

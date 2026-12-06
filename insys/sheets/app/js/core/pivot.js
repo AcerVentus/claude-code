@@ -236,7 +236,7 @@ export function computePivot(wb, sheet, pivot) {
 }
 
 const HEAD = { bold: true, fill: '#e3f4ea', border: { b: { style: 'thin', color: '#3fb97a' } } };
-const TOTAL = { bold: true, border: { t: { style: 'thin', color: '#3fb97a' } } };
+const TOTAL = { bold: true };
 /**
  * Work the pivot table out again and write it into the sheet, as one undo step.
  * `next` (optional) is a changed definition to use from now on.
@@ -262,11 +262,11 @@ export function refreshPivot(wb, sheet, pivotId, next = null) {
     if (pivot.r <= other.r + other.size.rows - 1 && other.r <= pivot.r + out.rows - 1 && pivot.c <= other.c + other.size.cols - 1 && other.c <= pivot.c + out.cols - 1) throw new OpError('The pivot table would cover another pivot table.');
   }
   const ids = new Map();
-  const styleFor = (cell) => {
-    const key = `${cell.kind}|${cell.fmt || ''}`;
+  const styleFor = (cell, head) => {
+    const key = `${head ? 'head' : cell.kind}|${cell.fmt || ''}`;
     let id = ids.get(key);
     if (id === undefined) {
-      const st = cell.kind === 'corner' || cell.kind === 'colHead' ? { ...HEAD } : cell.kind === 'total' || cell.kind === 'totalHead' ? { ...TOTAL } : {};
+      const st = head || cell.kind === 'corner' || cell.kind === 'colHead' ? { ...HEAD } : cell.kind === 'total' || cell.kind === 'totalHead' ? { ...TOTAL } : {};
       if (cell.fmt) st.fmt = cell.fmt;
       id = wb.styleId(st);
       ids.set(key, id);
@@ -279,7 +279,7 @@ export function refreshPivot(wb, sheet, pivotId, next = null) {
     const headStyle = wb.styleId({ ...HEAD });
     for (let i = 0; i < out.rows; i++) for (let j = 0; j < out.cols; j++) {
       const cell = out.grid[i][j];
-      if (cell) wb.setCell(sheet, pivot.r + i, pivot.c + j, { v: cell.v === '' ? null : cell.v, s: styleFor(cell) });
+      if (cell) wb.setCell(sheet, pivot.r + i, pivot.c + j, { v: cell.v === '' ? null : cell.v, s: styleFor(cell, i < out.headerRows) });
       else if (i < out.headerRows) wb.setCell(sheet, pivot.r + i, pivot.c + j, { v: null, s: headStyle });
     }
     const saved = { ...pivot, size: { rows: out.rows, cols: out.cols } };

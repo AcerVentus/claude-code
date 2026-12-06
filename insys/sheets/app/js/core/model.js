@@ -1,7 +1,7 @@
 // The workbook: sheets, cells, styles, recalculation, and undo.
 // Nothing in here knows about the screen; the same code runs in the app and in the tests.
 import { E, FErr, FArr, RefVal, parseInput } from './values.js';
-import { parseFormula } from './formula.js';
+import { parseFormula, tidyFormula } from './formula.js';
 import { ev, finish } from './eval.js';
 import { MAX_ROWS, MAX_COLS } from './refs.js';
 import { parseFormat } from './numfmt.js';
@@ -549,7 +549,7 @@ export class Workbook {
     const p = parseInput(String(text));
     if (p.f !== undefined) {
       try { parseFormula(p.f); } catch (e) { return { ok: false, message: e.message || 'This formula cannot be read.' }; }
-      this.setCell(sheet, r, c, { v: null, f: p.f, s: sid });
+      this.setCell(sheet, r, c, { v: null, f: tidyFormula(p.f), s: sid });
       return { ok: true };
     }
     let { v } = p, s = sid;

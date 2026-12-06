@@ -55,7 +55,7 @@ export const APPS = {
       <rect x="536" y="500" width="14" height="62" rx="7" fill="#ffc83d"/>`,
   },
   sheets: {
-    name: 'Sheets (example)', colour: 'Fern', light: '#3fb97a', deep: '#177a48', status: 'example of a future app',
+    name: 'InSys Sheets', colour: 'Fern', light: '#3fb97a', deep: '#177a48', status: 'shipping',
     glyph: (c) => `
       <rect x="312" y="232" width="400" height="440" rx="32" fill="#fff"/>
       <path d="M312 348h400M312 456h400M312 564h400M446 232v440M580 232v440" stroke="${c}" stroke-width="18"/>
@@ -158,11 +158,12 @@ async function main() {
   writeFileSync(out('family.png'), await page.screenshot({ type: 'png' }));
   await browser.close();
 
-  // hand the PDF Reader its icons
-  const target = join(here, '..', '..', 'pdf-reader', 'build');
-  if (existsSync(join(here, '..', '..', 'pdf-reader'))) {
+  // hand each shipping app its icons
+  for (const [id, app] of Object.entries(APPS)) {
+    if (app.status !== 'shipping' || !existsSync(join(here, '..', '..', id))) continue;
+    const target = join(here, '..', '..', id, 'build');
     mkdirSync(target, { recursive: true });
-    for (const f of ['icon.icns', 'icon.ico', 'icon.png']) copyFileSync(out('pdf-reader', f), join(target, f));
+    for (const f of ['icon.icns', 'icon.ico', 'icon.png']) copyFileSync(out(id, f), join(target, f));
   }
   console.log('icons written to', here);
 }

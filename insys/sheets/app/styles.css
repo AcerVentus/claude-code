@@ -135,6 +135,9 @@ svg.chart .crosshair { stroke: var(--line-strong); stroke-width: 1; }
 .menu .row button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
 /* ---- dialogs ---- */
+/* the main button of a dialog keeps the accent colour (suite.css sets a plain background on every dialog button after it) */
+.dlg button.primary, .card button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.dlg button.primary:hover, .card button.primary:hover { background: var(--accent-hover); }
 .dlg .cols { display: flex; gap: 14px; }
 .dlg .cols > * { flex: 1 1 0; min-width: 0; }
 .dlg .line { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
@@ -157,6 +160,10 @@ svg.chart .crosshair { stroke: var(--line-strong); stroke-width: 1; }
 .dlg .stylebar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .dlg .stylebar label { display: inline-flex; gap: 4px; align-items: center; font-size: 12.5px; }
 .dlg input[type="color"] { width: 34px; height: 26px; padding: 1px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--raised); }
+.dlg:has(.pivotgrid) { width: 940px; }
+.dlg .pivotgrid .listbox .it { flex-wrap: wrap; row-gap: 4px; }
+.dlg .pivotgrid .listbox .it select { height: 24px; padding: 0 4px; font-size: 12px; }
+.dlg .fieldlist .it .grow, .dlg .pivotgrid .it .grow { min-width: 80px; }
 .dlg .pivotgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
 .dlg .pivotgrid .listbox { min-height: 84px; max-height: 130px; }
 .dlg .fieldlist { max-height: 300px; }

@@ -375,6 +375,7 @@ Object.assign(app.on, {
   zoomBy: (d) => setZoom((sheet().zoom || 1) + d),
   selection: () => {
     if (charts.selected) charts.select(null);
+    if (!state.walking) state.tabCol = null;
     if (state.painter && !grid.drag) applyPainter();
     updateSelectionUi();
   },
@@ -446,7 +447,7 @@ Object.assign(app.on, {
     const i = wb().sheets.indexOf(s);
     if (i >= 0 && i !== wb().active) activateSheet(i, { keepEditor: true });
     focusGrid();
-    if (move && !move.all && (move.dr || move.dc)) grid.advance(move.dr || 0, move.dc || 0);
+    if (move && !move.all && (move.dr || move.dc)) walk(move.dr || 0, move.dc || 0);
     updateSelectionUi();
   },
   chartSelected: () => { grid.invalidate(); },
@@ -459,6 +460,16 @@ Object.assign(app.on, {
     { label: 'Delete chart', fn: () => deleteChart(chart.id) },
   ]),
 });
+/** Enter and Tab: after a run of Tabs, Enter goes back to the column where the run began, one row down. */
+function walk(dr, dc) {
+  state.walking = true;
+  try {
+    const a = active(), one = grid.sel.ranges.length === 1 && isOneCell(range());
+    if (dc && !dr && one && state.tabCol == null) state.tabCol = a.c;
+    if (dr === 1 && !dc && one && state.tabCol != null) { const c = state.tabCol; state.tabCol = null; grid.select(a.r + 1, c); }
+    else { if (dr) state.tabCol = null; grid.advance(dr, dc); }
+  } finally { state.walking = false; }
+}
 function deleteChart(id) { act(() => ops.setSheetList(wb(), sheet(), 'charts', sheet().charts.filter((c) => c.id !== id), 'Delete chart')); }
 /** The rows or columns a header action applies to: all the selected ones when the one acted on is among them. */
 function selectedLines(kind, at) {
@@ -1142,7 +1153,7 @@ document.addEventListener('pointerdown', (e) => { const el = e.target.closest('.
 
 // ---- keyboard -----------------------------------------------------------------------------------------------------------
 function gridKey(e) {
-  if (editor.active || isBusy()) return;
+  if (editor.active || isBusy() || e.target !== $('gridHost')) return;
   const ctrl = e.ctrlKey || e.metaKey, shift = e.shiftKey, key = e.key;
   const stop = () => { e.preventDefault(); e.stopPropagation(); };
   const arrow = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[key];
@@ -1181,8 +1192,8 @@ function gridKey(e) {
   if (e.altKey && key === '=') { stop(); autosum('SUM'); return; }
   if (e.altKey) return;
   switch (key) {
-    case 'Enter': stop(); grid.advance(shift ? -1 : 1, 0); return;
-    case 'Tab': stop(); grid.advance(0, shift ? -1 : 1); return;
+    case 'Enter': stop(); walk(shift ? -1 : 1, 0); return;
+    case 'Tab': stop(); walk(0, shift ? -1 : 1); return;
     case 'PageDown': stop(); grid.move(1, 0, { page: true, extend: shift }); return;
     case 'PageUp': stop(); grid.move(-1, 0, { page: true, extend: shift }); return;
     case 'Home': stop(); grid.select(active().r, sheet().freeze.cols, { extend: shift }); return;
@@ -1288,6 +1299,7 @@ if (native) {
   app.version = info.version;
   app.platform = info.platform;
   document.body.dataset.platform = info.platform;
-  if (info.file) await openFile(info.file);
+  if (info.file && info.file.error) await alertBox('This file could not be opened', `${info.file.name}: ${info.file.error}`);
+  else if (info.file) await openFile(info.file);
 }
 document.body.dataset.ready = '1';

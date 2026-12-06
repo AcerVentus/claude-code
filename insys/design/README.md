@@ -47,7 +47,7 @@ every pair already taken.
 | PDF Reader | Ember | `#f47a45` | `#cf3d18` |
 | Tracker (the existing InSys) | Harbour | `#4a94ea` | `#1f5fb4` |
 | Writer (example) | Iris | `#7d86f5` | `#434bc6` |
-| Sheets (example) | Fern | `#3fb97a` | `#177a48` |
+| InSys Sheets | Fern | `#3fb97a` | `#177a48` |
 | Slides (example) | Saffron | `#f3ac3a` | `#c9730b` |
 
 ### Adding an icon for a new app
