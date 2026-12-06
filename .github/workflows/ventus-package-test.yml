@@ -207,3 +207,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - name: Keep the disk image to try out
+        # From a push: an earlier build with this commit's interface files, to try on a
+        # Mac. Not a release.
+        if: ${{ !inputs.this-run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ventus-preview-${{ matrix.target }}
+          path: ${{ runner.temp }}/out/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: First launch after a download
+        # Shows in the log what macOS says when a downloaded Ventus is first opened.
+        continue-on-error: true
+        timeout-minutes: 10
+        run: ventus-browser/tests/first-launch-macos.sh dist/ventus-*-${{ matrix.target }}.tar.gz "$RUNNER_TEMP/out/app"
