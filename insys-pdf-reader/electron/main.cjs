@@ -96,11 +96,25 @@ async function writeFileSafely(file, data) {
     await handle.sync();
     await handle.close();
     handle = null;
-    await fsp.rename(tmp, file);
+    await renameWithRetry(tmp, file);
   } catch (e) {
     if (handle) await handle.close().catch(() => {});
     await fsp.rm(tmp, { force: true }).catch(() => {});
     throw new Error(friendlyFsError(e, file));
+  }
+}
+
+/**
+ * On Windows a virus scanner or the search indexer may hold a new file for a
+ * moment, which makes the rename fail although nothing is wrong. Try again briefly.
+ */
+async function renameWithRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try { await fsp.rename(from, to); return; } catch (e) {
+      const transient = process.platform === 'win32' && ['EPERM', 'EBUSY', 'EACCES'].includes(e.code);
+      if (!transient || attempt >= 10) throw e;
+      await new Promise((r) => { setTimeout(r, 120); });
+    }
   }
 }
 
