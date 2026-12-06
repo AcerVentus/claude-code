@@ -46,8 +46,11 @@ this for every app, so never put a Mac-margin picture into an `.ico`.
 
 ### Colours
 
-Each app owns one colour pair. Pick a hue that is at least 40 degrees away from
-every pair already taken.
+Each app owns one colour pair. Pick a hue as far as possible from every pair
+already taken, and at least 30 degrees away. (The rule was 40 degrees while the
+wheel had six colours. Lagoon, the seventh, sits about 30 degrees from Fern and
+from Harbour: the only gap of 40 left was lime, which looks closer to Fern to
+the eye than teal does and carries a white glyph poorly.)
 
 | App | Colour | Light | Deep |
 |---|---|---|---|
@@ -56,6 +59,7 @@ every pair already taken.
 | Writer (example) | Iris | `#7d86f5` | `#434bc6` |
 | InSys Sheets | Fern | `#3fb97a` | `#177a48` |
 | InSys Photo | Orchid | `#d768dc` | `#8f239c` |
+| InSys Video (logo only, app not built) | Lagoon | `#2ec4c6` | `#0b7a82` |
 | Slides (example) | Saffron | `#f3ac3a` | `#c9730b` |
 
 ### Adding an icon for a new app
