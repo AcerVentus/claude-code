@@ -142,3 +142,18 @@ export async function addLayer(page, bmp, name = 'Layer', x = 0, y = 0) {
 }
 /** Wait for a message to the user that matches. */
 export const waitToast = (page, re) => page.waitForFunction((src) => new RegExp(src, 'i').test(document.getElementById('toasts').textContent), re.source);
+/** The finished picture as the engine sees it, brought over as a Bitmap. */
+export async function flatBitmap(page) {
+  const { decodePng } = await import('../app/js/core/png.js');
+  const data = await page.evaluate(() => { const a = window.insysApp, b = a.core.encodePng(a.core.flatten(a.doc)); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); });
+  return decodePng(new Uint8Array(Buffer.from(data, 'base64')));
+}
+/** Drop files on the window, as from a file manager: [{ name, bytes }]. */
+export async function dropFiles(page, files) {
+  await page.evaluate(async (files) => {
+    const dt = new DataTransfer();
+    for (const f of files) dt.items.add(new File([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], f.name));
+    window.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, files.map((f) => ({ name: f.name, data: Buffer.from(f.bytes).toString('base64') })));
+}
