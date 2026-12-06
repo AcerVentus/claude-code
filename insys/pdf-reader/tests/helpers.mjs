@@ -59,9 +59,10 @@ export async function baseBytes(page) {
   return Buffer.from(b64, 'base64');
 }
 
+const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 /** Run a Python snippet (pypdf / pypdfium2 are used as independent PDF readers). */
 export function py(code, ...args) {
-  return execFileSync('python3', ['-I', '-c', code, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return execFileSync(PYTHON, ['-I', '-c', code, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 export const pdfText = (file, pageIndex = null) => py(`
 import sys

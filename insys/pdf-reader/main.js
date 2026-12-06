@@ -121,8 +121,8 @@ async function openPath(filePath) {
 const pdfArgs = (argv) => argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith('-') && /\.pdf$/i.test(a));
 
 // ---- menu ---------------------------------------------------------------------
-const send = (action) => () => {
-  const win = BrowserWindow.getFocusedWindow();
+const send = (action) => (_item, fromWindow) => {
+  const win = fromWindow || BrowserWindow.getFocusedWindow();
   if (win) win.webContents.send('menu', action);
   else if (action === 'open') { createWindow(); }
 };

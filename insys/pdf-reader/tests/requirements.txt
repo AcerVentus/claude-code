@@ -1,0 +1,6 @@
+# Independent PDF tools the tests use to check what the app wrote.
+pypdf==6.17.0
+pypdfium2==5.14.0
+reportlab==5.0.1
+pillow==13.0.0.post1
+cryptography==50.0.1
