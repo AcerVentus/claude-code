@@ -243,14 +243,16 @@ function buildToolbar(bar) {
     if (val === 'width' || val === 'page') app.viewer.setScale(val); else app.viewer.setScale(parseFloat(val.slice(1)));
     app.viewerEl.focus({ preventScroll: true });
   });
+  // Less essential buttons step aside on narrow windows (they stay available in the menus).
+  const low = (level, el) => { el.classList.add(`ix-low${level}`); return el; };
   bar.append(
-    tb('view.sidebar'), sep(), tb('file.open'), tb('file.save'), tb('file.print'), sep(), tb('edit.undo'), tb('edit.redo'), sep(),
-    tb('view.prev'), pageInput, pageTotal, tb('view.next'), sep(), tb('view.zoomOut'), zoom, tb('view.zoomIn'), sep(),
+    tb('view.sidebar'), sep(), tb('file.open'), tb('file.save'), low(3, tb('file.print')), sep(), tb('edit.undo'), tb('edit.redo'), sep(),
+    low(3, tb('view.prev')), pageInput, pageTotal, low(3, tb('view.next')), sep(), tb('view.zoomOut'), zoom, tb('view.zoomIn'), sep(),
     tb('tool.select'), tb('tool.hand'), sep(),
-    tb('tool.highlight'), tb('tool.underline'), tb('tool.strikeout'), tb('tool.note'), sep(),
-    tb('tool.ink'), tb('tool.rect'), tb('tool.ellipse'), tb('tool.line'), tb('tool.arrow'), sep(),
-    tb('tool.text'), tb('tool.image'), tb('sign.signature'), tb('tool.stamp'), sep(),
-    tb('tool.whiteout'), tb('tool.redact'), sep(), tb('page.rotateCcw'), tb('page.rotateCw'), h('span.ix-grow'), tb('edit.find'),
+    tb('tool.highlight'), low(2, tb('tool.underline')), low(2, tb('tool.strikeout')), tb('tool.note'), sep(),
+    tb('tool.ink'), tb('tool.rect'), low(2, tb('tool.ellipse')), low(2, tb('tool.line')), tb('tool.arrow'), sep(),
+    tb('tool.text'), tb('tool.image'), tb('sign.signature'), low(3, tb('tool.stamp')), sep(),
+    low(3, tb('tool.whiteout')), tb('tool.redact'), low(1, sep()), low(1, tb('page.rotateCcw')), low(1, tb('page.rotateCw')), h('span.ix-grow'), tb('edit.find'),
   );
   refreshers.push(() => {
     const has = hasDoc() && app.viewer.pageCount > 0;

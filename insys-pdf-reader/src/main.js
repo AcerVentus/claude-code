@@ -131,7 +131,7 @@ function initDropAndPaste(ui) {
     const pdf = files.find((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
     const images = files.filter((f) => /^image\//.test(f.type) || actions.guessMime(f.name));
     try {
-      if (pdf) await actions.openDocument(await read(pdf));
+      if (pdf) await actions.openDocument({ ...(await read(pdf)), source: await platform.droppedSource(pdf) });
       else if (images.length && actions.editable()) for (const f of images.slice(0, 10)) await actions.addImageFromFile(await read(f));
       else if (images.length && !store.doc) await actions.newFromImages(await Promise.all(images.map(read)), { pageSize: 'fit', margin: 0 });
       else if (files.length) await alertDialog('Cannot open file', 'Drop a PDF document, or an image to place on the page.');
@@ -186,9 +186,21 @@ async function start() {
   initDropAndPaste(ui);
 
   if (platform.isDesktop) {
-    platform.shell.onCommand((id) => runCommand(id));
-    platform.shell.onOpenFile((file) => { if (!modalOpen()) actions.openDocument(file); });
-    platform.shell.onCloseRequest(async () => { if (modalOpen()) return; if (await actions.confirmDiscard()) platform.shell.closeNow(); });
+    // Commands chosen in the native (macOS) menu.
+    platform.shell.onCommand((id) => {
+      const t = document.activeElement;
+      const typing = t instanceof HTMLElement && t.matches('input, textarea, [contenteditable=""], [contenteditable="true"]');
+      if (typing && (id === 'edit.undo' || id === 'edit.redo')) { document.execCommand(id === 'edit.undo' ? 'undo' : 'redo'); return; }
+      if (!modalOpen()) runCommand(id);
+    });
+    platform.shell.onOpenFile((file) => {
+      if (modalOpen()) { status(`Finish what is open first, then open “${file.name}” again.`, 'error', 8000); return; }
+      actions.openDocument(file);
+    });
+    platform.shell.onCloseRequest(async () => {
+      if (!modalOpen() && await actions.confirmDiscard()) platform.shell.closeNow();
+      else platform.shell.closeCancelled();
+    });
   } else {
     window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
   }

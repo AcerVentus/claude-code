@@ -6,14 +6,12 @@
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
-  "dependencies": {
-    "@cantoo/pdf-lib": "^2.11.1",
-    "node-forge": "^1.4.4",
-    "pdfjs-dist": "^6.5.438"
-  },
   "devDependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
+    "node-forge": "^1.4.4",
+    "pdfjs-dist": "^6.5.438",
     "vite": "^8.4.1"
   },
   "scripts": {
@@ -24,8 +22,99 @@
     "app": "electron .",
     "test": "node --test \"tests/unit/*.test.js\"",
     "test:e2e": "vite build && node --test --test-concurrency=1 \"tests/e2e/*.test.js\"",
+    "icons": "node scripts/make-icons.mjs",
     "dist": "vite build && electron-builder",
     "dist:mac": "vite build && electron-builder --mac",
     "dist:win": "vite build && electron-builder --win"
+  },
+  "author": "InSys",
+  "license": "UNLICENSED",
+  "build": {
+    "appId": "com.insys.pdfreader",
+    "productName": "InSys Pdf Reader",
+    "copyright": "Copyright © InSys",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "PDF Document",
+        "description": "PDF Document",
+        "mimeType": "application/pdf",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "darkModeSupport": true
+    },
+    "dmg": {
+      "title": "InSys Pdf Reader"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "InSys Pdf Reader",
+      "uninstallDisplayName": "InSys Pdf Reader"
+    },
+    "portable": {
+      "artifactName": "InSys-Pdf-Reader-${version}-portable.exe"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "mimeTypes": [
+        "application/pdf"
+      ]
+    }
   }
 }

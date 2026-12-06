@@ -111,6 +111,15 @@ export async function saveMany(files, zipName) {
   return r ? { where: r.name, count: files.length } : null;
 }
 
+/** Where a file dropped onto the window lives, so Save can write back to it (desktop only). */
+export async function droppedSource(file) {
+  if (!desktop?.droppedFile) return null;
+  try {
+    const r = await desktop.droppedFile(file);
+    return r ? { kind: 'path', path: r.path, name: r.name } : null;
+  } catch { return null; }
+}
+
 export function openExternal(url) {
   let parsed;
   try { parsed = new URL(url); } catch { return false; }
@@ -126,6 +135,7 @@ export const shell = {
   onOpenFile(fn) { if (desktop) desktop.onOpenFile((f) => fn({ name: f.name, bytes: new Uint8Array(f.bytes), source: { kind: 'path', path: f.path, name: f.name } })); },
   onCloseRequest(fn) { if (desktop) desktop.onCloseRequest(fn); },
   closeNow() { if (desktop) desktop.closeNow(); },
+  closeCancelled() { if (desktop) desktop.closeCancelled?.(); },
   ready() { if (desktop) desktop.ready(); },
 };
 

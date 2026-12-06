@@ -86,6 +86,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- toolbar ---------- */
 .ix-toolbar { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--border); flex: none; flex-wrap: wrap; }
+@media (max-width: 1440px) { .ix-toolbar .ix-low1 { display: none; } }
+@media (max-width: 1310px) { .ix-toolbar .ix-low2 { display: none; } }
+@media (max-width: 1200px) { .ix-toolbar .ix-low3 { display: none; } }
 .ix-page-input { width: 52px; text-align: center; }
 .ix-page-total { color: var(--muted); padding: 0 6px 0 4px; white-space: nowrap; }
 .ix-zoom-select { width: 104px; }
