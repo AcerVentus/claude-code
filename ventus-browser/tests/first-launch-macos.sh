@@ -50,8 +50,11 @@ try() {
   echo "=== $label"
   codesign --verify --deep --strict "$copy" 2>&1 | sed 's/^/codesign: /' | head -3
   spctl --assess --type execute -vv "$copy" 2>&1 | sed 's/^/spctl: /' | head -4
-  open "$copy" 2>&1 | sed 's/^/open: /'
-  sleep 20
+  # In the background and into a file: while Gatekeeper has a dialog up, open does not
+  # return, and the browser it starts would keep a pipe open.
+  open "$copy" >"$work/$label.open" 2>&1 </dev/null &
+  sleep 25
+  sed 's/^/open: /' "$work/$label.open"
   if pgrep -f "$copy/Contents/MacOS" >/dev/null; then
     echo "result: Ventus is running"
   else
@@ -64,6 +67,7 @@ try() {
     echo "no picture of the screen"
   fi
   pkill -f "$copy/Contents/MacOS" || true
+  pkill -f "open $copy" || true
   # Puts away a Gatekeeper dialog; macOS starts the agent again when it needs it.
   killall CoreServicesUIAgent 2>/dev/null || true
   sleep 3
