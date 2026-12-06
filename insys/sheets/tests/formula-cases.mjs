@@ -126,7 +126,7 @@ export const CASES = [
   '1/0', 'SUM(D!A1:A3,1/0)', 'IFERROR(VLOOKUP("zzz",D!F1:I7,2,FALSE),"missing")', 'NoSuchName+1', 'SUM("a")', 'SUM("5",TRUE)', '"a"+1', 'COUNT(1/0)', 'AVERAGE(D!E2)', 'ISERROR(#NAME?)', 'IF(1/0,1,2)', 'AND("x")', 'CHOOSE(0,1)', 'MID("abc",0,1)', 'DATE(-1,1,1)', 'LARGE(D!A1:A10,0)', 'ACOS(2)', 'LN(0)',
 ];
 
-/** Results that were checked by hand against Excel's documented behaviour, for formulas LibreOffice 24.2 cannot work out. */
+/** Results that were checked by hand against Excel's documented behaviour, for formulas LibreOffice 24.2 cannot work out or that LibreOffice versions disagree on. */
 export const EXPECTED = new Map([
   ['SUM(SEQUENCE(4))', 10], ['SUM(SEQUENCE(2,3,10,5))', 135], ['INDEX(SEQUENCE(2,3,10,5),2,3)', 35],
   ['TEXTJOIN(",",TRUE,SORT(D!C1:C5))', 'apple,apple,Banana,cherry,date'], ['TEXTJOIN(",",TRUE,SORT(D!A1:A5,1,-1))', '15,8,4.5,3,-2'],
@@ -145,6 +145,8 @@ export const EXPECTED = new Map([
   ['TEXTJOIN("|",TRUE,TEXTSPLIT(D!T3,","))', 'a|b;c|d'], ['TEXTJOIN("|",TRUE,TEXTSPLIT(D!T3,",",";"))', 'a|b|c|d'], ['ARRAYTOTEXT(D!A1:A3)', '3, 8, -2'], ['VALUETOTEXT("a",1)', '"a"'],
   ['ISO.CEILING(4.3,2)', 6], ['BINOM.DIST.RANGE(10,0.5,3,5)', 582 / 1024], ['ARRAYTOTEXT(D!F2:G3,1)', '{"Ann","red";"Bob","blue"}'],
   ['SUM(RANDARRAY(3,3))<=9', true], ['ROWS(RANDARRAY(4,2))', 4],
+  // Excel documents 4 for #REF!. LibreOffice 24.2 agrees; LibreOffice 26.2 answers 5 for a #REF! written into the formula itself.
+  ['ERROR.TYPE(#REF!)', 4],
 ]);
 
 /**
