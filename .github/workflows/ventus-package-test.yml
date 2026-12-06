@@ -135,11 +135,14 @@ jobs:
           export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
           python ventus-browser/tests/test_ui.py
       - name: What it connects to when left alone
+        # These two do not depend on the interface tests: run them even when one failed.
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
           python ventus-browser/tests/network_audit.py
       - name: Add-on store and uBlock Origin
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
@@ -210,8 +213,11 @@ jobs:
           echo "VENTUS_BINARY=$binary" >> "$GITHUB_ENV"
           VENTUS_BINARY="$binary" python3 ventus-browser/tests/test_ui.py
       - name: What it connects to when left alone
+        # These two do not depend on the interface tests: run them even when one failed.
+        if: ${{ !cancelled() }}
         run: python3 ventus-browser/tests/network_audit.py
       - name: Add-on store and uBlock Origin
+        if: ${{ !cancelled() }}
         run: python3 ventus-browser/tests/test_addons.py
       - name: Keep the screenshots
         if: always()
