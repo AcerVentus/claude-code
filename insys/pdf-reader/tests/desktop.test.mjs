@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { fixture, pdfText, pdfInfo, clickAt } from './helpers.mjs';
+import { fixture, pdfText, pdfInfo, clickAt, drag } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -104,8 +104,7 @@ test('the page cannot write to a file that was not chosen in a dialog', { skip }
 
 test('closing with unsaved changes asks first, and Cancel keeps the window open', { skip }, async () => {
   await page.click('#toolbar [data-tool="rect"]');
-  const a = await page.evaluate(() => { const r = window.insysApp.viewer.getPageView(0).div.getBoundingClientRect(); return { x: r.left + 120, y: r.top + 120 }; });
-  await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(a.x + 80, a.y + 50, { steps: 5 }); await page.mouse.up();
+  await drag(page, 1, 120, 120, 200, 170); // the helper scrolls the spot into view first, whatever the window size
   await page.waitForFunction(() => window.insysApp.doc.dirty);
   await page.waitForTimeout(300); // let the dirty flag reach the main process
   const result = await app.evaluate(({ BrowserWindow, dialog }) => {
