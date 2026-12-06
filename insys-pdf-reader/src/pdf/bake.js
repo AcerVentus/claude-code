@@ -33,6 +33,27 @@ export async function standardFont(key) {
   return metricsFonts.get(key);
 }
 
+/** Load the metrics of every built-in font so the *Sync helpers below can be used. */
+export async function warmFonts() {
+  for (const keys of Object.values(FONT_KEYS)) for (const key of keys) await standardFont(key);
+}
+
+/** Synchronous layout of text in a built-in font (after warmFonts): { widths, encodable }. */
+export function layoutSync(text, key, size) {
+  const entry = metricsFonts.get(key);
+  if (!entry) throw new Error('warmFonts() has not completed');
+  let encodable = true;
+  const widths = String(text).split('\n').map((line) => {
+    const safe = Array.from(line.replace(/\t/g, '    ')).map((ch) => {
+      if (entry.chars.has(ch.codePointAt(0))) return ch;
+      encodable = false;
+      return '?';
+    }).join('');
+    return entry.font.widthOfTextAtSize(safe, size);
+  });
+  return { widths, encodable };
+}
+
 /** True when every character can be written with the built-in PDF fonts. */
 export async function isEncodable(text, key = 'Helvetica') {
   const { chars } = await standardFont(key);

@@ -107,7 +107,7 @@ export async function createDigitalId({ commonName, organization = '', email = '
   if (!commonName || !commonName.trim()) throw new PdfError('A name is required for the digital ID.', 'p12');
   if (!password) throw new PdfError('A password is required to protect the digital ID.', 'p12');
   const keys = await new Promise((resolve, reject) => {
-    forge.pki.rsa.generateKeyPair({ bits, workers: -1 }, (err, kp) => (err ? reject(err) : resolve(kp)));
+    forge.pki.rsa.generateKeyPair({ bits }, (err, kp) => (err ? reject(err) : resolve(kp)));
   });
   const cert = forge.pki.createCertificate();
   cert.publicKey = keys.publicKey;

@@ -528,3 +528,48 @@ export async function uncropPages(bytes, indices) {
   for (const i of new Set(indices)) pages[i].node.delete(N('CropBox'));
   return saveDoc(doc);
 }
+
+/* ---------- rasterize (used by redaction) ---------- */
+
+/**
+ * Replace the entire content of pages with an image of the page, removing the
+ * original text, vector content, annotations and form fields on those pages.
+ *   replacements: [{ index, bytes (JPEG or PNG of the unrotated page box), mime }]
+ */
+export async function rasterizePages(bytes, replacements) {
+  const doc = await loadDoc(bytes);
+  const ctx = doc.context;
+  const pages = doc.getPages();
+  checkIndices(replacements.map((r) => r.index), pages.length);
+  materializeInherited(doc);
+  for (const rep of replacements) {
+    const page = pages[rep.index];
+    const node = page.node;
+    let img;
+    try { img = rep.mime === 'image/png' ? await doc.embedPng(rep.bytes) : await doc.embedJpg(rep.bytes); } catch (e) { throw new PdfError(`The page image could not be embedded: ${e?.message || e}`, 'image'); }
+    const [x1, y1, x2, y2] = pageBox(node);
+    // Everything attached to the old content goes: annotations, form widgets, tags.
+    const deadAnnots = new Set();
+    const keys = new Set();
+    const sp = node.lookup(N('StructParents'));
+    if (sp instanceof PDFNumber) keys.add(sp.asNumber());
+    const annots = node.lookup(N('Annots'));
+    if (annots instanceof PDFArray) {
+      for (const a of annots.asArray()) {
+        const d = ctx.lookup(a);
+        if (!(d instanceof PDFDict)) continue;
+        if (a instanceof PDFRef) deadAnnots.add(a);
+        const k = d.lookup(N('StructParent'));
+        if (k instanceof PDFNumber) keys.add(k.asNumber());
+        if (a instanceof PDFRef && d.lookup(N('Subtype')) === N('Widget')) detachWidget(doc, a);
+      }
+    }
+    pruneStructTree(doc, new Set([page.ref]), deadAnnots, keys);
+    for (const key of ['Annots', 'StructParents', 'Thumb', 'PieceInfo', 'B', 'AA', 'Group', 'Metadata']) node.delete(N(key));
+    await doc.flush(); // make sure the image object exists before it is referenced
+    const ops = `q ${x2 - x1} 0 0 ${y2 - y1} ${x1} ${y1} cm /Im0 Do Q`;
+    node.set(N('Contents'), ctx.register(ctx.flateStream(ops, {})));
+    node.set(N('Resources'), ctx.obj({ XObject: { Im0: img.ref }, ProcSet: ['PDF', 'ImageC'] }));
+  }
+  return saveDoc(doc);
+}

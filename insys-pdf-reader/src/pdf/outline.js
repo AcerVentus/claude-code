@@ -1,5 +1,5 @@
 // Bookmarks (outline), named destinations and page labels.
-import { PDFDict, PDFArray, PDFRef, PDFNumber, PDFName, PDFString, PDFHexString, N } from './lib.js';
+import { PDFDict, PDFArray, PDFRef, PDFNumber, PDFName, PDFString, PDFHexString, N, PdfError, textString, loadDoc, saveDoc } from './lib.js';
 
 const keyOf = (o) => {
   if (o instanceof PDFName) return `n:${o.decodeText()}`;
@@ -189,4 +189,82 @@ export function writePageLabels(doc, labels) {
     nums.push(PDFNumber.of(i), d);
   });
   doc.catalog.set(N('PageLabels'), ctx.obj({ Nums: nums }));
+}
+
+/* ---------- bookmark editing ---------- */
+
+const titleOf = (dict) => {
+  const t = dict.lookup(N('Title'));
+  return t instanceof PDFString || t instanceof PDFHexString ? t.decodeText() : '';
+};
+
+/** Plain bookmark tree for display: [{ title, page (index or null), children }]. */
+export function listBookmarks(doc) {
+  const items = readOutline(doc) || [];
+  const resolve = destResolver(doc);
+  const refs = doc.getPages().map((p) => p.ref);
+  const convert = (list) => list.map((it) => {
+    const target = resolve.target(it.dict);
+    const page = target ? refs.indexOf(target) : -1;
+    return { title: titleOf(it.dict), page: page >= 0 ? page : null, children: convert(it.children) };
+  });
+  return convert(items);
+}
+
+function locate(items, path, expectedTitle) {
+  let list = items; let item = null; let parent = null;
+  for (const i of path) {
+    if (!list || !list[i]) throw new PdfError('That bookmark no longer exists.', 'bookmark');
+    parent = list; item = list[i]; list = item.children;
+  }
+  if (!item || (expectedTitle !== undefined && titleOf(item.dict) !== expectedTitle)) throw new PdfError('That bookmark no longer exists.', 'bookmark');
+  return { item, parent };
+}
+
+/** Add a bookmark pointing at a page. `after` (index path) places it after an existing bookmark; default is the end. */
+export function addBookmark(doc, { title, pageIndex, after = null }) {
+  const clean = String(title || '').trim();
+  if (!clean) throw new PdfError('Enter a name for the bookmark.', 'input');
+  const page = doc.getPages()[pageIndex];
+  if (!page) throw new PdfError('That page does not exist.', 'range');
+  const ctx = doc.context;
+  const items = readOutline(doc) || [];
+  const dict = ctx.obj({ Dest: [page.ref, 'XYZ', null, null, null] });
+  dict.set(N('Title'), textString(clean));
+  const entry = { dict, ref: null, children: [] };
+  if (after && after.length) {
+    const { item, parent } = locate(items, after);
+    parent.splice(parent.indexOf(item) + 1, 0, entry);
+  } else items.push(entry);
+  writeOutline(doc, items);
+}
+
+export function renameBookmark(doc, path, expectedTitle, title) {
+  const clean = String(title || '').trim();
+  if (!clean) throw new PdfError('Enter a name for the bookmark.', 'input');
+  const items = readOutline(doc) || [];
+  const { item } = locate(items, path, expectedTitle);
+  item.dict.set(N('Title'), textString(clean));
+}
+
+/** Delete a bookmark together with its children. */
+export function deleteBookmark(doc, path, expectedTitle) {
+  const items = readOutline(doc) || [];
+  const { item, parent } = locate(items, path, expectedTitle);
+  parent.splice(parent.indexOf(item), 1);
+  writeOutline(doc, items);
+}
+
+/** Nested child counts of the bookmark tree, e.g. [[], [[]]]; used to confirm two readers see the same tree. */
+export function outlineShape(doc) {
+  const convert = (list) => list.map((it) => convert(it.children));
+  return convert(readOutline(doc) || []);
+}
+
+/** Bytes-level wrappers used by the interface. */
+export async function getBookmarks(bytes) { return listBookmarks(await loadDoc(bytes)); }
+export async function editBookmarks(bytes, fn) {
+  const doc = await loadDoc(bytes);
+  fn(doc);
+  return saveDoc(doc);
 }

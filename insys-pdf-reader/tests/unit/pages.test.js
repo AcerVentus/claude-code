@@ -200,3 +200,26 @@ test('crop follows the displayed orientation; uncrop restores', async () => {
   await assert.rejects(() => cropPages(RICH, [0], { top: 400, bottom: 390 }), /smaller than 10/);
   assert.equal(qpdfCheck(out), '');
 });
+
+test('rasterize replaces page content so the original text is unrecoverable', async () => {
+  const { rasterizePages } = await import('../../src/pdf/pages.js');
+  const { render, near } = await import('./helpers.js');
+  const rot = await rotatePages(RICH, [1], 90);
+  const jpg = testImage('jpeg', 612, 792, '(250, 250, 250)');
+  const out = await rasterizePages(rot, [{ index: 1, bytes: jpg, mime: 'image/jpeg' }]);
+  assert.equal(qpdfCheck(out), '');
+  const f = facts(out, { dump: true });
+  assert.equal(f.pages, 4);
+  assert.deepEqual(order(out), [1, 3, 4]);
+  for (const s of ['SECRET2', 'ALTTEXT2', 'val2']) assert.ok(!f.raw.includes(s), `${s} is gone from the file`);
+  assert.ok(f.raw.includes('SECRET1') && f.raw.includes('SECRET3'));
+  assert.deepEqual(f.annots[1], []);
+  assert.deepEqual(f.rotate, [0, 90, 0, 0]);
+  assert.deepEqual(f.fields.map((x) => x.name), ['name1', 'choice', 'name3', 'name4']);
+  assert.deepEqual(f.links, [[1], [], [3], [0]]); // links TO the page still work
+  assert.deepEqual(f.outline.map((o) => o.page), [0, 1, 2, 3, 1]);
+  assert.deepEqual(f.struct.elems.filter((e) => e.s === '/P').map((e) => e.actual), ['ALTTEXT1', 'ALTTEXT3', 'ALTTEXT4']);
+  const r = render(out, 1);
+  assert.equal(r.width, 792);
+  assert.ok(!near(r.px(400, 300), [255, 255, 255], 2), 'replacement image fills the rotated page');
+});
