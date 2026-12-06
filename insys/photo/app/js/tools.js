@@ -543,7 +543,8 @@ Object.assign(tools, {
   smudge: { ...brushTool('smudge', 'Smudge', 'Drag to smear the colours, like a finger through wet paint.'), key: 'r' },
   text: {
     id: 'text', label: 'Text', key: 't', cursor: 'text', hint: 'Click where the text should start. Click existing text to change it.',
-    down(e, p) {
+    down() {}, // the panel opens when the button is let go, so that its text box keeps the keyboard
+    up(e, p) {
       const d = doc();
       // clicking on a text layer edits it
       for (let i = d.layers.length - 1; i >= 0; i--) {

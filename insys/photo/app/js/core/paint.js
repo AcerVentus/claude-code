@@ -303,8 +303,8 @@ export function fixRedEye(bmp, cx, cy, radius, selection = null, ox = 0, oy = 0)
       if (s <= 0) continue;
       const i = (y * w + x) * 4, r = d[i], g = d[i + 1], b = d[i + 2], gb = (g + b) / 2;
       const redness = (r - gb) / Math.max(1, r); // 0 = grey, 1 = pure red
-      if (r < 60 || redness < 0.3) continue;
-      const k = s * clamp((redness - 0.3) / 0.25, 0, 1);
+      if (r < 60 || redness < 0.45) continue; // skin is reddish too (up to about 0.4): only the strong red of a lit pupil counts
+      const k = s * clamp((redness - 0.45) / 0.15, 0, 1);
       d[i] = r + (gb * 0.9 - r) * k;
       rect = union(rect, { x, y, w: 1, h: 1 });
     }

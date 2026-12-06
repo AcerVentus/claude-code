@@ -70,8 +70,8 @@ export const count = (page, test) => page.evaluate((src) => { const a = window.i
 export const at = (page, x, y) => page.evaluate(({ x, y }) => { const v = window.insysApp.view, r = v.canvas.getBoundingClientRect(), p = v.toScreen(x, y); return { x: r.left + p.x, y: r.top + p.y }; }, { x, y });
 /** The colour the screen shows at a point of the picture: [r, g, b]. */
 export const screenPx = (page, x, y) => page.evaluate(({ x, y }) => {
-  const v = window.insysApp.view, p = v.toScreen(x, y), k = v.canvas.width / v.canvas.getBoundingClientRect().width;
-  const d = v.canvas.getContext('2d').getImageData(Math.round(p.x * k), Math.round(p.y * k), 1, 1).data; return [d[0], d[1], d[2]];
+  const v = window.insysApp.view, p = v.toScreen(x + 0.5, y + 0.5), k = v.canvas.width / v.canvas.getBoundingClientRect().width; // the middle of that pixel of the picture
+  const d = v.canvas.getContext('2d').getImageData(Math.floor(p.x * k), Math.floor(p.y * k), 1, 1).data; return [d[0], d[1], d[2]];
 }, { x, y });
 /** Click a point of the picture. opts: modifiers (keys held meanwhile, such as ['Alt']), clickCount, button. */
 export async function click(page, x, y, { modifiers = [], ...opts } = {}) {

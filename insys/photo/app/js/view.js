@@ -235,7 +235,8 @@ export class View {
     ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
     ctx.fillStyle = this.checkerPattern(ctx);
     ctx.fillRect(x, y, w, h);
-    ctx.imageSmoothingEnabled = this.zoom < 3;
+    // zoomed in to a whole multiple, every pixel of the picture is drawn as a crisp square with its exact colour
+    ctx.imageSmoothingEnabled = this.zoom < 1 || (this.zoom < 3 && !Number.isInteger(this.zoom));
     ctx.imageSmoothingQuality = this.zoom < 1 ? 'high' : 'low';
     ctx.drawImage(this.comp, x, y, w, h);
     if (this.floating) {
