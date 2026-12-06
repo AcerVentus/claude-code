@@ -43,6 +43,7 @@
       "package.json"
     ],
     "asar": true,
+    "publish": null,
     "fileAssociations": [
       {
         "ext": "pdf",

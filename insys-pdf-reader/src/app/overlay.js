@@ -448,7 +448,9 @@ export function editText(view, obj, { isNew = false } = {}) {
   // Adjusting font or colour in the properties bar must not end the edit.
   ta.addEventListener('blur', (e) => { if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest('.ix-propbar'))) close(true); });
   ta.addEventListener('keydown', (e) => {
-    e.stopPropagation();
+    // Save, open, print and find keep working while typing; everything else stays in the text box.
+    const appShortcut = (e.ctrlKey || e.metaKey) && !e.altKey && ['s', 'o', 'p', 'f', 'g'].includes(e.key.toLowerCase());
+    if (!appShortcut) e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); close(false); app.viewerEl.focus({ preventScroll: true }); }
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); close(true); app.viewerEl.focus({ preventScroll: true }); }
   });
@@ -520,6 +522,8 @@ export function openComment(page, id, { focus = true } = {}) {
 
 /* ---------- wiring ---------- */
 
+let lastDown = { id: null, time: 0, x: 0, y: 0 };
+
 export function initOverlay() {
   const root = app.viewerEl;
   root.addEventListener('pointerdown', (e) => {
@@ -545,21 +549,22 @@ export function initOverlay() {
       window.getSelection()?.removeAllRanges();
       root.focus({ preventScroll: true });
       setSelection({ page: view.index, id: o.id });
+      // Double-click: edit the text or the comment. Detected here because the
+      // object is redrawn when it gets selected, which the browser's own
+      // double-click event does not survive reliably.
+      const now = performance.now();
+      const twice = lastDown.id === o.id && now - lastDown.time < 450 && Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) < 6;
+      lastDown = { id: twice ? null : o.id, time: now, x: e.clientX, y: e.clientY };
+      if (twice) {
+        if (o.type === 'text') editText(view, o);
+        else if (ANNOT_TYPES.has(o.type)) openComment(view.index, o.id);
+        return;
+      }
       if (isMovable(o)) startDrag(e, view, o, null);
       return;
     }
+    lastDown.id = null;
     setSelection(null);
-  });
-  root.addEventListener('dblclick', (e) => {
-    if (store.tool !== 'select' || !(e.target instanceof Element)) return;
-    const objEl = e.target.closest('.ix-obj');
-    const view = app.viewer.views[Number(e.target.closest('.ix-page')?.dataset.page)];
-    if (!objEl || !view) return;
-    const o = findObject(view.index, objEl.dataset.id);
-    if (!o) return;
-    e.preventDefault();
-    if (o.type === 'text') editText(view, o);
-    else if (ANNOT_TYPES.has(o.type)) openComment(view.index, o.id);
   });
   on('objects', (d) => {
     renderAll(d?.pages || null);
