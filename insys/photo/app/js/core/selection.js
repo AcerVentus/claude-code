@@ -171,7 +171,12 @@ export function magicWand(bmp, x, y, tolerance = 32, contiguous = true, antialia
       }
     }
   }
-  return antialias ? blurMask(mask, 0.6) : mask;
+  if (!antialias) return mask;
+  // Soften the stair-steps of slanted edges without thinning the area or blurring straight edges:
+  // blur a little, steepen around the middle, and never take away a pixel that matched.
+  const soft = blurMask(mask, 0.6), sd = soft.data;
+  for (let i = 0; i < sd.length; i++) { const v = (sd[i] - 127.5) * 2 + 127.5; sd[i] = m[i] || v >= 255 ? 255 : v <= 0 ? 0 : Math.round(v); }
+  return soft;
 }
 /** Select by colour over the whole picture, with a soft fall-off (`fuzziness` 0 to 255). */
 export function colorRange(bmp, color, fuzziness = 40) {

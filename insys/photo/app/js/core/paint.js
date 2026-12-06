@@ -28,6 +28,7 @@ export function tipShape(d, r, hardness) {
  *   lockAlpha, source { bmp, dx, dy } for clone (in target coordinates: reads bmp at x + dx, y + dy),
  *   range (shadows, midtones, highlights) for dodge and burn, saturate (true or false) for sponge,
  *   value 0..255 when painting on a Mask.
+ *   aliased: hard pixels with no soft edge (the pencil).
  */
 export class Stroke {
   constructor(target, before, opts = {}) {
@@ -70,7 +71,8 @@ export class Stroke {
     for (let py = y0; py <= y1; py++) {
       const dy = py + 0.5 - cy;
       for (let px = x0; px <= x1; px++) {
-        const s = tipShape(Math.hypot(px + 0.5 - cx, dy), r, o.hardness);
+        let s = tipShape(Math.hypot(px + 0.5 - cx, dy), r, o.hardness);
+        if (o.aliased) s = s >= 0.5 ? 1 : 0; // the pencil: a pixel is either painted or not
         if (s <= 0) continue;
         const p = py * w + px, cur = cov[p], want = s * 65535;
         if (want <= cur) continue;

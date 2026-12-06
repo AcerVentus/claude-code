@@ -316,7 +316,7 @@ export function cutPixels(doc) {
 /** Paste a piece as a new layer: where it came from (inPlace) or in the middle of the view given by `center`. */
 export function pastePixels(doc, piece, { inPlace = false, center = null, name = 'Pasted layer' } = {}) {
   const c = center || { x: doc.w / 2, y: doc.h / 2 };
-  const x = inPlace ? piece.x : Math.round(c.x - piece.bmp.w / 2), y = inPlace ? piece.y : Math.round(c.y - piece.bmp.h / 2);
+  const x = inPlace ? piece.x : Math.round(c.x - piece.bmp.w / 2) + 0, y = inPlace ? piece.y : Math.round(c.y - piece.bmp.h / 2) + 0; // + 0 turns -0 into 0
   return doc.transact('Paste', () => { doc.selection = null; return insertLayer(doc, { name, bmp: piece.bmp.clone(), x, y }); });
 }
 /** "Layer via copy" and "layer via cut": the selected pixels become a layer of their own. */
@@ -471,18 +471,18 @@ export function resizeImage(doc, w, h, method = 'bicubic') {
   if (!(w >= 1 && h >= 1 && w <= 16000 && h <= 16000)) throw new UserError('Width and height must be between 1 and 16,000 pixels.');
   if (w * h > 268000000) throw new UserError('That is more pixels than this app can hold (the limit is about 268 million).');
   if (w === doc.w && h === doc.h) return;
-  const fx = w / doc.w, fy = h / doc.h;
+  const fx = w / doc.w, fy = h / doc.h, soft = method === 'nearest' ? 'nearest' : 'bilinear'; // how masks and the selection are scaled
   doc.transact('Image size', () => {
     eachBuffer(doc, (layer) => {
-      if (layer.kind === 'adjust') { if (layer.mask) layer.mask = resize(layer.mask, w, h, 'bilinear'); return; }
+      if (layer.kind === 'adjust') { if (layer.mask) layer.mask = resize(layer.mask, w, h, soft); return; }
       const nx = Math.round(layer.x * fx), ny = Math.round(layer.y * fy);
       const nw = Math.max(1, Math.round((layer.x + layer.bmp.w) * fx) - nx), nh = Math.max(1, Math.round((layer.y + layer.bmp.h) * fy) - ny);
       layer.bmp = resize(layer.bmp, nw, nh, method);
-      if (layer.mask) layer.mask = resize(layer.mask, nw, nh, method === 'nearest' ? 'nearest' : 'bilinear');
+      if (layer.mask) layer.mask = resize(layer.mask, nw, nh, soft);
       if (layer.text) layer.text = { ...layer.text, size: Math.max(1, layer.text.size * Math.sqrt(fx * fy)), padX: (layer.text.padX || 0) * fx, padY: (layer.text.padY || 0) * fy };
       layer.x = nx; layer.y = ny;
     });
-    doc.selection = doc.selection ? sel.normalize(resize(doc.selection, w, h, 'bilinear')) : null;
+    doc.selection = doc.selection ? sel.normalize(resize(doc.selection, w, h, soft)) : null;
     doc.w = w; doc.h = h;
   });
 }
@@ -612,6 +612,7 @@ export function beginStroke(doc, x, y, opts = {}) {
     if (kind === 'mask') {
       before = layer.mask; target = layer.mask = doc.own(before.cloneForEdit());
       const c = opts.color || [0, 0, 0];
+      if (tool === 'pencil') { common.hardness = 1; common.aliased = true; }
       engine = new Stroke(target, before, { ...common, mode: 'paint', value: opts.value ?? Math.round(0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) });
     } else {
       if (['brush', 'pencil', 'clone', 'heal', 'spot-heal'].includes(tool)) coverCanvas(doc, layer);
@@ -626,7 +627,7 @@ export function beginStroke(doc, x, y, opts = {}) {
           const srcBmp = opts.sampleAll ? flatten(doc) : before, sx = opts.sampleAll ? 0 : layer.x, sy = opts.sampleAll ? 0 : layer.y;
           source = { bmp: srcBmp, dx: Math.round(opts.sourcePoint.x - x) + layer.x - sx, dy: Math.round(opts.sourcePoint.y - y) + layer.y - sy };
         }
-        if (tool === 'pencil') common.hardness = 1;
+        if (tool === 'pencil') { common.hardness = 1; common.aliased = true; }
         if (tool === 'spot-heal') { common.color = [255, 0, 255]; common.opacity = 1; common.flow = 1; common.hardness = Math.max(0.6, common.hardness ?? 0.6); }
         if (tool === 'heal') { common.opacity = 1; common.flow = 1; }
         engine = new Stroke(target, before, { ...common, mode, source });

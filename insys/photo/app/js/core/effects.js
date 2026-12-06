@@ -95,7 +95,7 @@ export function renderEffects(layer) {
       const s = fx.stroke, inside = new Uint8Array(n);
       for (let i = 0; i < n; i++) inside[i] = shape[i] >= 128 ? 1 : 0;
       const d2 = distanceSquared(inside, w, h), plane = new Float32Array(n);
-      for (let i = 0; i < n; i++) plane[i] = clamp(s.size + 0.5 - Math.sqrt(d2[i]), 0, 1) * 255;
+      for (let i = 0; i < n; i++) plane[i] = clamp(s.size + 1 - Math.sqrt(d2[i]), 0, 1) * 255; // distances run between pixel centres, so the first pixel outside is at 1
       paint(plane, s.color, s.opacity);
     }
     result.under = { bmp: under, x: layer.x - pad, y: layer.y - pad };

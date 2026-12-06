@@ -3,7 +3,7 @@
 //
 // Rules the rest of the code relies on:
 // - Layers are listed bottom first. A layer is a plain object (see makeLayer).
-// - Pixel buffers are never changed in place outside a transaction. Inside one,
+// - Pixel buffers are never changed in place outside a transaction (undo and redo make patched copies too). Inside one,
 //   ask editBitmap(layer) or editMask(layer) for a buffer that may be changed;
 //   the first call swaps in a private copy, so the history still holds the old one.
 // - The objects in layer.text, layer.adjust and layer.fx are replaced, never changed in place.
@@ -166,6 +166,9 @@ export class Doc {
     });
     for (const p of patches) {
       const l = this.layers.find((x) => x.id === p.id);
+      // Never write into the buffer itself: other history steps may still hold it as "the picture at
+      // that moment". A copy with the patch applied takes its place (same token, so the screen only redraws the patch).
+      l[p.key] = l[p.key].cloneForEdit();
       writeRect(l[p.key], p.rect, p[side]);
       this.damage.push({ id: p.id, rect: p.rect });
     }
