@@ -48,6 +48,7 @@ every pair already taken.
 | Tracker (the existing InSys) | Harbour | `#4a94ea` | `#1f5fb4` |
 | Writer (example) | Iris | `#7d86f5` | `#434bc6` |
 | InSys Sheets | Fern | `#3fb97a` | `#177a48` |
+| InSys Photo (logo only so far) | Orchid | `#d768dc` | `#8f239c` |
 | Slides (example) | Saffron | `#f3ac3a` | `#c9730b` |
 
 ### Adding an icon for a new app
