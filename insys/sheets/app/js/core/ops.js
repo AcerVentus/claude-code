@@ -770,3 +770,17 @@ export function textToColumns(wb, sheet, g0, delimiter) {
   return count;
 }
 export { quoteSheet };
+
+// ---- lists kept on a sheet -------------------------------------------------------------------------------------------
+/** Replace one of a sheet's lists (charts, condFormats, validations) as one step the user can undo. */
+export function setSheetList(wb, sheet, key, list, label) {
+  if (!['charts', 'condFormats', 'validations'].includes(key)) throw new Error(`Not a sheet list: ${key}`);
+  wb.transact(label, () => { wb.touchMeta(sheet); sheet[key] = list; });
+}
+/** Put a link on a cell, or take it off with an empty address. */
+export function setLink(wb, sheet, r, c, url) {
+  wb.transact(url ? 'Link' : 'Remove link', () => {
+    wb.touchMeta(sheet);
+    if (url) sheet.links.set(r * MAX_COLS + c, String(url)); else sheet.links.delete(r * MAX_COLS + c);
+  });
+}

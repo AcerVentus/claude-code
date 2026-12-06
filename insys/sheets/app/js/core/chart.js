@@ -3,8 +3,13 @@ import { RefVal, FArr, FErr } from './values.js';
 import { sheetRangeName } from './refs.js';
 import { formatValue } from './numfmt.js';
 
-/** Series colours, in the order they are handed out. Chosen to stay apart for common colour-vision differences. */
-export const PALETTE = ['#2f7ed8', '#e8743b', '#19a979', '#945ecf', '#d4a017', '#13a4b4', '#dc3d5a', '#6c8893', '#8a5a2b', '#5899da'];
+/**
+ * Series colours, in the order they are handed out. The order is fixed: neighbours stay apart for the common
+ * colour-vision differences (checked with a palette validator, in light and in dark). Files are written with the
+ * light set; the window swaps in the dark set, slot for slot, on a dark background.
+ */
+export const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+export const PALETTE_DARK = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
 export const CHART_TYPES = [
   { id: 'column', label: 'Column' }, { id: 'bar', label: 'Bar' }, { id: 'line', label: 'Line' }, { id: 'area', label: 'Area' },
   { id: 'pie', label: 'Pie' }, { id: 'doughnut', label: 'Doughnut' }, { id: 'scatter', label: 'Scatter' },
