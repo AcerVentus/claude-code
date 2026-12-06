@@ -1,6 +1,6 @@
 id,opportunity,client,stage,contract_type,value_usd,priority,score,status,winner,bidders,other_firms,approach_first,deadline,first_seen,last_news,signals
 p-bab-gas-cap-development,Bab Gas Cap development,ADNOC Gas,Bids in / evaluation,EPC,8000000000,High,173,active,,Larsen & Toubro; Petrofac; Technip Energies; JGC; Sinopec Engineering; Maire Tecnimont; CPECC,,Larsen & Toubro,,2026-11-17,2026-11-26,8
-p-rumaitha-shanayel-rums-field-facilities,Rumaitha & Shanayel (RUMS) field facilities,ADNOC Onshore,Out to tender,EPC,1200000000,High,166,active,,,,,,2026-11-17,2026-11-18,4
+p-rumaitha-shanayel-rums-field-facilities,Rumaitha & Shanayel (RUMS) field facilities,ADNOC Onshore,Out to tender,EPC,1200000000,High,170,active,,,,,,2026-11-17,2026-12-03,6
 p-bab-gas-cap-well-tie-ins,Bab Gas Cap well tie-ins,ADNOC Onshore,Bids in / evaluation,EPC,800000000,High,162,active,,,,,,2026-11-02,2026-11-24,5
 p-bab-and-north-east-bab-oil-well-tie-ins,Bab and North East Bab oil well tie-ins,ADNOC Onshore,Awarded,EPC,1200000000,High,161,active,Robt Stone,,,Robt Stone,,2026-10-27,2026-10-27,3
 p-borouge-ethane-cracker-expansion-eu2-eu3,Borouge ethane cracker expansion (EU2 / EU3),Borouge,Out to tender,EPC,,High,161,active,Linde Engineering,,,Linde Engineering,,2026-11-06,2026-11-15,5
@@ -13,17 +13,20 @@ p-habshan-to-al-nouf-gas-pipeline-ewec-mirfa-relocation-and-ai,Habshan to Al-Nou
 p-adnoc-refining-naphtha-upgrade-project,ADNOC Refining naphtha upgrade project,ADNOC Refining,Bids in / evaluation,EPC,,High,148,active,,,,,,2026-11-29,2026-11-29,1
 p-umm-shaif-field-development,Umm Shaif field development,ADNOC Offshore,In execution,EPC,1000000000,High,147,active,McDermott; Larsen & Toubro,,Technip Energies,McDermott,,2026-11-02,2026-11-25,3
 p-lower-zakum-long-term-development,Lower Zakum long-term development,ADNOC Offshore,In execution,EPC,2640000000,High,145,active,NMDC Energy (NPCC); Target Engineering,,SML Engineering & Contracting,SML Engineering & Contracting,,2026-11-25,2026-11-27,3
+p-hail-ghasha-sour-gas-development,Hail & Ghasha sour gas development,ADNOC Offshore,In execution,EPC,8700000000,High,135,active,,,NMDC Energy (NPCC); Saipem; Maire Tecnimont,NMDC Energy (NPCC),,2026-12-02,2026-12-02,2
 p-upper-zakum-expansion,Upper Zakum expansion,ADNOC Offshore,In execution,EPC,,High,135,active,Tecnicas Reunidas; NMDC Energy (NPCC),,,Tecnicas Reunidas,,2026-11-26,2026-11-27,2
 s-fd7646aede4d,Adnoc prepares new wave of oil and gas tenders for 2027: types listed,ADNOC (Group),Out to tender,,,High,117,active,,,,,,2026-10-25,2026-10-25,2
 p-sarb-umm-lulu,SARB & Umm Lulu,ADNOC Offshore,Out to tender,EPC,,High,110,active,,,,,,2026-11-16,2026-11-16,1
 p-habshan-gas-complex-incl-carbon-capture,Habshan gas complex (incl. carbon capture),ADNOC Gas,In execution,EPC,3900000000,High,105,active,,,Wison Engineering,Wison Engineering,,2026-11-11,2026-11-26,9
 s-3a223957c995,Wison Engineering Secures $4 Billion EPC Contract for ADNOC Gas Natural Gas Processing Project,ADNOC Gas,Awarded,EPC,4000000000,High,102,dormant,Wison Engineering,,,Wison Engineering,,2026-08-14,2026-08-14,1
 s-b9df893a0aa1,$8 billion-plus Adnoc Gas project reaches key bid milestone,ADNOC Gas,Out to tender,,8000000000,High,92,active,,,,,,2026-11-17,2026-11-18,2
+s-916348d9fb22,Major Boost in UAE EPC Activity Driven by ADNOC Offshore Awards,ADNOC Offshore,Awarded,EPC,,High,87,active,,,,,,2026-12-03,2026-12-03,1
 s-599ea85ff274,Adnoc poised to launch multiple tenders for offshore megaproject,ADNOC (Group),Out to tender,,,Medium,80,active,,,,,,2026-10-28,2026-10-28,1
 s-e4755dd249f0,ADNOC LNG: 3 teams vie for UAE plant,ADNOC LNG,Out to tender,,,Medium,78,active,,,,,,2026-10-25,2026-10-25,1
 s-c14f9d1f3f09,ADNOC promises 40 percent shorter tenders and reveals what it will buy in 2027 and 2028,ADNOC (Group),Out to tender,,,Medium,75,active,,,,,,2026-10-25,2026-10-25,1
 s-1cab06aa9edc,ADNOC and ADNOC Gas Sign About 30 Agreements Around ADIPEC 2026,ADNOC Gas,Awarded,,,Medium,72,active,,,,,,2026-11-25,2026-11-25,1
 s-70f74145d929,Adnoc Onshore to upgrade existing oil fields,ADNOC Onshore,Planned / early,,,Medium,65,active,,,,ADNOC Onshore,,2026-11-18,2026-11-18,1
+s-7cfc8414db94,Adnoc strategic expansion project moves closer to contract award,ADNOC (Group),Bids in / evaluation,,,Low,58,active,,,,,,2026-12-03,2026-12-03,1
 s-48b809a704c4,"Mannesmann Energy plans ADNOC facility upgrade project, two UAE representation agreements",ADNOC (Group),Planned / early,,,Low,50,active,,,Mannesmann Energy,,,2026-11-04,2026-11-04,1
 s-146ad6ceb4f8,ADNOC Approves Major UAE Gas Development to Boost Domestic Supply,ADNOC (Group),Planned / early,,,Low,45,active,,,,,,2026-11-02,2026-11-02,1
 s-cfc6bf42c4be,"Mannesmann Energy unveils new ADNOC project, planned agreements at ADIPEC 2026 | Emirates News Agency",ADNOC (Group),Planned / early,,,Low,45,active,,,Mannesmann Energy,,,2026-11-03,2026-11-03,1

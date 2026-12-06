@@ -1,56 +1,63 @@
 {
- "date": "2026-11-30",
- "digest": "digests/2026-11-30.md",
+ "date": "2026-12-06",
+ "digest": "digests/2026-12-06.md",
  "new_opportunities": [
   {
+   "filed": true,
+   "id": "p-hail-ghasha-sour-gas-development",
+   "name": "Hail & Ghasha sour gas development",
+   "stage": "execution"
+  },
+  {
    "filed": false,
-   "id": "s-3a223957c995",
-   "name": "Wison Engineering Secures $4 Billion EPC Contract for ADNOC Gas Natural Gas Processing Project",
+   "id": "s-916348d9fb22",
+   "name": "Major Boost in UAE EPC Activity Driven by ADNOC Offshore Awards",
    "stage": "awarded"
+  },
+  {
+   "filed": false,
+   "id": "s-7cfc8414db94",
+   "name": "Adnoc strategic expansion project moves closer to contract award",
+   "stage": "bid_evaluation"
   }
  ],
  "newly_named_firms": [],
- "opportunities_active": 27,
+ "opportunities_active": 30,
  "signals_new": 6,
- "signals_total": 143,
+ "signals_total": 149,
  "source_health": {
   "bing-news": {
-   "errors": [
-    "ADNOC bids submitted contractors: not well-formed (invalid token): line 1, column 41",
-    "ADNOC FEED contract award: not well-formed (invalid token): line 1, column 41",
-    "ADNOC Gas contract: not well-formed (invalid token): line 1, column 41",
-    "ADNOC PMC OR \"engineering services\" contract: not well-formed (invalid token): line 1, column 41"
-   ],
-   "items": 32,
-   "kept": 1,
-   "ok": 4,
+   "errors": [],
+   "items": 71,
+   "kept": 8,
+   "ok": 8,
    "requests": 8
   },
   "google-news": {
    "errors": [],
-   "items": 36,
-   "kept": 1,
+   "items": 146,
+   "kept": 6,
    "ok": 18,
    "requests": 18
   },
   "inbox": {
    "errors": [],
-   "items": 4,
-   "kept": 4,
+   "items": 2,
+   "kept": 2,
    "ok": 1,
    "requests": 1
   },
   "linkedin-jobs": {
-   "adverts_listed": 83,
-   "adverts_read": 5,
+   "adverts_listed": 86,
+   "adverts_read": 2,
    "errors": [
-    "5 adverts left for the next run: the daily limit on adverts or minutes was reached"
+    "68 adverts left for the next run: the daily limit on adverts or minutes was reached"
    ],
-   "items": 1,
-   "kept": 1,
-   "left_for_next_run": 5,
-   "ok": 17,
-   "requests": 17
+   "items": 0,
+   "kept": 0,
+   "left_for_next_run": 68,
+   "ok": 14,
+   "requests": 14
   }
  },
  "stage_changes": []

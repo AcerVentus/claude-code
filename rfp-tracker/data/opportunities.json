@@ -307,17 +307,18 @@
   "first_published": "2026-11-17",
   "headline": "Rumaitha and Shanayel field facilities: about $1.2bn EPC, contractors preparing commercial bids",
   "id": "p-rumaitha-shanayel-rums-field-facilities",
-  "last_found": "2026-11-30",
-  "last_published": "2026-11-18",
+  "last_found": "2026-12-06",
+  "last_published": "2026-12-03",
   "name": "Rumaitha & Shanayel (RUMS) field facilities",
   "notes": [
    "Research 23 Nov: main EPC tender issued 19 June 2026, technical bids in August, commercial bids being prepared since October and extended again in November. Scope is on-plot and off-plot facilities to hold output at 45,000 b/d. Bidders are not named in free sources.",
-   "Research 30 Nov (weekly check): nothing newer than the 17-18 Nov deadline extension. No report yet that commercial bids are in. MEED's 20 Oct piece adds that the scope includes crude-gathering, water-injection and gas-export pipelines. Bidders still not named."
+   "Research 30 Nov (weekly check): nothing newer than the 17-18 Nov deadline extension. No report yet that commercial bids are in. MEED's 20 Oct piece adds that the scope includes crude-gathering, water-injection and gas-export pipelines. Bidders still not named.",
+   "Research 6 Dec: MEED reported on 25 Nov that ADNOC Onshore granted more time for prices, and Oil & Gas Middle East reported on 3 Dec that bidders are pricing the job. Commercial bids are not yet reported in; the EPC contractor is still to be appointed. Construction Review now puts the value at $1.1bn. Bidders are not named in free sources."
   ],
   "outlook": false,
   "parties": {},
   "priority": "High",
-  "score": 166,
+  "score": 170,
   "sectors": [
    "onshore"
   ],
@@ -325,7 +326,9 @@
    "n-92a2e496ede3",
    "m-076534b9db82",
    "m-ce9f86b4bb78",
-   "n-04ac65af68db"
+   "n-04ac65af68db",
+   "m-76a4e271e8ed",
+   "n-f5da59b3001a"
   ],
   "stage": "tender",
   "status": "active",
@@ -1304,6 +1307,135 @@
    "notes": [],
    "targets": [
     {
+     "kind": "contractor",
+     "links": [
+      {
+       "role": "Engineering Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22NMDC%20Energy%20%28NPCC%29%22%20Engineering%20Manager%20UAE"
+      },
+      {
+       "role": "Project Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22NMDC%20Energy%20%28NPCC%29%22%20Project%20Manager%20UAE"
+      }
+     ],
+     "offer": "Offer overflow detailed design, site engineering, vendor-document review and as-built work.",
+     "org": "NMDC Energy (NPCC)",
+     "roles": [
+      "Engineering Manager",
+      "Project Manager"
+     ],
+     "urgency": 4,
+     "why": "Executing Hail & Ghasha sour gas development."
+    },
+    {
+     "kind": "contractor",
+     "links": [
+      {
+       "role": "Engineering Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Saipem%22%20Engineering%20Manager%20UAE"
+      },
+      {
+       "role": "Project Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Saipem%22%20Project%20Manager%20UAE"
+      }
+     ],
+     "offer": "Offer overflow detailed design, site engineering, vendor-document review and as-built work.",
+     "org": "Saipem",
+     "roles": [
+      "Engineering Manager",
+      "Project Manager"
+     ],
+     "urgency": 4,
+     "why": "Executing Hail & Ghasha sour gas development."
+    },
+    {
+     "kind": "contractor",
+     "links": [
+      {
+       "role": "Engineering Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Maire%20Tecnimont%22%20Engineering%20Manager%20UAE"
+      },
+      {
+       "role": "Project Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Maire%20Tecnimont%22%20Project%20Manager%20UAE"
+      }
+     ],
+     "offer": "Offer overflow detailed design, site engineering, vendor-document review and as-built work.",
+     "org": "Maire Tecnimont",
+     "roles": [
+      "Engineering Manager",
+      "Project Manager"
+     ],
+     "urgency": 4,
+     "why": "Executing Hail & Ghasha sour gas development."
+    }
+   ]
+  },
+  "client": "ADNOC Offshore",
+  "contract_type": "EPC",
+  "deadline": "",
+  "filed": true,
+  "first_found": "2026-12-06",
+  "first_published": "2026-12-02",
+  "headline": "Hail and Ghasha: onshore plant by Tecnimont reaches first energization; offshore package is with NMDC Energy and Saipem",
+  "id": "p-hail-ghasha-sour-gas-development",
+  "last_found": "2026-12-06",
+  "last_published": "2026-12-02",
+  "name": "Hail & Ghasha sour gas development",
+  "notes": [
+   "Research 6 Dec: SaudiGulf Projects reported on 2 Dec that Tecnimont completed first energization at the $8.7bn onshore plant. The October 2023 awards gave the offshore EPC package (about $8.2bn) to a joint venture of NPCC, now NMDC Energy, and Saipem, and the onshore package to Tecnimont. ADNOC's 2027 tender list includes further offshore sour gas work."
+  ],
+  "outlook": false,
+  "parties": {
+   "Maire Tecnimont": {
+    "evidence": [
+     "m-9f0ba912e610",
+     "n-4f2481f56759"
+    ],
+    "first_seen": "2026-12-02",
+    "last_seen": "2026-12-02",
+    "role": "contractor",
+    "type": "epc"
+   },
+   "NMDC Energy (NPCC)": {
+    "evidence": [
+     "m-9f0ba912e610"
+    ],
+    "first_seen": "2026-12-02",
+    "last_seen": "2026-12-02",
+    "role": "contractor",
+    "type": "epc"
+   },
+   "Saipem": {
+    "evidence": [
+     "m-9f0ba912e610"
+    ],
+    "first_seen": "2026-12-02",
+    "last_seen": "2026-12-02",
+    "role": "contractor",
+    "type": "epc"
+   }
+  },
+  "priority": "High",
+  "score": 135,
+  "sectors": [
+   "offshore",
+   "onshore"
+  ],
+  "signal_ids": [
+   "m-9f0ba912e610",
+   "n-4f2481f56759"
+  ],
+  "stage": "execution",
+  "status": "active",
+  "value_usd": 8700000000.0
+ },
+ {
+  "also": [],
+  "approach": {
+   "notes": [],
+   "targets": [
+    {
      "kind": "winner",
      "links": [
       {
@@ -1456,7 +1588,7 @@
   "also": [],
   "approach": {
    "notes": [
-    "Bidders are not named in public sources yet. Finding the bidders list is the next step. Contractors most often seen on ADNOC Offshore work: NMDC Energy (NPCC), McDermott, Technip Energies, Larsen & Toubro."
+    "Bidders are not named in public sources yet. Finding the bidders list is the next step. Contractors most often seen on ADNOC Offshore work: NMDC Energy (NPCC), Maire Tecnimont, McDermott, Technip Energies."
    ],
    "targets": []
   },
@@ -1674,6 +1806,39 @@
  {
   "also": [],
   "approach": {
+   "notes": [],
+   "targets": []
+  },
+  "client": "ADNOC Offshore",
+  "contract_type": "EPC",
+  "deadline": "",
+  "filed": false,
+  "first_found": "2026-12-06",
+  "first_published": "2026-12-03",
+  "headline": "Major Boost in UAE EPC Activity Driven by ADNOC Offshore Awards",
+  "id": "s-916348d9fb22",
+  "last_found": "2026-12-06",
+  "last_published": "2026-12-03",
+  "name": "Major Boost in UAE EPC Activity Driven by ADNOC Offshore Awards",
+  "notes": [],
+  "outlook": false,
+  "parties": {},
+  "priority": "High",
+  "score": 87,
+  "sectors": [
+   "brownfield",
+   "offshore"
+  ],
+  "signal_ids": [
+   "n-fd58c9b3e174"
+  ],
+  "stage": "awarded",
+  "status": "active",
+  "value_usd": null
+ },
+ {
+  "also": [],
+  "approach": {
    "notes": [
     "Bidders are not named in public sources yet. Finding the bidders list is the next step. Contractors most often seen on ADNOC (Group) work: Jereh.",
     "Forward look: this is advance notice of enquiries to come. Check which packages match your prequalification."
@@ -1862,6 +2027,40 @@
    "n-b2f4db1bd853"
   ],
   "stage": "planned",
+  "status": "active",
+  "value_usd": null
+ },
+ {
+  "also": [],
+  "approach": {
+   "notes": [
+    "Bidders are not named in public sources yet. Finding the bidders list is the next step. Contractors most often seen on ADNOC (Group) work: Jereh."
+   ],
+   "targets": []
+  },
+  "client": "ADNOC (Group)",
+  "contract_type": "",
+  "deadline": "",
+  "filed": false,
+  "first_found": "2026-12-06",
+  "first_published": "2026-12-03",
+  "headline": "Adnoc strategic expansion project moves closer to contract award",
+  "id": "s-7cfc8414db94",
+  "last_found": "2026-12-06",
+  "last_published": "2026-12-03",
+  "name": "Adnoc strategic expansion project moves closer to contract award",
+  "notes": [],
+  "outlook": false,
+  "parties": {},
+  "priority": "Low",
+  "score": 58,
+  "sectors": [
+   "brownfield"
+  ],
+  "signal_ids": [
+   "n-fbad4981ffa5"
+  ],
+  "stage": "bid_evaluation",
   "status": "active",
   "value_usd": null
  },
