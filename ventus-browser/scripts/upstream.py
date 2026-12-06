@@ -394,8 +394,9 @@ def release_notes(pin: dict) -> str:
         f"- **Windows (64-bit):** download `ventus-{version}-windows-x64.zip`, unzip it anywhere and run `ventus.exe`.",
         "  The build is not code-signed, so Windows SmartScreen warns the first time: choose *More info*, then *Run anyway*.",
         f"- **macOS, Apple silicon:** `ventus-{version}-macos-arm64.dmg`. **macOS, Intel:** `ventus-{version}-macos-x64.dmg`.",
-        "  Open it and drag Ventus to Applications. The build is not notarised by Apple, so macOS blocks the first launch:",
-        "  open *System Settings › Privacy & Security* and choose *Open Anyway*.",
+        "  Open it and drag Ventus to Applications. The build is not notarised by Apple, so the first time you open it",
+        "  macOS says *“Ventus” Not Opened*. Choose *Done*, open *System Settings › Privacy & Security*, scroll down and",
+        "  choose *Open Anyway*. Or run `xattr -dr com.apple.quarantine /Applications/Ventus.app` in Terminal once.",
         "",
         "`SHA256SUMS` lists the checksum of each download.",
     ]

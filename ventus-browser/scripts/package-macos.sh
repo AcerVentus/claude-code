@@ -43,6 +43,27 @@ codesign --verify --deep --strict "$app"
 
 cp -R "$app" "$out/dmg/"
 ln -s /Applications "$out/dmg/Applications"
+# What tests/first-launch-macos.sh sees macOS do with a downloaded copy.
+cat > "$out/dmg/Read me first.txt" <<'TEXT'
+Installing Ventus
+
+1. Drag Ventus onto Applications.
+2. Open Ventus from Applications. The first time, macOS says:
+
+       "Ventus" Not Opened
+       Apple could not verify "Ventus" is free of malware ...
+
+   Ventus is not notarised by Apple, which is what this means. Choose Done.
+3. Open System Settings > Privacy & Security, scroll down to
+   "Ventus was blocked to protect your Mac" and choose Open Anyway.
+
+macOS asks once. Instead of steps 2 and 3 you can run this in Terminal:
+
+    xattr -dr com.apple.quarantine /Applications/Ventus.app
+
+If macOS says Ventus "is damaged and can't be opened", the copy is not the
+one from this disk image. Install it from here again.
+TEXT
 name="$(basename "$archive" .tar.gz)"
 hdiutil create -volname Ventus -srcfolder "$out/dmg" -ov -format UDZO "$out/$name.dmg"
 rm -rf "$out/dmg"

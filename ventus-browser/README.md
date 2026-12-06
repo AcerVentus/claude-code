@@ -130,7 +130,11 @@ Download from the repository's [releases](https://github.com/AcerVentus/claude-c
   is no installer yet: Ventus does not register itself with Windows until you choose
   *Make default* in Settings.
 - **macOS:** open the `.dmg` for your Mac (`arm64` for Apple silicon, `x64` for Intel)
-  and drag Ventus to Applications.
+  and drag Ventus to Applications. The first time you open it, macOS says
+  *“Ventus” Not Opened*, because the build is not notarised by Apple: choose *Done*,
+  open *System Settings › Privacy & Security*, scroll down and choose *Open Anyway*.
+  macOS asks once per download. `xattr -dr com.apple.quarantine /Applications/Ventus.app`
+  in Terminal does the same.
 
 Ventus keeps its profile apart from Firefox's, and the two can be installed side by
 side. To bring your bookmarks, passwords and history over, use *Import browser data*
@@ -150,7 +154,10 @@ downloads and verifies the Firefox source, applies Ventus to it
 ([`scripts/integrate.py`](scripts/integrate.py)), lets Firefox's build system fetch its
 compilers and SDKs, and leaves the package in `workdir/out`. The macOS package is an
 archive of `Ventus.app`; [`scripts/package-macos.sh`](scripts/package-macos.sh) signs
-it and makes the disk image, on a Mac.
+it and makes the disk image, on a Mac. The archive is not for installing from: the app
+in it is not signed yet, and macOS calls a downloaded copy of it *damaged*.
+[`tests/first-launch-macos.sh`](tests/first-launch-macos.sh) shows in the test log what
+macOS does with a downloaded copy of each.
 
 ## Working on the interface
 
