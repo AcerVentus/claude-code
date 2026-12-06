@@ -203,6 +203,7 @@ test('copy and paste with the keyboard: formulas follow, cut moves, and values-o
   await page.keyboard.press(`${mod}+c`);
   await select(page, 'E1');
   await page.keyboard.press(`${mod}+Shift+v`);
+  await page.waitForFunction(() => { const wb = window.insysApp.wb(); return wb.valueAt(wb.sheet, 2, 4) !== null; }); // this paste asks the system for the clipboard, which answers a moment later
   assert.deepEqual(await values(page, 'E1:E3'), [[11], [22], [33]]);
   assert.equal(await fx(page, 'E2'), null);
   // cut and paste moves the cells, and formulas that point at them follow

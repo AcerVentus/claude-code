@@ -9,6 +9,13 @@ export const HEADER_H = 22;
 const PAD = 4;
 export const CELL_FONT = 'Calibri, "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif';
 const DEFAULT_PT = 11;
+/** How light a colour like #rrggbb is, from 0 (black) to 1 (white). */
+function luminance(hex) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex || '');
+  if (!m) return 1;
+  const [r, g, b] = [m[1], m[2], m[3]].map((x) => { const v = parseInt(x, 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
 const REF_COLORS = ['#2f6fde', '#d9481c', '#7a3ff2', '#0c8f5a', '#c2267d', '#b07a00', '#1697a6'];
 export const refColor = (i) => REF_COLORS[i % REF_COLORS.length];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -624,6 +631,18 @@ export class Grid {
     if (horizontal) { ctx.moveTo(x1, y1 + 0.5); ctx.lineTo(x2, y1 + 0.5); } else { ctx.moveTo(x1 + 0.5, y1); ctx.lineTo(x1 + 0.5, y2); }
     ctx.stroke(); ctx.restore();
   }
+  /**
+   * The colour to write a cell in. In the light theme this is what the cell says. In the dark theme the sheet is dark,
+   * so text without a colour is light, but on a light fill it stays dark, and near-black text on the bare sheet is
+   * shown light (files from other programs often set black where they mean "the usual colour").
+   */
+  inkFor(color, fill, link) {
+    const C = this.colors;
+    if (!C.dark) return color || (link ? C.link : C.ink);
+    if (fill) { if (color) return color; return luminance(fill) > 0.4 ? '#0b0b0b' : link ? C.link : C.ink; }
+    if (color && luminance(color) < 0.03) return C.ink;
+    return color || (link ? C.link : C.ink);
+  }
   drawText(o, empty) {
     const ctx = this.ctx, s = this.sheet, C = this.colors, z = this.zoom;
     const st = o.st;
@@ -634,7 +653,7 @@ export class Grid {
     const cf = o.cf;
     const font = this.fontFor(cf && (cf.bold || cf.italic) ? { ...st, bold: st.bold || cf.bold, italic: st.italic || cf.italic } : st);
     const link = s.links.has(o.r * MAX_COLS + o.c);
-    const color = (cf && cf.color) || d.color || st.color || (link ? C.link : C.ink);
+    const color = this.inkFor((cf && cf.color) || d.color || st.color || null, (cf && cf.fill) || st.fill || null, link);
     const pad = Math.round(PAD * z) + (st.indent ? st.indent * 9 * z : 0);
     const px = ((st.size || DEFAULT_PT) * 96) / 72 * z;
     const lineH = Math.round(px * 1.25);

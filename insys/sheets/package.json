@@ -29,7 +29,7 @@
     "appId": "com.insys.sheets",
     "productName": "InSys Sheets",
     "artifactName": "InSys-Sheets-${version}-${os}-${arch}.${ext}",
-    "directories": { "output": "dist", "buildResources": "build" },
+    "directories": { "output": "dist", "buildResources": "build", "app": "." },
     "files": ["main.js", "preload.js", "app/**/*", "!app/vendor/**/*.map", "!node_modules/**/*"],
     "asar": true,
     "publish": null,

@@ -6,11 +6,14 @@
 :root[data-theme="dark"] { --accent: #3fb97a; --accent-ink: #04170c; --accent-hover: #5fcb92; --accent-soft: #12331f; }
 
 #docName { color: var(--muted); font-size: 12px; padding: 0 6px; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+/* The tool strip holds more than a narrow window can show in one row: it wraps onto a second row and never hides a tool. */
+#toolbar { flex-wrap: wrap; height: auto; min-height: var(--strip-h); overflow: visible; row-gap: 2px; padding-top: 4px; padding-bottom: 4px; }
+#toolbar .sep { margin: 0 3px; }
 #toolbar select { flex: none; height: 28px; }
-#fontName { width: 128px; }
-#fontSize { width: 58px; }
-#numFmt { width: 118px; }
-#toolbar .tb { min-width: 30px; justify-content: center; }
+#fontName { width: 116px; }
+#fontSize { width: 56px; }
+#numFmt { width: 108px; }
+#toolbar .tb { min-width: 30px; justify-content: center; padding-left: 6px; padding-right: 6px; }
 #toolbar .tb b, #toolbar .tb i, #toolbar .tb u, #toolbar .tb s { font-size: 14px; width: 18px; text-align: center; font-family: Georgia, "Times New Roman", serif; }
 .tb.swatch { flex-direction: column; gap: 0; padding-top: 3px; padding-bottom: 3px; }
 .tb.swatch::after { content: ""; width: 18px; height: 4px; border-radius: 2px; background: var(--swatch, transparent); border: 1px solid var(--line-strong); }
@@ -187,4 +190,9 @@ svg.chart .crosshair { stroke: var(--line-strong); stroke-width: 1; }
   #printArea td.wrap { white-space: pre-wrap; }
   #printArea table.lines td { border: 1px solid #c8c8c8; }
   #printArea .chartprint { margin: 12pt 0; page-break-inside: avoid; }
+}
+
+/* Narrow windows: the buttons of the top bar keep their icons and drop their words, so the menus on the right stay in reach. */
+@media (max-width: 900px) {
+  #mainbar .tb[data-action] span, #docName { display: none; }
 }

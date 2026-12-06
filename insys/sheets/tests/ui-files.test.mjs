@@ -482,6 +482,28 @@ test('the theme follows the system until one is chosen, and the choice is rememb
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#177a48');
 });
 
+test('every tool stays in reach in a narrow window, and text stays readable on fills in the dark theme', async () => {
+  await fresh();
+  const outside = () => page.evaluate(() => [...document.querySelectorAll('#toolbar > *, #mainbar > *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && (b.left < 0 || b.right > innerWidth + 0.5); }).map((e) => e.id || e.title || e.className));
+  for (const width of [1360, 1100, 760]) {
+    await page.setViewportSize({ width, height: 840 });
+    assert.deepEqual(await outside(), [], `at ${width} pixels wide`);
+  }
+  await page.setViewportSize({ width: 1360, height: 840 });
+  assert.equal(await page.evaluate(() => document.getElementById('toolbar').offsetHeight), 54, 'one row of tools at the usual window width');
+  const ink = (color, fill) => page.evaluate(([color, fill]) => window.insysApp.grid.inkFor(color, fill, false), [color, fill]);
+  assert.equal(await ink(null, '#ffeb9c'), '#0b0b0b');
+  await menu(page, 'view', 'theme-dark');
+  await page.waitForFunction(() => window.insysApp.grid.colors.dark);
+  assert.equal(await ink(null, null), '#f0efec');
+  assert.equal(await ink(null, '#ffeb9c'), '#0b0b0b', 'dark text on a light fill');
+  assert.equal(await ink(null, '#1f4e79'), '#f0efec', 'light text on a dark fill');
+  assert.equal(await ink('#000000', null), '#f0efec', 'black text on the bare sheet is shown light');
+  assert.equal(await ink('#c00000', null), '#c00000', 'a chosen colour is kept');
+  assert.equal(await ink('#000000', '#ffffff'), '#000000');
+  await menu(page, 'view', 'theme-light');
+});
+
 test('the shortcuts list and the about box open', async () => {
   await fresh();
   await menu(page, 'more', 'shortcuts');
