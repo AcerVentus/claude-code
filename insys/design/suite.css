@@ -111,11 +111,13 @@ input[type="text"], input[type="search"], input[type="password"], input[type="nu
   background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 4px 6px; min-height: 28px;
   -webkit-user-select: text; user-select: text;
 }
-button.primary { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
-button.primary:hover { background: var(--accent-hover); }
 .card button, .dlg button { border: 1px solid var(--line-strong); background: var(--raised); border-radius: var(--r-md); padding: 7px 14px; cursor: pointer; }
 .card button:not(.primary):hover, .dlg button:not(.primary):hover { background: var(--hover); }
 .dlg button:disabled { opacity: .5; cursor: default; }
+/* The main button. Kept after the plain button rules above, and spelled out for cards and
+   dialogs, so that it always wins over them. */
+button.primary, .card button.primary, .dlg button.primary { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
+button.primary:hover, .card button.primary:hover, .dlg button.primary:hover { background: var(--accent-hover); }
 
 .tabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
 .tab { flex: 1; border: 0; background: transparent; padding: 9px 4px 7px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; }

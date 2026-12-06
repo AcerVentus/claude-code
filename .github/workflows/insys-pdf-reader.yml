@@ -76,9 +76,11 @@ jobs:
           - name: Mac
             os: macos-latest
             script: dist:mac
+            packaged: dist/mac-arm64/InSys PDF Reader.app/Contents/MacOS/InSys PDF Reader
           - name: Windows
             os: windows-latest
             script: dist:win
+            packaged: dist/win-unpacked/InSys PDF Reader.exe
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
@@ -111,8 +113,26 @@ jobs:
         env:
           PYTHON: python
 
+      # The Mac build is signed "ad hoc" (no certificate, no secrets). The
+      # packaging tool skips signing on pull requests unless told otherwise.
       - name: Build the installer
         run: npm run ${{ matrix.script }}
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+
+      - name: Check the Mac app's signature is intact
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/InSys PDF Reader.app"
+          codesign --verify --deep --strict --verbose=2 "dist/mac/InSys PDF Reader.app"
+
+      # The same desktop tests again, this time against the packaged program
+      # that goes into the installer.
+      - name: Test the packaged app on ${{ matrix.name }}
+        run: node --test tests/desktop.test.mjs
+        env:
+          PYTHON: python
+          INSYS_APP_EXE: ${{ matrix.packaged }}
 
       - name: Upload the installer
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -7,6 +7,21 @@ before(async () => { s = await launch(); });
 after(async () => { await s.close(); await shutdown(); });
 const app = (fn, arg) => s.page.evaluate(fn, arg);
 
+// The main button must stand out: the app's colour behind it and text that can be read on it.
+const mainButton = (within) => s.page.evaluate((within) => {
+  const b = [...document.querySelectorAll(`${within} button.primary`)].find((el) => el.offsetParent);
+  const c = getComputedStyle(b), probe = document.createElement('i');
+  probe.style.color = 'var(--accent)'; document.body.append(probe);
+  const accent = getComputedStyle(probe).color; probe.remove();
+  return { bg: c.backgroundColor, color: c.color, accent };
+}, within);
+
+test('the main button on the welcome card is in the app colour with readable text', async () => {
+  const b = await mainButton('#welcome .card');
+  assert.equal(b.bg, b.accent);
+  assert.notEqual(b.color, b.bg);
+});
+
 test('opens a PDF and shows its pages, thumbnails and bookmarks', async () => {
   assert.equal(await open(s.page, fixture('basic.pdf'), 'basic.pdf'), true);
   assert.equal(await app(() => window.insysApp.viewer.pagesCount), 5);
@@ -139,3 +154,14 @@ test('dark theme can be chosen and is remembered', async () => {
 });
 
 test('no errors were logged', () => { assert.deepEqual(s.errors.filter((e) => !/password|Invalid PDF|InvalidPDF|FormatError|XRef|trailer/i.test(e)), []); });
+
+test('the main button in a dialog is in the app colour with readable text', async () => {
+  if (!(await app(() => !!window.insysApp.doc))) await open(s.page, fixture('basic.pdf'), 'basic.pdf');
+  await app(() => { window.insysApp.run('compress'); });
+  await s.page.waitForSelector('.dlg button.primary');
+  const b = await mainButton('.dlg');
+  assert.equal(b.bg, b.accent);
+  assert.notEqual(b.color, b.bg);
+  await s.page.keyboard.press('Escape');
+  await s.page.waitForSelector('.dlg', { state: 'detached' });
+});
