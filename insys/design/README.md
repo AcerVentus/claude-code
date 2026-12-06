@@ -1,0 +1,152 @@
+# InSys suite design
+
+One look for every InSys app, so they read as a family the moment you see their
+icons side by side or open two of them next to each other.
+
+![The icon family](icons/family.png)
+
+This folder is the source of that look:
+
+| File | What it is |
+|---|---|
+| `suite.css` | Colours, sizes, the window layout and the common controls. Every app links it. |
+| `icons/build.mjs` | The icon recipe. One entry per app; run it to produce every icon file. |
+| `icons/<app>/` | The finished icons: `icon.svg`, `icon-small.svg`, and for shipping apps `icon.png`, `icon.icns` (macOS), `icon.ico` (Windows). |
+| `icons/family.png` | The picture above. |
+
+InSys PDF Reader is the first app built on it. The tracker and the three
+"example" icons show how the recipe extends; they are proposals, not shipped.
+
+## The icon family
+
+Every InSys icon is built from the same four parts.
+
+1. **The tile.** A rounded square (corner radius 22.5% of its side) filled with
+   the app's colour, lighter at the top and deeper at the bottom, with a faint
+   light edge along the top.
+2. **The glyph.** One simple white object that says what the app works on: a
+   page, a list, a grid. It is a solid shape, with details cut out in the tile's
+   deep colour. No letters, no outlines.
+3. **The spark.** At most one small touch of highlighter yellow (`#ffc83d`)
+   marking the thing the app does: the highlighted line in PDF Reader, the
+   selected cell in a spreadsheet.
+4. **The shelf.** A short, soft white bar under the glyph. It is the same in
+   every icon and is the family's signature: each app's object sits on the same
+   shelf.
+
+Sizes of 32 pixels and below use the *small* drawing: the tile fills the whole
+square and the glyph is simplified, so it stays readable in a taskbar or a tab.
+
+### Colours
+
+Each app owns one colour pair. Pick a hue that is at least 40 degrees away from
+every pair already taken.
+
+| App | Colour | Light | Deep |
+|---|---|---|---|
+| PDF Reader | Ember | `#f47a45` | `#cf3d18` |
+| Tracker (the existing InSys) | Harbour | `#4a94ea` | `#1f5fb4` |
+| Writer (example) | Iris | `#7d86f5` | `#434bc6` |
+| Sheets (example) | Fern | `#3fb97a` | `#177a48` |
+| Slides (example) | Saffron | `#f3ac3a` | `#c9730b` |
+
+### Adding an icon for a new app
+
+1. Open `icons/build.mjs` and add an entry to `APPS`: a name, the colour pair,
+   and the glyph as SVG drawn in white inside the glyph box (x 312 to 712,
+   y 232 to 672 on a 1024 grid). Use the `c` argument wherever a detail is cut
+   out of the white.
+2. Set `status: 'shipping'` to get the `.png`, `.icns` and `.ico` files.
+3. Run `node insys/design/icons/build.mjs` and look at `icons/family.png`. The
+   new icon should look like a sibling of the others at both sizes.
+
+The script needs Node 20 or later and Playwright's Chromium, which it uses to
+turn the drawings into pictures.
+
+## The window
+
+Every InSys app lays its window out the same way, top to bottom:
+
+```
++--------------------------------------------------------------------+
+| App bar      [icon] Name | file actions | navigation     search, menus |  44px
++--------------------------------------------------------------------+
+| Tool strip   tools ...                      options for the current tool |  54px
++----------------+---------------------------------------------------+
+| Side panel     |  Stage                                            |
+| tabs on top,   |  the document, or the app's main content,         |
+| 232px wide     |  on the "sunken" background                       |
++----------------+---------------------------------------------------+
+| Status bar   what to do next                       facts about the file |  26px
++--------------------------------------------------------------------+
+```
+
+- **App bar.** Starts with the app's small icon and its short name ("PDF
+  Reader"), then what you do to the whole file (Open, Save, Print, Undo, Redo),
+  then moving around in it. Search and menus sit at the right end.
+- **Tool strip.** Present only in apps that have tools. Tools on the left with
+  a small label under each icon; the options of the tool in use on the right.
+  The tool in use is tinted with the app's colour.
+- **Side panel.** Navigation within the file, as tabs. It can be hidden.
+- **Stage.** The one place where the work happens. With nothing open it shows
+  a centred card: the large icon, the app's name, one line on what it does, and
+  one main button in the app's colour.
+- **Status bar.** Left: one plain sentence saying what the current tool does.
+  Right: facts (size, page, saved or not).
+
+Dialogs are centred cards with a 3 pixel line in the app's colour along the
+top, the main button at the bottom right in the app's colour, Cancel to its
+left. Messages that need no answer appear as a dark "toast" above the status
+bar and go away by themselves.
+
+Light and dark themes are both required. "Match this computer" is the default.
+
+## Using `suite.css` in an app
+
+```html
+<link rel="stylesheet" href="suite.css">
+<link rel="stylesheet" href="styles.css">   <!-- the app's own -->
+<body class="ix-app">
+  <header class="ix-top">
+    <div class="ix-bar"> <span class="ix-mark"><img src="icon-small.svg" alt=""><span>PDF Reader</span></span> ... </div>
+    <div class="ix-bar ix-strip"> ... </div>
+  </header>
+  <main class="ix-work">
+    <aside class="ix-side"> ... </aside>
+    <section class="ix-stage"> ... </section>
+  </main>
+  <footer class="ix-status"> ... </footer>
+</body>
+```
+
+The app's own stylesheet starts by setting its colour, and that is the only
+colour it should need to define:
+
+```css
+:root { --accent: #d9481c; --accent-ink: #ffffff; --accent-hover: #bf3b14; --accent-soft: #fde9e0; }
+:root[data-theme="dark"] { --accent: #f2703f; --accent-ink: #1a0a04; --accent-hover: #f58a60; --accent-soft: #3d1c10; }
+```
+
+`--accent` is the app's colour at a strength that white text is readable on
+(slightly deeper than the icon's light colour). `--accent-soft` is a pale tint
+of it for selected things.
+
+Set the theme by putting `data-theme="light"` or `data-theme="dark"` on the
+`<html>` element.
+
+Shared pieces an app gets from `suite.css`: bar buttons (`.tb`), tool buttons
+(`.tool`), separators (`.sep`), tabs (`.tabs`, `.tab`), menus (`.menu`), dialogs
+(`.backdrop`, `.dlg`, `.field`, `.radio`, `.seg`), the welcome card (`.card`),
+toasts (`.ix-toasts`, `.toast`) and the busy overlay (`.ix-busy`). PDF Reader's
+`app/js/ui.js` (dialogs, menus, toasts) and `app/js/icons.js` (line icons) are
+written to be copied into the next app as they are.
+
+The neutral colours are the ones the existing InSys tracker already uses, so it
+can move onto `suite.css` without changing how it looks.
+
+## Wording
+
+- Short, plain sentences. Say what will happen, not how it works.
+- Buttons are verbs: "Compress", "Add to every page", "Save changes".
+- Sentence case everywhere: "Page numbers", not "Page Numbers".
+- When something cannot be undone or has a cost, say so before it happens.

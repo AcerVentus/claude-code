@@ -188,7 +188,7 @@ export class Overlay {
         const g = svgEl('g', { opacity: alpha });
         g.classList.add('markup');
         for (const q of o.rects) {
-          if (o.type === 'highlight') g.append(svgEl('rect', { x: q.x, y: q.y, width: q.w, height: q.h, fill: o.color }));
+          if (o.type === 'highlight') g.append(svgEl('rect', { x: q.x, y: q.y, width: q.w, height: q.h, fill: o.color, 'fill-opacity': 0.45 }));
           else {
             const y = q.y + q.h * (o.type === 'underline' ? 0.92 : 0.55);
             g.append(svgEl('rect', { x: q.x, y: q.y, width: q.w, height: q.h, fill: 'transparent' }));
@@ -274,8 +274,9 @@ export class Overlay {
         const id = objEl.dataset.id;
         // Two presses on the same object in quick succession open it (the drawing is rebuilt on
         // selection, so the browser's own double-click event cannot be relied on).
-        const twice = this.lastDown && this.lastDown.id === id && e.timeStamp - this.lastDown.t < 450;
-        this.lastDown = twice ? null : { id, t: e.timeStamp };
+        const twice = this.lastDown && this.lastDown.id === id && e.timeStamp - this.lastDown.t < 450
+          && Math.hypot(e.clientX - this.lastDown.x, e.clientY - this.lastDown.y) < 6;
+        this.lastDown = twice ? null : { id, t: e.timeStamp, x: e.clientX, y: e.clientY };
         this.host.select(id, h.pageNumber - 1);
         if (twice) { this.openObject(id, h.pageNumber); return; }
         const o = this.find({ id, pageIndex: h.pageNumber - 1 });
@@ -495,6 +496,7 @@ export class Overlay {
     this.cancelPending();
     this.pending = { kind: 'image', assetId, ...opts };
     document.body.classList.add('placing');
+    if (this.host.status) this.host.status();
   }
 
   placeImage(h) {
@@ -519,6 +521,7 @@ export class Overlay {
     return new Promise((resolve) => {
       this.pending = { kind: 'rect', resolve };
       document.body.classList.add('placing');
+      if (this.host.status) this.host.status();
     });
   }
 

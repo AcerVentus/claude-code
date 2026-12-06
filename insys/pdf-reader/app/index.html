@@ -5,12 +5,16 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>InSys PDF Reader</title>
+<link rel="icon" type="image/svg+xml" href="vendor/suite/icon-small.svg">
 <link rel="stylesheet" href="vendor/pdfjs/pdf_viewer.css">
+<link rel="stylesheet" href="vendor/suite/suite.css">
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-<header id="topbar">
-  <div class="bar" id="mainbar">
+<body class="ix-app">
+<header id="topbar" class="ix-top">
+  <div class="ix-bar" id="mainbar">
+    <span class="ix-mark" title="InSys PDF Reader"><img src="vendor/suite/icon-small.svg" alt=""><span>PDF Reader</span></span>
+    <span class="sep"></span>
     <button class="tb" data-action="toggle-sidebar" data-icon="sidebar" title="Show or hide the sidebar"></button>
     <span class="sep"></span>
     <button class="tb" data-action="open" data-icon="open" title="Open a PDF"><span>Open</span></button>
@@ -49,7 +53,7 @@
     <button class="tb needs-doc" data-menu="toolsMenu" data-icon="tools" title="Document tools"><span>Tools</span></button>
     <button class="tb" data-menu="moreMenu" data-icon="more" title="More"></button>
   </div>
-  <div class="bar needs-doc" id="toolbar" role="toolbar" aria-label="Editing tools">
+  <div class="ix-bar ix-strip needs-doc" id="toolbar" role="toolbar" aria-label="Editing tools">
     <button class="tool" data-tool="select" data-icon="cursor" title="Select text and objects (V)"><span>Select</span></button>
     <button class="tool" data-tool="hand" data-icon="hand" title="Drag to scroll (H)"><span>Hand</span></button>
     <span class="sep"></span>
@@ -88,11 +92,11 @@
       <button class="tb prop" data-prop="delete" data-action="delete-selected" data-icon="trash" title="Delete the selected item (Delete)"></button>
     </div>
   </div>
-  <div id="notice" hidden></div>
+  <div id="notice" class="ix-notice" hidden></div>
 </header>
 
-<main id="workspace">
-  <aside id="sidebar" hidden>
+<main id="workspace" class="ix-work">
+  <aside id="sidebar" class="ix-side" hidden>
     <div class="tabs" role="tablist">
       <button class="tab active" data-tab="thumbs" role="tab">Pages</button>
       <button class="tab" data-tab="outline" role="tab">Bookmarks</button>
@@ -112,7 +116,7 @@
     <div class="tabpane" id="pane-comments" hidden><div id="comments"></div></div>
   </aside>
 
-  <section id="stage">
+  <section id="stage" class="ix-stage">
     <div id="findbar" hidden>
       <input id="findInput" type="search" placeholder="Find in document" aria-label="Find in document">
       <span id="findCount"></span>
@@ -125,7 +129,7 @@
     <div id="viewerContainer" tabindex="0"><div id="viewer" class="pdfViewer"></div></div>
     <div id="welcome">
       <div class="card">
-        <div class="logo" data-icon="logo"></div>
+        <div class="logo"><img src="vendor/suite/icon.svg" alt=""></div>
         <h1>InSys PDF Reader</h1>
         <p>View, edit, comment on, sign and compress PDF files. Everything stays on this computer.</p>
         <div class="row">
@@ -144,8 +148,14 @@
   </section>
 </main>
 
-<div id="busy" hidden><div class="spinner"></div><div id="busyText">Working…</div></div>
-<div id="toasts" aria-live="polite"></div>
+<footer id="status" class="ix-status">
+  <span id="statusHint" class="grow">Open a PDF to begin</span>
+  <span id="statusDoc"></span>
+  <span id="statusPage"></span>
+</footer>
+
+<div id="busy" class="ix-busy" hidden><div class="spinner"></div><div id="busyText">Working…</div></div>
+<div id="toasts" class="ix-toasts" aria-live="polite"></div>
 <div id="menus"></div>
 <div id="dialogs"></div>
 <div id="printArea"></div>

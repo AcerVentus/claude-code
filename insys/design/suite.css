@@ -1,0 +1,173 @@
+/*
+ * InSys suite: shared look for every InSys app.
+ *
+ * This file is the single source for colours, sizes, the window layout and the
+ * common controls. An app links it, then sets its own accent colours (see
+ * "App accent" below) and adds only what is unique to it in its own stylesheet.
+ * The rules are described in insys/design/README.md.
+ */
+
+/* ---- tokens ------------------------------------------------------------------ */
+:root {
+  color-scheme: light;
+  /* neutrals (shared by every app) */
+  --bg: #f9f9f7;          /* window background */
+  --surface: #f4f4f1;     /* tool strip, side-panel headers, status bar */
+  --raised: #ffffff;      /* app bar, panels, cards, menus, inputs */
+  --sunken: #e6e5e0;      /* the stage behind a document */
+  --ink: #0b0b0b;
+  --ink2: #52514e;
+  --muted: #6f6d68;
+  --line: #e1e0d9;
+  --line-strong: #c3c2b7;
+  --hover: #eeede8;
+  --good: #0ca30c;
+  --warn: #fab219;
+  --warn-ink: #5c4300;
+  --warn-soft: #fdf1d2;
+  --crit: #c93030;
+  --shadow: 0 1px 2px rgba(11, 11, 11, .06), 0 8px 24px rgba(11, 11, 11, .10);
+  /* App accent: each app overrides these four (light and dark). Default is InSys blue. */
+  --accent: #256abf;
+  --accent-ink: #ffffff;
+  --accent-hover: #1c5cab;
+  --accent-soft: #e3eefc;
+  /* sizes */
+  --bar-h: 44px;
+  --strip-h: 54px;
+  --side-w: 232px;
+  --status-h: 26px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d0d0d;
+  --surface: #1a1a19;
+  --raised: #222221;
+  --sunken: #121211;
+  --ink: #f0efec;
+  --ink2: #c3c2b7;
+  --muted: #9b9992;
+  --line: #2f2f2c;
+  --line-strong: #454541;
+  --hover: #2c2c2a;
+  --warn-ink: #fbc84f;
+  --warn-soft: #3a2e0c;
+  --crit: #f08a8a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .5);
+  --accent: #3987e5;
+  --accent-ink: #ffffff;
+  --accent-hover: #5598e7;
+  --accent-soft: #17293f;
+}
+
+/* ---- base ---------------------------------------------------------------------- */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body.ix-app {
+  font: 13px/1.4 var(--font); color: var(--ink); background: var(--bg);
+  display: flex; flex-direction: column; overflow: hidden;
+  -webkit-user-select: none; user-select: none;
+}
+[hidden] { display: none !important; }
+button, select, input, textarea { font: inherit; color: inherit; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- window layout ---------------------------------------------------------------
+   top    app bar (identity, file actions, navigation, menus)
+          tool strip (tools on the left, options for the current tool on the right)
+   middle side panel (tabs) | stage (the document or main content)
+   bottom status bar (what is happening on the left, facts on the right)            */
+.ix-top { background: var(--raised); border-bottom: 1px solid var(--line); flex: none; z-index: 20; }
+.ix-bar { display: flex; align-items: center; gap: 2px; padding: 0 8px; height: var(--bar-h); overflow-x: auto; scrollbar-width: none; }
+.ix-bar::-webkit-scrollbar { display: none; }
+.ix-strip { height: var(--strip-h); border-top: 1px solid var(--line); background: var(--surface); }
+.ix-mark { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 2px; font-weight: 650; letter-spacing: -.01em; flex: none; white-space: nowrap; }
+.ix-mark svg, .ix-mark img { width: 24px; height: 24px; flex: none; }
+.ix-mark small { font-weight: 500; color: var(--muted); font-size: 12px; }
+.ix-work { flex: 1 1 auto; display: flex; min-height: 0; }
+.ix-side { width: var(--side-w); flex: none; background: var(--raised); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.ix-stage { flex: 1 1 auto; position: relative; min-width: 0; background: var(--sunken); }
+.ix-status { height: var(--status-h); flex: none; display: flex; align-items: center; gap: 14px; padding: 0 10px; background: var(--surface); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.ix-status .grow { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.ix-notice { padding: 6px 12px; background: var(--warn-soft); color: var(--warn-ink); border-top: 1px solid var(--line); font-size: 12px; -webkit-user-select: text; user-select: text; }
+
+/* ---- controls --------------------------------------------------------------------- */
+.sep { width: 1px; height: 22px; background: var(--line); margin: 0 6px; flex: none; }
+.grow { flex: 1 1 auto; }
+.tb, .tool {
+  border: 1px solid transparent; background: transparent; border-radius: var(--r-sm); cursor: pointer; flex: none;
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; min-height: 30px; white-space: nowrap;
+}
+.tb:hover, .tool:hover { background: var(--hover); }
+.tb:disabled, .tool:disabled { opacity: .4; cursor: default; background: transparent; }
+.tool { flex-direction: column; gap: 1px; padding: 4px 7px; font-size: 11px; min-width: 46px; }
+.tool.active, .tb.toggle.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+.tb svg, .tool svg { width: 18px; height: 18px; flex: none; }
+input[type="text"], input[type="search"], input[type="password"], input[type="number"], select, textarea {
+  background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 4px 6px; min-height: 28px;
+  -webkit-user-select: text; user-select: text;
+}
+button.primary { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
+button.primary:hover { background: var(--accent-hover); }
+.card button, .dlg button { border: 1px solid var(--line-strong); background: var(--raised); border-radius: var(--r-md); padding: 7px 14px; cursor: pointer; }
+.card button:not(.primary):hover, .dlg button:not(.primary):hover { background: var(--hover); }
+.dlg button:disabled { opacity: .5; cursor: default; }
+
+.tabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
+.tab { flex: 1; border: 0; background: transparent; padding: 9px 4px 7px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; }
+.tab.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.tabpane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.panebar { display: flex; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--surface); flex: none; }
+.empty { color: var(--muted); padding: 12px 4px; text-align: center; }
+
+/* welcome card shown when nothing is open */
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; padding: 36px 44px; text-align: center; max-width: 520px; box-shadow: var(--shadow); }
+.card h1 { margin: 12px 0 6px; font-size: 22px; letter-spacing: -.01em; }
+.card p { color: var(--muted); margin: 6px 0 18px; }
+.card .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.card .hint { margin: 16px 0 0; font-size: 12px; }
+.card .logo svg, .card .logo img { width: 72px; height: 72px; }
+
+/* ---- menus, dialogs, toasts, busy ---------------------------------------------------- */
+.menu { position: fixed; z-index: 60; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 5px; min-width: 220px; max-height: 80vh; overflow: auto; }
+.menu button { display: flex; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 10px; border-radius: var(--r-sm); cursor: pointer; gap: 8px; align-items: center; }
+.menu button:hover { background: var(--hover); }
+.menu button:disabled { opacity: .45; cursor: default; background: transparent; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.menu .label { color: var(--muted); font-size: 11px; padding: 4px 10px 2px; text-transform: uppercase; letter-spacing: .04em; }
+
+.backdrop { position: fixed; inset: 0; background: rgba(10, 10, 10, .45); z-index: 92; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.dlg { background: var(--raised); border-radius: var(--r-lg); box-shadow: var(--shadow); width: 460px; max-width: 100%; max-height: 92vh; display: flex; flex-direction: column; border-top: 3px solid var(--accent); }
+.dlg.wide { width: 620px; }
+.dlg h2 { margin: 0; padding: 16px 20px 6px; font-size: 16px; }
+.dlg .content { padding: 6px 20px 10px; overflow: auto; -webkit-user-select: text; user-select: text; }
+.dlg .content p { margin: 6px 0; color: var(--ink2); }
+.dlg .buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; }
+.field { display: flex; flex-direction: column; gap: 3px; margin: 10px 0; }
+.field > span { font-size: 12px; color: var(--muted); }
+.field.inline { flex-direction: row; align-items: center; gap: 8px; }
+.field input[type="text"], .field input[type="password"], .field input[type="number"], .field select, .field textarea { width: 100%; }
+.field textarea { min-height: 90px; resize: vertical; }
+.radio { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); margin: 6px 0; cursor: pointer; }
+.radio:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.radio b { display: block; }
+.radio small { color: var(--ink2); }
+.error { color: var(--crit); min-height: 18px; font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; margin-bottom: 10px; }
+.seg button { border: 0 !important; border-radius: 0 !important; background: transparent; padding: 6px 14px; }
+.seg button.on { background: var(--accent-soft); font-weight: 600; }
+table.kv { border-collapse: collapse; width: 100%; }
+table.kv td { padding: 3px 6px 3px 0; vertical-align: top; }
+table.kv td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+
+.ix-busy { position: fixed; inset: 0; z-index: 90; background: rgba(10, 10, 10, .35); display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; color: #fff; font-size: 14px; }
+.spinner { width: 34px; height: 34px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .35); border-top-color: #fff; animation: ix-spin .8s linear infinite; }
+@keyframes ix-spin { to { transform: rotate(360deg); } }
+.ix-toasts { position: fixed; bottom: calc(var(--status-h) + 14px); left: 50%; transform: translateX(-50%); z-index: 99; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.toast { background: #222221; color: #fff; border-radius: var(--r-md); padding: 9px 14px; box-shadow: var(--shadow); max-width: 70vw; pointer-events: none; opacity: .97; }
+.toast.error { background: #a02323; }
+.toast a { pointer-events: auto; color: #9cc4ff; cursor: pointer; text-decoration: underline; margin-left: 8px; }

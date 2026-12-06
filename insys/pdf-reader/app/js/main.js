@@ -69,6 +69,7 @@ const overlay = new Overlay({
   get assets() { return app.doc ? app.doc.assets : new Map(); },
   editNote: (o, pageIndex, isNew) => app.editNote(o, pageIndex, isNew),
   author: () => store.get('author', ''),
+  status: () => updateStatus(),
 }, container);
 app.overlay = overlay;
 
@@ -309,7 +310,7 @@ eventBus.on('pagesinit', () => {
 });
 eventBus.on('pagerendered', (e) => { overlay.render(e.pageNumber); overlay.refreshEditor(); });
 eventBus.on('pagerender', (e) => { if (viewer.getPageView(e.pageNumber - 1)) overlay.render(e.pageNumber); });
-eventBus.on('pagechanging', () => { updateNav(); markCurrentThumb(); });
+eventBus.on('pagechanging', () => { updateNav(); markCurrentThumb(); updateStatus(); });
 eventBus.on('scalechanging', () => { updateNav(); requestAnimationFrame(() => { overlay.renderAll(); overlay.refreshEditor(); }); });
 
 // ---- taking over existing comments so they can be edited ----------------------------------
@@ -432,6 +433,7 @@ function setTool(tool) {
   if (tool !== 'select') app.sel = null;
   hideSelBar();
   updateProps();
+  updateStatus();
   overlay.renderAll();
   if (tool === 'redact' && !app.redactHintShown && (app.redactHintShown = true)) toast('Drag over what you want removed. When you save, each redacted page is turned into a picture so the hidden content cannot be recovered.', { ms: 7000 });
   if (MARK_TOOLS.has(tool) && selectionRects(overlay)) applyMarkup(tool);
@@ -994,8 +996,27 @@ function refresh() {
   overlay.renderAll();
   buildComments();
   if (d) updateNav();
+  updateStatus();
 }
 app.refresh = refresh;
+
+const TOOL_HINTS = {
+  select: 'Select text to highlight or copy it. Click something you added to move or change it; click it twice to edit it.',
+  hand: 'Drag the page to move around.',
+  highlight: 'Drag across text to highlight it.', underline: 'Drag across text to underline it.', strikeout: 'Drag across text to strike it through.',
+  note: 'Click where the note should go.', text: 'Click where you want to type.', edittext: 'Click a line of text on the page to change it.',
+  ink: 'Draw with the mouse held down.', rect: 'Drag to draw a box. Hold Shift for a square.', ellipse: 'Drag to draw an ellipse. Hold Shift for a circle.',
+  line: 'Drag to draw a line. Hold Shift to keep it straight.', arrow: 'Drag from the tail to the tip of the arrow.',
+  whiteout: 'Drag over what you want to cover.', redact: 'Drag over what you want removed for good. It is removed from the file when you save.',
+};
+const fileSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+function updateStatus() {
+  const d = app.doc;
+  $('statusHint').textContent = d ? (overlay.pending ? (overlay.pending.kind === 'image' ? 'Click on the page to place it. Press Esc to cancel.' : 'Drag a box on the page. Press Esc to cancel.') : TOOL_HINTS[app.tool] || '') : 'Open a PDF to begin';
+  $('statusDoc').textContent = d ? [fileSize(d.bytes.length), d.security ? 'Password protected' : '', d.locked ? 'Read only' : '', d.dirty ? 'Not saved' : ''].filter(Boolean).join(' · ') : '';
+  $('statusPage').textContent = d ? `Page ${viewer.currentPageNumber} of ${viewer.pagesCount || d.pdf.numPages}` : '';
+}
+app.updateStatus = updateStatus;
 
 function applyTheme(theme) {
   if (theme) store.set('theme', theme);

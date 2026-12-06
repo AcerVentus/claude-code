@@ -110,8 +110,17 @@ export async function pagePoint(page, pageNumber, x, y) {
   }, { pageNumber, x, y });
 }
 export async function drag(page, pageNumber, x1, y1, x2, y2, steps = 8) {
-  const a = await pagePoint(page, pageNumber, x1, y1);
-  const b = await pagePoint(page, pageNumber, x2, y2);
+  // Both ends must be on screen at the same scroll position, so scroll once for the pair.
+  const [a, b] = await page.evaluate(({ pageNumber, x1, y1, x2, y2 }) => {
+    const view = window.insysApp.viewer.getPageView(pageNumber - 1);
+    const box = window.insysApp.viewer.container;
+    const s = view.viewport.scale;
+    let r = view.div.getBoundingClientRect();
+    const c = box.getBoundingClientRect();
+    const top = r.top + Math.min(y1, y2) * s, bottom = r.top + Math.max(y1, y2) * s;
+    if (top < c.top + 40 || bottom > c.bottom - 40) { box.scrollTop += (top + bottom) / 2 - (c.top + c.height / 2); r = view.div.getBoundingClientRect(); }
+    return [{ x: r.left + x1 * s, y: r.top + y1 * s }, { x: r.left + x2 * s, y: r.top + y2 * s }];
+  }, { pageNumber, x1, y1, x2, y2 });
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps });

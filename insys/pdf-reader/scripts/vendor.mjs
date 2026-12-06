@@ -30,4 +30,11 @@ copy('@cantoo/pdf-lib/dist/pdf-lib.esm.min.js', 'pdf-lib.esm.min.js');
 copy('@cantoo/pdf-lib/LICENSE.md', 'pdf-lib.LICENSE.md');
 copy('node-forge/dist/forge.min.js', 'forge.min.js');
 copy('node-forge/LICENSE', 'forge.LICENSE');
-console.log('vendor: copied libraries to app/vendor');
+// The shared InSys suite look (stylesheet and this app's icon) lives in ../design.
+const design = join(root, '..', 'design');
+if (!existsSync(join(design, 'suite.css'))) throw new Error('insys/design is missing: the suite stylesheet is needed to build this app');
+mkdirSync(join(out, 'suite'), { recursive: true });
+cpSync(join(design, 'suite.css'), join(out, 'suite', 'suite.css'));
+cpSync(join(design, 'icons', 'pdf-reader', 'icon.svg'), join(out, 'suite', 'icon.svg'));
+cpSync(join(design, 'icons', 'pdf-reader', 'icon-small.svg'), join(out, 'suite', 'icon-small.svg'));
+console.log('vendor: copied libraries and the suite look to app/vendor');
