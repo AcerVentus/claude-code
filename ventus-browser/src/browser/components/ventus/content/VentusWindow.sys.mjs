@@ -842,7 +842,7 @@ export class VentusWindow {
     const isolateLabel = this._html("label", { class: "ventus-editor-isolate" }, editor);
     const isolate = this._html("input", { type: "checkbox" }, isolateLabel);
     this._html("span", {}, isolateLabel).textContent =
-      "Keep cookies and logins in this Space separate from other Spaces (new tabs only)";
+      "Keep cookies and site data in this Space separate from other Spaces (new tabs only)";
     const actions = this._html("div", { class: "ventus-editor-actions" }, editor);
     const remove = this._html("button", { class: "ventus-editor-delete", type: "button" }, actions);
     remove.textContent = "Delete Space";
@@ -1246,7 +1246,14 @@ export class VentusWindow {
     if (!uri || uri.spec == "about:blank") {
       return;
     }
-    Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(uri.displaySpec);
+    // The address as the address field shows it: without a user name and password.
+    // From a private window, keep it out of the system's clipboard history.
+    const helper = Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper);
+    helper.copyString(
+      Services.io.createExposableURI(uri).displaySpec,
+      null,
+      this.isPrivate ? Ci.nsIClipboardHelper.Sensitive : Ci.nsIClipboardHelper.NotSensitive
+    );
     this.showToast("Link copied");
   }
 

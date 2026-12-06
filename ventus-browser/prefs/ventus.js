@@ -25,6 +25,9 @@ pref("ventus.tabs.newTabsOnTop", true);
 pref("ventus.tabs.archiveAfterHours", 168);
 // "New Tab" opens the command bar instead of a blank tab.
 pref("ventus.commandBar.newTab", true);
+// The command bar is the search box. A second one in the middle of Firefox's home
+// page would sit behind it, off to one side.
+pref("browser.newtabpage.activity-stream.showSearch", false);
 pref("ventus.shortcuts.enabled", true);
 pref("ventus.update.enabled", true);
 // Filled in by scripts/integrate.py for real builds.
@@ -73,6 +76,26 @@ pref("browser.newtabpage.activity-stream.telemetry", false);
 pref("browser.tabs.crashReporting.sendReport", false);
 pref("browser.crashReports.unsubmittedCheck.autoSubmit2", false);
 pref("browser.discovery.enabled", false);
+// Mozilla can change settings from afar outside of studies too ("rollouts"), and
+// update Firefox's built-in add-ons between releases. Ventus changes only when a
+// new Ventus is installed.
+pref("nimbus.rollouts.enabled", false);
+pref("extensions.systemAddon.update.enabled", false);
+
+// ---------------------------------------------------------------------------
+// Nothing sent while typing, nothing asked about where this computer is
+// ---------------------------------------------------------------------------
+
+// Search suggestions send every keystroke in the command bar to the search engine,
+// including anything pasted there by mistake. Search itself is not affected. To
+// have them back: Settings > Search > Show search suggestions.
+pref("browser.search.suggest.enabled", false);
+pref("browser.urlbar.suggest.searches", false);
+// Firefox asks a Mozilla server which country this network is in.
+pref("browser.region.network.url", "");
+pref("browser.region.update.enabled", false);
+// The weather on Firefox's home page needs a location.
+pref("browser.newtabpage.activity-stream.showWeather", false);
 
 // ---------------------------------------------------------------------------
 // No sponsored content or promotions
@@ -103,8 +126,9 @@ pref("extensions.htmlaboutaddons.recommendations.enabled", false);
 // ---------------------------------------------------------------------------
 
 // Strict Enhanced Tracking Protection: blocks trackers, cross-site cookies,
-// cryptominers and fingerprinters in all windows.
-pref("browser.contentblocking.category", "strict");
+// cryptominers and fingerprinters in all windows. Firefox takes the level from the
+// user's own setting only, so VentusGlue.sys.mjs chooses Strict there on first run.
+pref("ventus.trackingProtection.applied", false);
 pref("privacy.globalprivacycontrol.enabled", true);
 pref("privacy.query_stripping.enabled", true);
 pref("privacy.query_stripping.enabled.pbmode", true);
@@ -117,14 +141,30 @@ pref("network.http.referer.XOriginTrimmingPolicy", 2);
 
 // HTTPS-Only Mode in all windows: ask before loading a site without encryption.
 pref("dom.security.https_only_mode", true);
+// Look site names up over an encrypted connection (DNS over HTTPS, "Increased
+// Protection"), so that the network Ventus is on cannot read or change them. The
+// lookups go to Cloudflare's resolver, under Mozilla's agreement with it; when it
+// cannot be reached, the system's resolver is used. Settings > Privacy & Security >
+// DNS over HTTPS changes the provider or turns this off.
+pref("network.trr.mode", 2);
+// Firefox tests for a Wi-Fi sign-in page and for IPv4/IPv6 by fetching a page from
+// Mozilla without encryption. On a network with a sign-in page, open any site.
+pref("network.captive-portal-service.enabled", false);
+pref("network.connectivity-service.enabled", false);
+// OCSP asks a certificate's issuer, without encryption, whether the certificate of
+// the site being opened is revoked, which tells the issuer and the network which
+// site that is. Revocation is checked on this computer instead (CRLite, below) and
+// from the proof a site sends along itself.
+pref("security.OCSP.enabled", 0);
 // Refuse servers that are open to the TLS renegotiation attack, and do not send
 // replayable early data.
 pref("security.ssl.require_safe_negotiation", true);
 pref("security.ssl.treat_unsafe_negotiation_as_broken", true);
 pref("security.tls.enable_0rtt_data", false);
-// Enforce certificate pinning even against certificates added to the system store,
-// and check revocation with the local CRLite filters.
+// Enforce certificate pinning even against certificates added to the system store.
 pref("security.cert_pinning.enforcement_level", 2);
+// Check revocation with the CRLite filters kept on this computer. This is Firefox's
+// own default, repeated here because turning OCSP off relies on it.
 pref("security.pki.crlite_mode", 2);
 // Show look-alike international domain names in their raw form.
 pref("network.IDN_show_punycode", true);
@@ -152,6 +192,21 @@ pref("browser.download.always_ask_before_handling_new_types", true);
 pref("browser.helperApps.deleteTempFileOnExit", true);
 // Do not save logins from forms that were never submitted.
 pref("signon.formlessCapture.enabled", false);
+// Restoring the tabs after a restart does not need what was typed into their forms,
+// nor their session cookies. Keep neither on disk.
+pref("browser.sessionstore.privacy_level", 2);
+
+// ---------------------------------------------------------------------------
+// Not a developer's build
+// ---------------------------------------------------------------------------
+
+// Firefox turns these on in any build Mozilla did not make itself. They let the
+// Browser Console run code with the browser's own privileges and let a debugger
+// attach to the browser.
+pref("devtools.chrome.enabled", false);
+pref("devtools.debugger.remote-enabled", false);
+pref("browser.dom.window.dump.enabled", false);
+pref("devtools.console.stdout.chrome", false);
 
 // ---------------------------------------------------------------------------
 // Extensions and updates

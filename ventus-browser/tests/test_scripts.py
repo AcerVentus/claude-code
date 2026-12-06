@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import shutil
 import struct
@@ -51,9 +52,17 @@ class VersionTest(unittest.TestCase):
                 upstream.parse_version(bad)
 
     def test_names(self):
-        pin = {"version": "153.8.0esr", "build": 3}
-        self.assertEqual(upstream.ventus_version(pin), "153.8.0-3")
-        self.assertEqual(upstream.release_tag(pin), "ventus-v153.8.0-3")
+        # Ventus carries Mozilla's number for the Firefox release it is built from.
+        pin = {"version": "153.8.0esr", "build": 1}
+        self.assertEqual(upstream.ventus_version(pin), "153.8.0esr")
+        self.assertEqual(upstream.release_tag(pin), "ventus-v153.8.0esr")
+        self.assertEqual(upstream.ventus_version({"version": "161.0.2", "build": 1}), "161.0.2")
+        # A further Ventus build of the same Firefox release says so.
+        pin["build"] = 3
+        self.assertEqual(upstream.ventus_version(pin), "153.8.0esr-3")
+        self.assertEqual(upstream.release_tag(pin), "ventus-v153.8.0esr-3")
+        with self.assertRaises(upstream.UpstreamError):
+            upstream.ventus_version({"version": "153.8.0esr; rm -rf /", "build": 1})
 
     def test_pin_file_is_valid(self):
         pin = upstream.load_pin()
@@ -132,11 +141,59 @@ class SignatureTest(unittest.TestCase):
             sums = upstream.verified_checksums("200.0")
         self.assertEqual(sums, {"source/firefox-200.0.source.tar.xz": "ab" * 64})
 
+    def test_expired_key_is_accepted_only_for_the_pinned_release(self):
+        expired = mock.patch.object(upstream, "signature_state", return_value="expired")
+        with mock.patch.object(upstream, "http_get", self.fake_get()), expired:
+            with self.assertRaises(upstream.UpstreamError) as caught:
+                upstream.verified_checksums("200.0")
+            self.assertIn("EXPIRED", str(caught.exception))
+            with self.assertRaises(upstream.UpstreamError):
+                upstream.verified_checksums("200.0", "ef" * 64)
+            self.assertEqual(upstream.verified_checksums("200.0", "ab" * 64), {"source/firefox-200.0.source.tar.xz": "ab" * 64})
+
     def test_altered_checksums_are_refused(self):
         altered = self.sums.replace(b"ab", b"cd", 1)
         with mock.patch.object(upstream, "http_get", self.fake_get(altered)), mock.patch.object(upstream, "MOZILLA_RELEASE_KEY", self.fingerprint):
             with self.assertRaises(upstream.UpstreamError):
                 upstream.verified_checksums("200.0")
+
+
+class SignatureStateTest(unittest.TestCase):
+    """What gpg reports decides; a signature that merely parses is not enough."""
+
+    KEY = "A" * 40
+    VALID = f"[GNUPG:] VALIDSIG {'B' * 40} 2026-11-01 1793491200 0 4 0 22 10 00 {KEY}"
+
+    def state(self, *lines):
+        return upstream.signature_state("\n".join(lines), self.KEY)
+
+    def test_good_signature_from_the_pinned_key(self):
+        self.assertEqual(self.state("[GNUPG:] NEWSIG", "[GNUPG:] GOODSIG 1234 Mozilla", self.VALID), "good")
+
+    def test_expired_key_is_reported_as_such(self):
+        self.assertEqual(self.state("[GNUPG:] EXPKEYSIG 1234 Mozilla", self.VALID), "expired")
+
+    def test_revoked_key_is_bad_even_though_the_signature_is_valid(self):
+        self.assertEqual(self.state("[GNUPG:] REVKEYSIG 1234 Mozilla", self.VALID), "bad")
+
+    def test_expired_signature_is_bad(self):
+        self.assertEqual(self.state("[GNUPG:] EXPSIG 1234 Mozilla", self.VALID), "bad")
+
+    def test_bad_or_missing_signature_is_bad(self):
+        self.assertEqual(self.state("[GNUPG:] BADSIG 1234 Mozilla"), "bad")
+        self.assertEqual(self.state("[GNUPG:] ERRSIG 1234 22 10 00 1793491200 9"), "bad")
+        self.assertEqual(self.state(), "bad")
+        self.assertEqual(self.state(self.VALID), "bad")
+
+    def test_another_key_or_a_second_signature_is_bad(self):
+        other = self.VALID.replace(self.KEY, "C" * 40)
+        self.assertEqual(self.state("[GNUPG:] GOODSIG 1234 Someone", other), "bad")
+        self.assertEqual(self.state("[GNUPG:] GOODSIG 1234 Mozilla", self.VALID, "[GNUPG:] GOODSIG 99 Someone", other), "bad")
+
+    def test_versions_must_match_in_full(self):
+        for bad in ("153.8.0esr\n", "153.8.0esr/../x", " 153.8.0", "153"):
+            with self.assertRaises(upstream.UpstreamError):
+                upstream.parse_version(bad)
 
 
 class BumpTest(unittest.TestCase):
@@ -217,6 +274,7 @@ class RefreshPackageTest(unittest.TestCase):
             "chrome/browser/content/browser/browser.js": b"// Firefox\n" * 500,
             "chrome/browser/content/ventus/VentusGlue.sys.mjs": b"// an older Ventus\n",
             "chrome/browser/content/ventus/removed.css": b"/* no longer part of Ventus */\n",
+            "defaults/preferences/firefox.js": b'pref("a.firefox.pref", 1);\npref("ventus.prefs.start", true);\npref("ventus.dropped", true);\n',
         }
         (self.app / "browser" / "omni.ja").write_bytes(firefox_style_zip(self.files))
 
@@ -229,7 +287,7 @@ class RefreshPackageTest(unittest.TestCase):
             zipfile.ZipFile(omni)
         self.assertEqual(dict(self.refresh.read_archive(omni)), self.files)
 
-    def test_replaces_the_interface_and_the_policies_only(self):
+    def test_replaces_the_interface_the_settings_and_the_policies_only(self):
         self.write_ini(upstream.bare_version(upstream.load_pin()["version"]))
         with mock.patch.object(sys, "argv", ["refresh-package.py", str(self.app)]):
             self.refresh.main()
@@ -237,6 +295,13 @@ class RefreshPackageTest(unittest.TestCase):
             after = {name: archive.read(name) for name in archive.namelist()}
         content = ROOT / "src/browser/components/ventus/content"
         expected = {name: body for name, body in self.files.items() if "/ventus/" not in name}
+        prefs = after.pop("defaults/preferences/firefox.js").decode("utf-8")
+        del expected["defaults/preferences/firefox.js"]
+        self.assertTrue(prefs.startswith('pref("a.firefox.pref", 1);\n'))
+        self.assertNotIn("ventus.dropped", prefs)
+        self.assertEqual(prefs.count('pref("ventus.prefs.start", true);'), 1)
+        self.assertIn((ROOT / "prefs" / "ventus.js").read_text(encoding="utf-8").strip(), prefs)
+        self.assertIn(f'pref("ventus.build.version", "{upstream.ventus_version(upstream.load_pin())}");', prefs)
         for path in content.iterdir():
             expected[f"chrome/browser/content/ventus/{path.name}"] = path.read_bytes()
         self.assertEqual(after, expected)
@@ -244,6 +309,10 @@ class RefreshPackageTest(unittest.TestCase):
             json.loads((self.app / "distribution" / "policies.json").read_text(encoding="utf-8")),
             json.loads((ROOT / "policies" / "policies.json").read_text(encoding="utf-8")),
         )
+
+    def test_an_older_build_gets_the_settings_added_after_its_own(self):
+        text = self.refresh.refresh_prefs('pref("x", 1);\npref("privacy.old", true);\n', "\n// Ventus\npref(\"privacy.old\", false);\n")
+        self.assertEqual(text, 'pref("x", 1);\npref("privacy.old", true);\n\n// Ventus\npref("privacy.old", false);\n')
 
     def test_refuses_a_build_of_another_firefox_version(self):
         self.write_ini("1.0")
@@ -308,10 +377,10 @@ class FakeGitHub:
 
 class ReleaseTest(unittest.TestCase):
     PIN = {"version": "153.8.0esr", "build": 2, "channel": "esr", "advisories": []}
-    TAG = "ventus-v153.8.0-2"
-    WINDOWS = "ventus-153.8.0-2-windows-x64.zip"
-    ARM = "ventus-153.8.0-2-macos-arm64.dmg"
-    INTEL = "ventus-153.8.0-2-macos-x64.dmg"
+    TAG = "ventus-v153.8.0esr-2"
+    WINDOWS = "ventus-153.8.0esr-2-windows-x64.zip"
+    ARM = "ventus-153.8.0esr-2-macos-arm64.dmg"
+    INTEL = "ventus-153.8.0esr-2-macos-x64.dmg"
 
     def setUp(self):
         self.github = FakeGitHub()
@@ -338,6 +407,17 @@ class ReleaseTest(unittest.TestCase):
     def checksums(self):
         return release.parse_checksums(self.github.releases[self.TAG]["assets"]["SHA256SUMS"].decode())
 
+    def test_notes_say_how_to_check_a_download_once(self):
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "someone/ventus"}):
+            notes = release.with_verification(upstream.release_notes(self.PIN), self.PIN)
+            again = release.with_verification(notes, self.PIN)
+        self.assertIn(f"gh attestation verify ventus-{upstream.ventus_version(self.PIN)}-windows-x64.zip --repo someone/ventus", notes)
+        self.assertEqual(notes, again)
+        # The list of missing packages still goes last and can be rewritten.
+        missing = release.with_missing(notes, ["macOS on Intel"])
+        self.assertTrue(missing.index(release.VERIFY_HEADING) < missing.index(release.MISSING_HEADING))
+        self.assertEqual(release.with_missing(missing, []), notes.rstrip("\n") + "\n")
+
     def test_status(self):
         self.assertEqual(release.main(["status"]), 0)
         self.assertEqual(self.outputs, {"build": "true", "ref": "main"})
@@ -360,7 +440,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, self.INTEL)]), 0)
         published = self.github.releases[self.TAG]
         self.assertEqual(published["commit"], "c0ffee")
-        self.assertEqual(published["title"], "Ventus 153.8.0-2")
+        self.assertEqual(published["title"], "Ventus 153.8.0esr-2")
         self.assertEqual(sorted(published["assets"]), ["SHA256SUMS", self.INTEL, self.WINDOWS])
         self.assertEqual(sorted(self.checksums()), [self.INTEL, self.WINDOWS])
         self.assertIn(release.MISSING_HEADING, published["body"])
@@ -380,7 +460,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.checksums()[self.WINDOWS], windows_sum)
         self.assertEqual(self.checksums()[self.ARM], release.sha256_of(again / self.ARM))
         self.assertNotIn(release.MISSING_HEADING, published["body"])
-        self.assertTrue(published["body"].startswith("Edited by hand.\n\nVentus 153.8.0-2, built from Firefox 153.8.0esr."))
+        self.assertTrue(published["body"].startswith("Edited by hand.\n\nVentus 153.8.0esr-2, built from Firefox 153.8.0esr."))
         self.assertEqual(release.main(["status"]), 0)
         self.assertEqual(self.outputs, {"build": "false", "ref": ""})
 
@@ -399,7 +479,7 @@ class ReleaseTest(unittest.TestCase):
     def test_refuses_to_publish_nothing_or_anything_else(self):
         self.assertEqual(release.main(["publish", self.packages()]), 1)
         self.assertEqual(release.main(["publish", str(self.temp / "missing")]), 1)
-        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, "ventus-153.8.0-1-macos-x64.dmg")]), 1)
+        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, "ventus-153.8.0esr-macos-x64.dmg")]), 1)
         self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, "notes.txt")]), 1)
         self.assertEqual(self.github.releases, {})
 

@@ -43,6 +43,7 @@ PACKAGES = {
 }
 CHECKSUMS = "SHA256SUMS"
 MISSING_HEADING = "### Not in this release yet"
+VERIFY_HEADING = "### Check your download"
 
 
 class ReleaseError(Exception):
@@ -90,6 +91,29 @@ def asset_names(release: dict) -> set[str]:
 
 def missing_platforms(pin: dict, present: set[str]) -> list[str]:
     return [platform for name, platform in package_names(pin).items() if name not in present]
+
+
+def with_verification(notes: str, pin: dict) -> str:
+    """Release notes with the section on checking a download, once."""
+    if VERIFY_HEADING in notes:
+        return notes
+    example = next(iter(package_names(pin)))
+    return notes.rstrip("\n") + "\n" + "\n".join(
+        [
+            "",
+            VERIFY_HEADING,
+            "",
+            "GitHub keeps a signed record for each package, saying that it was built by this repository's",
+            "build workflow and from which commit. With the [GitHub CLI](https://cli.github.com) you can check",
+            "that the file you downloaded is the one that was built:",
+            "",
+            f"    gh attestation verify {example} --repo {repository()}",
+            "",
+            f"`{CHECKSUMS}` lists the checksum of each download. It tells you the download arrived whole;",
+            "it comes from the same place as the download, so it is not proof of where the file came from.",
+            "",
+        ]
+    )
 
 
 def with_missing(notes: str, missing: list[str]) -> str:
@@ -176,7 +200,7 @@ def cmd_publish(args) -> int:
         sums_file = pathlib.Path(temp) / CHECKSUMS
         if release is None:
             missing = missing_platforms(pin, {path.name for path in found})
-            notes_file.write_text(with_missing(upstream.release_notes(pin), missing), encoding="utf-8")
+            notes_file.write_text(with_missing(with_verification(upstream.release_notes(pin), pin), missing), encoding="utf-8")
             sums_file.write_text(format_checksums({path.name: sha256_of(path) for path in found}), encoding="utf-8")
             gh(
                 *("release", "create", tag, *map(str, found), str(sums_file)),
@@ -206,7 +230,7 @@ def cmd_publish(args) -> int:
                 sums.update({path.name: sha256_of(path) for path in new})
                 sums_file.write_text(format_checksums(sums), encoding="utf-8")
                 # Keeps whatever the notes say now, apart from the list of missing packages.
-                body = release.get("body") or upstream.release_notes(pin)
+                body = release.get("body") or with_verification(upstream.release_notes(pin), pin)
                 notes_file.write_text(with_missing(body, missing), encoding="utf-8")
                 gh("release", "upload", tag, "--repo", repository(), *map(str, new))
                 gh("release", "upload", tag, "--repo", repository(), str(sums_file), "--clobber")

@@ -7,22 +7,29 @@ name: Ventus package tests
 #
 # - ventus-build.yml calls it once it has compiled the browser. The packages tested
 #   are exactly the ones built, and they become the release.
-# - A push that changes only the interface, the policies or the tests starts it
-#   directly. Compiling takes an hour or more, so this run takes the newest packages
-#   already built on the branch, lays the pushed interface files and policies over them
-#   (ventus-browser/scripts/refresh-package.py) and tests that. It answers "does this
-#   change work on Windows and macOS" in minutes and releases nothing. When the
-#   change touches what is compiled in, ventus-build.yml runs as well and has the
-#   final word.
+# - A push that changes the interface, the default settings, the policies or the tests
+#   starts it directly. Compiling takes an hour or more, so this run takes the newest
+#   packages already built on the branch, lays the pushed interface files, settings and
+#   policies over them (ventus-browser/scripts/refresh-package.py) and tests that. It
+#   answers "does this change work on Windows and macOS" in minutes and releases
+#   nothing. When the change touches what is compiled in, ventus-build.yml runs as
+#   well and has the final word.
+#
+# Besides the interface tests, each machine leaves the browser alone for a while and
+# lists every host it contacts (tests/network_audit.py), and installs extensions from
+# Mozilla's add-on store (tests/test_addons.py). Both use the internet.
 
 on:
   push:
     paths:
       - "ventus-browser/src/**"
+      - "ventus-browser/prefs/**"
       - "ventus-browser/policies/**"
       - "ventus-browser/tests/**"
       - "ventus-browser/scripts/refresh-package.py"
+      - "ventus-browser/scripts/integrate.py"
       - "ventus-browser/scripts/package-macos.sh"
+      - "ventus-browser/scripts/macos-entitlements/**"
       - ".github/workflows/ventus-package-test.yml"
   workflow_call:
     inputs:
@@ -96,12 +103,12 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: inputs.this-run
         with:
           name: ventus-build-windows-x64
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: ${{ !inputs.this-run }}
         with:
           name: ventus-build-windows-x64
@@ -127,15 +134,25 @@ jobs:
         run: |
           export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
           python ventus-browser/tests/test_ui.py
+      - name: What it connects to when left alone
+        shell: bash
+        run: |
+          export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
+          python ventus-browser/tests/network_audit.py
+      - name: Add-on store and uBlock Origin
+        shell: bash
+        run: |
+          export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
+          python ventus-browser/tests/test_addons.py
       - name: Keep the screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ventus-screenshots-windows
           path: ${{ runner.temp }}/screenshots
           if-no-files-found: ignore
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: inputs.this-run
         with:
           name: ventus-release-windows-x64
@@ -167,12 +184,12 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: inputs.this-run
         with:
           name: ventus-build-${{ matrix.target }}
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: ${{ !inputs.this-run }}
         with:
           name: ventus-build-${{ matrix.target }}
@@ -190,16 +207,21 @@ jobs:
         run: |
           binary="$(find "$RUNNER_TEMP/out/app" -path '*.app/Contents/MacOS/ventus' -type f | head -1)"
           test -n "$binary"
+          echo "VENTUS_BINARY=$binary" >> "$GITHUB_ENV"
           VENTUS_BINARY="$binary" python3 ventus-browser/tests/test_ui.py
+      - name: What it connects to when left alone
+        run: python3 ventus-browser/tests/network_audit.py
+      - name: Add-on store and uBlock Origin
+        run: python3 ventus-browser/tests/test_addons.py
       - name: Keep the screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ventus-screenshots-${{ matrix.target }}
           path: ${{ runner.temp }}/screenshots
           if-no-files-found: ignore
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: inputs.this-run
         with:
           name: ventus-release-${{ matrix.target }}
@@ -211,7 +233,7 @@ jobs:
         # From a push: an earlier build with this commit's interface files, to try on a
         # Mac. Not a release.
         if: ${{ !inputs.this-run }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ventus-preview-${{ matrix.target }}
           path: ${{ runner.temp }}/out/*.dmg

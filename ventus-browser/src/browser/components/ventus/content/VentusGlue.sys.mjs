@@ -18,6 +18,8 @@ const STYLESHEET = "chrome://ventus/content/ventus.css";
 const SIDEBAR_BUTTON = "ventus-sidebar-button";
 const PREF_ENABLED = "ventus.enabled";
 const PREF_TOOLBAR_VERSION = "ventus.ui.toolbarVersion";
+const PREF_TRACKING_APPLIED = "ventus.trackingProtection.applied";
+const PREF_TRACKING_CATEGORY = "browser.contentblocking.category";
 const TOOLBAR_VERSION = 1;
 const ARCHIVE_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -118,6 +120,11 @@ export const VentusGlue = {
     }
     this._started = true;
     try {
+      this._chooseStrictTrackingProtection();
+    } catch (error) {
+      console.error("Ventus: could not set tracking protection to Strict.", error);
+    }
+    try {
       this._setUpToolbar(win);
     } catch (error) {
       console.error("Ventus: could not set up the toolbar.", error);
@@ -143,6 +150,29 @@ export const VentusGlue = {
         controller.showUpdate(update);
       }
     });
+  },
+
+  /**
+   * Firefox does not take its tracking protection level from a default preference: on
+   * a new profile it settles on Standard whatever the default says. So choose Strict
+   * the way Settings would, once. After that the level is the user's to change.
+   */
+  _chooseStrictTrackingProtection() {
+    if (Services.prefs.getBoolPref(PREF_TRACKING_APPLIED, false)) {
+      return;
+    }
+    Services.prefs.setBoolPref(PREF_TRACKING_APPLIED, true);
+    if (Services.prefs.prefIsLocked(PREF_TRACKING_CATEGORY)) {
+      return; // An administrator's policy decides.
+    }
+    const current = Services.prefs.getStringPref(PREF_TRACKING_CATEGORY, "standard");
+    if (current != "standard") {
+      return; // Already Strict, or the user's own Custom choice from an older profile.
+    }
+    // Firefox's own code turns the level into the individual settings: when it starts
+    // watching (just after the first window is ready) or, if it already is, on this
+    // change. Calling into it here, before it has started, would leave it stuck.
+    Services.prefs.setStringPref(PREF_TRACKING_CATEGORY, "strict");
   },
 
   /** Add the sidebar button and, on first run, arrange the toolbar's first row. */

@@ -7,7 +7,7 @@ is the only thing that changes the pin, and the only thing that downloads from M
 
     upstream.py status           compare the pin with Mozilla's latest release
     upstream.py bump             move the pin to the latest release, if it is newer
-    upstream.py bump-build       same Firefox, new Ventus build number
+    upstream.py bump-build       same Firefox, another Ventus build (153.8.0esr-2)
     upstream.py info             print the pinned versions and the release tag
     upstream.py release-notes    print the notes for a release of the pinned version
     upstream.py fetch-source     download, verify and unpack the pinned source
@@ -58,7 +58,7 @@ CHANNELS = {
     "release": ("LATEST_FIREFOX_VERSION", "/en-US/security/known-vulnerabilities/firefox/"),
 }
 
-VERSION_RE = re.compile(r"^(\d{1,4})\.(\d{1,3})(?:\.(\d{1,3}))?(esr)?$")
+VERSION_RE = re.compile(r"(\d{1,4})\.(\d{1,3})(?:\.(\d{1,3}))?(esr)?")
 USER_AGENT = "ventus-upstream-check"
 
 
@@ -73,7 +73,7 @@ class UpstreamError(Exception):
 
 def parse_version(version: str) -> tuple[int, int, int]:
     """'153.8.0esr' -> (153, 8, 0). Raises on anything that is not a release version."""
-    match = VERSION_RE.match(version or "")
+    match = VERSION_RE.fullmatch(version or "")
     if not match:
         raise UpstreamError(f"Not a Firefox release version: {version!r}")
     return int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)
@@ -86,8 +86,15 @@ def bare_version(version: str) -> str:
 
 
 def ventus_version(pin: dict) -> str:
-    """The version of a Ventus build: Firefox's version, a dash, Ventus's build number."""
-    return f"{bare_version(pin['version'])}-{int(pin['build'])}"
+    """
+    The version of a Ventus build: Mozilla's own number for the Firefox release it is
+    built from, so that one look tells which Mozilla fixes a copy of Ventus has, on
+    every platform. A second Ventus build of the same Firefox release (a fix of
+    Ventus's own, made with bump-build) is "153.8.0esr-2", and so on.
+    """
+    parse_version(pin["version"])
+    build = int(pin["build"])
+    return pin["version"] if build == 1 else f"{pin['version']}-{build}"
 
 
 def release_tag(pin: dict) -> str:
@@ -175,10 +182,40 @@ def gpg(home: pathlib.Path, *args: str, stdin: bytes | None = None) -> subproces
     )
 
 
-def verified_checksums(version: str) -> dict[str, str]:
+def signature_state(status: str, key: str) -> str:
+    """
+    What gpg's --status-fd output says about a detached signature: "good" (made by `key`,
+    which is in order), "expired" (made by `key`, which has since expired) or "bad"
+    (anything else, including a revoked key and an expired signature).
+    """
+    words = [line.split()[1:] for line in status.splitlines() if line.startswith("[GNUPG:] ")]
+    kinds = [fields[0] for fields in words if fields]
+    if any(kind in ("BADSIG", "ERRSIG", "REVKEYSIG", "EXPSIG") for kind in kinds):
+        return "bad"
+    # "VALIDSIG <signing key> ... <primary key>": the last field is the primary key the
+    # signing subkey belongs to. Whatever else the KEY file holds, only a signature that
+    # leads back to the pinned key counts, and there must be exactly one.
+    valid = [fields for fields in words if fields and fields[0] == "VALIDSIG"]
+    if len(valid) != 1 or valid[0][-1] != key:
+        return "bad"
+    verdicts = [kind for kind in kinds if kind in ("GOODSIG", "EXPKEYSIG")]
+    if verdicts == ["GOODSIG"]:
+        return "good"
+    if verdicts == ["EXPKEYSIG"]:
+        return "expired"
+    return "bad"
+
+
+def verified_checksums(version: str, pinned_source_sha512: str | None = None) -> dict[str, str]:
     """
     Download the release's SHA512SUMS, check Mozilla's signature on it and return
     {path within the release directory: sha512}.
+
+    Mozilla's signing keys expire every couple of years, so the signature on an older
+    release eventually reads "good, but the key has expired". That is accepted only for
+    a release that is already pinned, and only when the signed list still holds the
+    source hash recorded in upstream.json when the key was current. A new release must
+    carry a signature from a key that is in order.
     """
     parse_version(version)
     base = f"{ARCHIVE_URL}/{version}"
@@ -197,21 +234,28 @@ def verified_checksums(version: str) -> dict[str, str]:
         result = gpg(home, "--verify", str(home / "SHA512SUMS.asc"), str(home / "SHA512SUMS"))
         status = result.stdout.decode(errors="replace")
 
-    # "[GNUPG:] VALIDSIG <signing key> ... <primary key>": the last field is the
-    # primary key the signing subkey belongs to. Whatever else the KEY file holds, only
-    # a signature that leads back to the pinned key counts.
-    valid = [line.split() for line in status.splitlines() if line.startswith("[GNUPG:] VALIDSIG ")]
-    if result.returncode != 0 or not valid or any(fields[-1] != MOZILLA_RELEASE_KEY for fields in valid):
-        raise UpstreamError(
-            f"SHA512SUMS for Firefox {version} is NOT signed by Mozilla's release key "
-            f"({MOZILLA_RELEASE_KEY}). Refusing to use this release.\n{result.stderr.decode(errors='replace')}"
-        )
-
     checksums = {}
     for line in sums.decode("utf-8", errors="replace").splitlines():
         digest, _, name = line.partition("  ")
         if re.fullmatch(r"[0-9a-f]{128}", digest) and name:
             checksums[name.strip()] = digest
+
+    state = signature_state(status, MOZILLA_RELEASE_KEY)
+    if state == "good" and result.returncode != 0:
+        state = "bad"
+    if state == "expired":
+        if pinned_source_sha512 and checksums.get(source_path(version)) == pinned_source_sha512:
+            print(f"note: Mozilla's signing key for Firefox {version} has expired since the release; the signed list matches the pinned hash.")
+        else:
+            raise UpstreamError(
+                f"SHA512SUMS for Firefox {version} is signed with a Mozilla key that has EXPIRED, and this "
+                "release is not pinned yet. Refusing to use it."
+            )
+    elif state != "good":
+        raise UpstreamError(
+            f"SHA512SUMS for Firefox {version} is NOT signed by Mozilla's release key "
+            f"({MOZILLA_RELEASE_KEY}). Refusing to use this release.\n{result.stderr.decode(errors='replace')}"
+        )
     return checksums
 
 
@@ -397,8 +441,6 @@ def release_notes(pin: dict) -> str:
         "  Open it and drag Ventus to Applications. The build is not notarised by Apple, so the first time you open it",
         "  macOS says *“Ventus” Not Opened*. Choose *Done*, open *System Settings › Privacy & Security*, scroll down and",
         "  choose *Open Anyway*. Or run `xattr -dr com.apple.quarantine /Applications/Ventus.app` in Terminal once.",
-        "",
-        "`SHA256SUMS` lists the checksum of each download.",
     ]
     return "\n".join(lines)
 
@@ -435,7 +477,7 @@ def cmd_fetch_source(args) -> int:
     if actual != pin["source_sha512"]:
         archive.unlink(missing_ok=True)
         raise UpstreamError(f"The source archive does not match upstream.json.\n  expected {pin['source_sha512']}\n  got      {actual}")
-    if verified_checksums(version).get(source_path(version)) != actual:
+    if verified_checksums(version, pin["source_sha512"]).get(source_path(version)) != actual:
         raise UpstreamError("The hash in upstream.json is not in Mozilla's signed SHA512SUMS for this release.")
     print("Checksum and Mozilla's signature are good. Unpacking...")
     unpack(archive, dest)
@@ -454,8 +496,9 @@ def cmd_fetch_binary(args) -> int:
     if not re.fullmatch(r"[a-z0-9_-]+", args.platform) or not re.fullmatch(r"[A-Za-z-]+", args.locale):
         raise UpstreamError("Bad platform or locale")
     prefix = f"{args.platform}/{args.locale}/"
-    checksums = verified_checksums(version)
-    candidates = [name for name in checksums if name.startswith(prefix) and name.endswith((".tar.xz", ".tar.bz2"))]
+    checksums = verified_checksums(version, pin["source_sha512"])
+    wanted = (f"firefox-{version}.tar.xz", f"firefox-{version}.tar.bz2")
+    candidates = [name for name in checksums if name.startswith(prefix) and name[len(prefix):] in wanted]
     if len(candidates) != 1:
         raise UpstreamError(f"Expected one archive under {prefix} in SHA512SUMS, found {candidates}")
     name = candidates[0]

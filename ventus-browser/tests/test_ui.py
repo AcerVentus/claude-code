@@ -492,13 +492,18 @@ class CommandBarTest(VentusTestCase):
         before = self.js("return gBrowser.tabs.length;")
         self.js("document.getElementById('cmd_newNavigatorTab').doCommand();")
         self.wait(self.FLOATING, "the command bar to open")
-        state = self.js("return { tabs: gBrowser.tabs.length, focused: gURLBar.focused, value: gURLBar.value, bar: rect(gURLBar), width: window.innerWidth, sidebar: rect(document.getElementById('sidebar-container')) };")
+        state = self.js("return { tabs: gBrowser.tabs.length, focused: gURLBar.focused, value: gURLBar.value, bar: rect(gURLBar), width: window.innerWidth, height: window.innerHeight, sidebar: rect(document.getElementById('sidebar-container')) };")
         self.assertEqual(state["tabs"], before)
         self.assertTrue(state["focused"])
         self.assertEqual(state["value"], "")
-        # Floating over the page, centred in the window, not in the sidebar.
+        # Floating in the middle of the page, clear of the sidebar, in its upper part.
         centre = state["bar"]["x"] + state["bar"]["w"] / 2
-        self.assertAlmostEqual(centre, state["width"] / 2, delta=4)
+        page_start = state["sidebar"]["x"] + state["sidebar"]["w"]
+        self.assertAlmostEqual(centre, (page_start + state["width"]) / 2, delta=6)
+        self.assertGreater(state["bar"]["x"], page_start)
+        self.assertLess(state["bar"]["x"] + state["bar"]["w"], state["width"])
+        self.assertGreater(state["bar"]["y"], state["height"] * 0.1)
+        self.assertLess(state["bar"]["y"], state["height"] * 0.4)
         self.assertGreater(state["bar"]["w"], state["sidebar"]["w"] + 100)
         self.js("gURLBar.inputField.value = 'lisbon'; gURLBar.inputField.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'lisbon', inputType: 'insertText' }));")
         self.shot("command-bar")
@@ -656,10 +661,16 @@ class UpdatesTest(VentusTestCase):
             return [
               U.compareVersions("153.8.0-2", "153.8.0-1") > 0,
               U.compareVersions("153.9.0-1", "153.8.0-7") > 0,
+              U.compareVersions("153.8.0esr-2", "153.8.0esr") > 0,
+              U.compareVersions("153.9.0esr", "153.8.0esr-7") > 0,
+              U.compareVersions("153.10.0esr", "153.9.0esr") > 0,
+              U.compareVersions("153.8.0esr", "153.8.0-1") == 0,
+              U.parseVersion("153.8.0esr").build == 1,
               U.compareVersions("153.10.0-1", "153.9.0-1") > 0,
               U.compareVersions("154.0-1", "153.10.1-3") > 0,
               U.compareVersions("153.8.0-1", "153.8.0-1") == 0,
-              U.parseVersion("153.8.0") === null,
+              U.parseVersion("153.8") !== null,
+              U.parseVersion("153.8.0esr-") === null,
               U.parseVersion("latest") === null,
               U.parseVersion("153.8.0esr-3").build == 3,
             ];
@@ -684,6 +695,23 @@ class UpdatesTest(VentusTestCase):
             {"version": "153.9.0-1", "url": page + "b"},
         )
         self.assertIsNone(self.js(self.MODULE + "return U.newestRelease({ message: 'rate limited' });"))
+
+    def test_the_notice_only_opens_release_pages_of_its_own_repository(self):
+        feed = "https://api.github.com/repos/Example/Ventus/releases?per_page=30"
+        pages = self.js(self.MODULE + "return U.releasePages(arguments[0]);", feed)
+        self.assertEqual(pages, "https://github.com/Example/Ventus/releases/tag/")
+        for other in ("https://example.com/repos/a/b/releases", "http://api.github.com/repos/a/b/releases", "", None):
+            self.assertIsNone(self.js(self.MODULE + "return U.releasePages(arguments[0]);", other))
+        releases = [
+            {"tag_name": "ventus-v999.0.0", "html_url": "https://github.com/someone-else/ventus/releases/tag/ventus-v999.0.0"},
+            {"tag_name": "ventus-v998.0.0", "html_url": "https://github.com/example/ventus/issues/1"},
+            {"tag_name": "ventus-v997.0.0", "html_url": "https://user:secret@github.com/example/ventus/releases/tag/x"},
+            {"tag_name": "ventus-v153.9.0esr", "html_url": "https://github.com/example/ventus/releases/tag/ventus-v153.9.0esr"},
+        ]
+        self.assertEqual(
+            self.js(self.MODULE + "return U.newestRelease(arguments[0], null, arguments[1]);", releases, pages),
+            {"version": "153.9.0esr", "url": releases[3]["html_url"]},
+        )
 
     def test_a_release_counts_once_it_has_this_platforms_package(self):
         page = "https://github.com/example/ventus/releases/tag/"
@@ -717,15 +745,27 @@ class UpdatesTest(VentusTestCase):
 
 
 class HardeningTest(VentusTestCase):
-    # These are checked with the test harness's own prefs left out of the way.
-    prefs = {}
+    # These are checked with the test harness's own prefs left out of the way, and
+    # without the ones Firefox's automation applies to itself (it turns tracker
+    # blocking off, for one).
+    prefs = {"remote.prefs.recommended": False}
 
     def test_default_prefs(self):
         expected = {
             "datareporting.healthreport.uploadEnabled": False,
             "toolkit.telemetry.enabled": False,
             "app.shield.optoutstudies.enabled": False,
-            "browser.contentblocking.category": "strict",
+            "browser.search.suggest.enabled": False,
+            "browser.region.network.url": "",
+            "network.trr.mode": 2,
+            "network.captive-portal-service.enabled": False,
+            "network.connectivity-service.enabled": False,
+            "security.OCSP.enabled": 0,
+            "security.pki.crlite_mode": 2,
+            "browser.sessionstore.privacy_level": 2,
+            "devtools.chrome.enabled": False,
+            "devtools.debugger.remote-enabled": False,
+            "nimbus.rollouts.enabled": False,
             "privacy.globalprivacycontrol.enabled": True,
             "network.IDN_show_punycode": True,
             "security.ssl.require_safe_negotiation": True,
@@ -747,6 +787,25 @@ class HardeningTest(VentusTestCase):
             list(expected),
         )
         self.assertEqual(actual, expected)
+        # Strict tracking protection is in effect, not only named in a default: Firefox
+        # takes the level from the user's setting and derives the rest from it.
+        self.wait(
+            "return Services.prefs.getStringPref('browser.contentblocking.category', '') == 'strict'"
+            " && Services.prefs.getBoolPref('privacy.trackingprotection.enabled');",
+            "tracking protection to be Strict and blocking trackers",
+        )
+        effective = self.js(
+            """
+            return {
+              category: Services.prefs.getStringPref("browser.contentblocking.category"),
+              trackers: Services.prefs.getBoolPref("privacy.trackingprotection.enabled"),
+              social: Services.prefs.getBoolPref("privacy.trackingprotection.socialtracking.enabled"),
+              fingerprinters: Services.prefs.getBoolPref("privacy.trackingprotection.fingerprinting.enabled"),
+              cookies: Services.prefs.getIntPref("network.cookie.cookieBehavior"),
+            };
+            """
+        )
+        self.assertEqual(effective, {"category": "strict", "trackers": True, "social": True, "fingerprinters": True, "cookies": 5})
         # HTTPS-Only is a default too; the other test classes turn it off for localhost.
         self.assertTrue(self.js("return Services.prefs.getDefaultBranch('').getBoolPref('dom.security.https_only_mode');"))
 

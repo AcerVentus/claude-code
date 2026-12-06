@@ -6,8 +6,8 @@
  * The list of Spaces, shared by every window.
  *
  * A Space is a named set of tabs with its own colour and icon. It can also be
- * "isolated": its tabs then open in a Firefox container of their own, so cookies and
- * logins in that Space are kept apart from the rest.
+ * "isolated": its new tabs then open in a Firefox container of their own, so cookies
+ * and site data in that Space are kept apart from the rest. Saved passwords are not.
  *
  * The list is stored as JSON in the pref ventus.spaces.list. Which Space each tab is in
  * is stored with the tab by the session store (see VentusWindow).

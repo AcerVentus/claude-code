@@ -5,8 +5,8 @@
 /**
  * Tells the user when a newer Ventus build has been published.
  *
- * Ventus does not use Mozilla's update servers, which only serve Firefox. Instead it
- * asks the release feed of the Ventus repository (ventus.update.url, a GitHub
+ * Ventus is not updated from Mozilla's update servers, which only serve Firefox.
+ * Instead it asks the release feed of the Ventus repository (ventus.update.url, a GitHub
  * "list releases" API address) once a day and compares the newest Ventus release in
  * it with this build (ventus.build.version, set when the browser is built). Nothing is
  * downloaded or installed here: the notice links to the release page.
@@ -28,16 +28,16 @@ const CHECK_INTERVAL_S = 24 * 60 * 60;
 const RETRY_INTERVAL_MS = 60 * 60 * 1000;
 const STARTUP_DELAY_MS = 30 * 1000;
 
-/** Ventus releases are tagged "ventus-v153.8.0-2". The repository may hold other tags. */
+/** Ventus releases are tagged "ventus-v153.8.0esr". The repository may hold other tags. */
 const TAG_PREFIX = "ventus-v";
 
 /**
- * Ventus versions look like "153.8.0-2": the Firefox version it is built from (without
- * the "esr" suffix), then a build number that restarts at 1 for each Firefox version.
+ * A Ventus version is Mozilla's number for the Firefox release it is built from:
+ * "153.8.0esr". A later Ventus build of the same Firefox release is "153.8.0esr-2".
  */
 export function parseVersion(text) {
-  const match = /^v?(\d+(?:\.\d+){1,3})(?:esr)?-(\d{1,6})$/.exec(String(text ?? "").trim());
-  return match ? { firefox: match[1], build: Number(match[2]) } : null;
+  const match = /^v?(\d+(?:\.\d+){1,3})(?:esr)?(?:-(\d{1,6}))?$/.exec(String(text ?? "").trim());
+  return match ? { firefox: match[1], build: Number(match[2] ?? 1) } : null;
 }
 
 /** Negative, zero or positive, like a sort comparator. Unparseable versions sort first. */
@@ -70,7 +70,7 @@ export function packageEnding() {
  * { version, url }, or null. With a package ending, only releases that have such a
  * package count.
  */
-export function newestRelease(releases, ending = null) {
+export function newestRelease(releases, ending = null, pages = null) {
   let newest = null;
   for (const release of Array.isArray(releases) ? releases : []) {
     const tag = String(release?.tag_name ?? "");
@@ -82,7 +82,7 @@ export function newestRelease(releases, ending = null) {
       continue;
     }
     const version = tag.slice(TAG_PREFIX.length);
-    const url = safeReleaseUrl(release.html_url);
+    const url = safeReleaseUrl(release.html_url, pages);
     if (parseVersion(version) && url && (!newest || compareVersions(version, newest.version) > 0)) {
       newest = { version, url };
     }
@@ -90,11 +90,29 @@ export function newestRelease(releases, ending = null) {
   return newest;
 }
 
-/** A release page is only ever opened on GitHub, whatever the feed says. */
-function safeReleaseUrl(url) {
+/**
+ * Where the release pages of a feed's repository are: for the feed
+ * https://api.github.com/repos/owner/name/releases, https://github.com/owner/name/releases/tag/.
+ */
+export function releasePages(feed) {
+  const match = /^https:\/\/api\.github\.com\/repos\/([\w.-]+\/[\w.-]+)\/releases(?:[?\/]|$)/.exec(String(feed ?? ""));
+  return match ? `https://github.com/${match[1]}/releases/tag/` : null;
+}
+
+/**
+ * The only page the update notice opens is a release page on GitHub, and when the
+ * repository is known, one of that repository, whatever the feed says.
+ */
+function safeReleaseUrl(url, pages = null) {
   try {
     const parsed = new URL(url);
-    return parsed.protocol == "https:" && parsed.hostname == "github.com" ? parsed.href : null;
+    if (parsed.protocol != "https:" || parsed.hostname != "github.com" || parsed.username || parsed.password) {
+      return null;
+    }
+    if (pages && !parsed.href.toLowerCase().startsWith(pages.toLowerCase())) {
+      return null;
+    }
+    return parsed.href;
   } catch (error) {
     return null;
   }
@@ -117,8 +135,9 @@ export const VentusUpdates = {
     // Show a release found on an earlier run straight away.
     try {
       const found = JSON.parse(Services.prefs.getStringPref(PREF_LAST_FOUND, "null"));
-      if (found && compareVersions(found.version, current) > 0 && safeReleaseUrl(found.url)) {
-        this.available = { version: String(found.version), url: safeReleaseUrl(found.url) };
+      const url = safeReleaseUrl(found?.url, releasePages(Services.prefs.getStringPref(PREF_URL, "")));
+      if (found && compareVersions(found.version, current) > 0 && url) {
+        this.available = { version: String(found.version), url };
       }
     } catch (error) {
       // Ignore a damaged pref; the next check rewrites it.
@@ -154,7 +173,7 @@ export const VentusUpdates = {
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-      const newest = newestRelease(await response.json(), packageEnding());
+      const newest = newestRelease(await response.json(), packageEnding(), releasePages(feed));
       if (newest && compareVersions(newest.version, current) > 0) {
         this.available = newest;
         Services.prefs.setStringPref(PREF_LAST_FOUND, JSON.stringify(this.available));

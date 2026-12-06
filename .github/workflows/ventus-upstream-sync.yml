@@ -41,6 +41,10 @@ jobs:
       ref: ${{ steps.release.outputs.ref }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          # The steps below download and run a lot of code (the Firefox source and its
+          # tests). None of them gets the token that can write to this repository.
+          persist-credentials: false
 
       - name: Look for a newer release
         id: bump
@@ -51,14 +55,20 @@ jobs:
         run: ventus-browser/scripts/verify.sh "$RUNNER_TEMP/ventus"
 
       - name: Move to it
-        id: push
         if: steps.bump.outputs.updated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Committed through GitHub's API rather than with git push: the token is used
+        # for this one request and never reaches git's configuration or hooks in a
+        # checkout that the check above has just worked in. The request names the
+        # version of the file it replaces, so it fails if main has moved meanwhile.
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add ventus-browser/upstream.json
-          git commit --file "$RUNNER_TEMP/message"
-          git push origin HEAD:main
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/ventus-browser/upstream.json" \
+            -f branch=main \
+            -f message="$(cat "$RUNNER_TEMP/message")" \
+            -f content="$(base64 -w0 ventus-browser/upstream.json)" \
+            -f sha="$(git rev-parse HEAD:ventus-browser/upstream.json)" \
+            --jq '"Committed " + .commit.sha'
 
       - name: Is this version released?
         id: release
@@ -74,6 +84,9 @@ jobs:
       contents: write
       # For the build's test jobs, which read the build's packages.
       actions: read
+      # For the signed record of where each released package was built.
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/ventus-build.yml
     with:
       # main for a new release, the release's tag to complete one.

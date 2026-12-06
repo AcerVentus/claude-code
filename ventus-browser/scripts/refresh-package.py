@@ -2,17 +2,18 @@
 """Lay this checkout's interface files over an already compiled Ventus.
 
 Compiling Ventus takes an hour or more. Most changes are to the interface (the files
-under src/browser/components/ventus/content) or to the policies, and neither needs the
-compiler: the interface files sit in the build's browser/omni.ja archive and
-policies.json is a file next to it. This script replaces both in an unpacked build, so
-that a change can be tried on Windows and macOS in minutes.
+under src/browser/components/ventus/content), the default settings (prefs/ventus.js) or
+the policies, and none of those needs the compiler: the interface files and the
+settings sit in the build's browser/omni.ja archive and policies.json is a file next to
+it. This script replaces them in an unpacked build, so that a change can be tried on
+Windows and macOS in minutes.
 
     scripts/refresh-package.py /path/to/app
 
 where /path/to/app is the directory that holds application.ini: the unpacked "ventus"
 folder on Windows, Ventus.app/Contents/Resources on macOS.
 
-It does not touch anything else. A change to prefs/, branding/, the build options, the
+It does not touch anything else. A change to branding/, the build options, the
 category entries in ventus.manifest or the Firefox version needs a real build
 (scripts/build.sh). On macOS, sign the app again afterwards (scripts/package-macos.sh
 does both when VENTUS_REFRESH=1).
@@ -31,7 +32,11 @@ import sys
 import zipfile
 import zlib
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import integrate  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+PREFS = "defaults/preferences/firefox.js"
 CONTENT = ROOT / "src/browser/components/ventus/content"
 MARKER = "content/ventus/VentusGlue.sys.mjs"
 
@@ -71,8 +76,23 @@ def read_archive(path: pathlib.Path) -> list[tuple[str, bytes]]:
     return entries
 
 
-def refresh_interface(omni: pathlib.Path) -> int:
+def refresh_prefs(text: str, block: str) -> str:
+    """
+    Replace the settings Ventus appended to Firefox's defaults with this checkout's.
+    A build from before the block had a first line to find keeps its old block; the new
+    one goes after it, and later lines win.
+    """
+    start = text.find(integrate.PREFS_START)
+    if start >= 0:
+        text = text[:start]
+    return text.rstrip("\n") + "\n" + block
+
+
+def refresh_interface(omni: pathlib.Path, prefs_block: str) -> int:
     entries = read_archive(omni)
+    if sum(name == PREFS for name, _ in entries) != 1:
+        raise SystemExit(f"{omni}: expected one {PREFS}")
+    entries = [(name, refresh_prefs(body.decode("utf-8"), prefs_block).encode("utf-8") if name == PREFS else body) for name, body in entries]
     markers = [name for name, _ in entries if name.endswith(MARKER)]
     if len(markers) != 1:
         raise SystemExit(f"{omni}: expected one {MARKER}, found {markers or 'none'}. Is this a Ventus build?")
@@ -110,10 +130,12 @@ def main() -> None:
     if built != pinned:
         sys.exit(f"{app} is built from Firefox {built}, but this checkout is pinned to {pinned}. Build it again with scripts/build.sh.")
 
-    count = refresh_interface(app / "browser" / "omni.ja")
+    pin = json.loads((ROOT / "upstream.json").read_text(encoding="utf-8"))
+    brand = json.loads((ROOT / "brand.json").read_text(encoding="utf-8"))
+    count = refresh_interface(app / "browser" / "omni.ja", integrate.prefs_block(brand, pin))
     (app / "distribution").mkdir(exist_ok=True)
     shutil.copyfile(ROOT / "policies/policies.json", app / "distribution" / "policies.json")
-    print(f"Refreshed {count} interface files and policies.json in {app}")
+    print(f"Refreshed {count} interface files, the default settings and policies.json in {app}")
 
 
 if __name__ == "__main__":

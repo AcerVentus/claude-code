@@ -23,6 +23,8 @@
   --ventus-toolbox-height: 84px;
   --ventus-gap: 8px;
   --ventus-radius: 10px;
+  /* Where the page begins: past the sidebar, or at the window's edge when it is put away. */
+  --ventus-page-start: var(--ventus-sidebar-width);
   /* Space above the page card. Windows and Linux need room for the caption buttons. */
   --ventus-top-gap: var(--ventus-gap);
   --ventus-window-controls-width: 0px;
@@ -642,6 +644,8 @@
 }
 
 :root[ventus]:is([ventus-sidebar="collapsed"], [inFullscreen]):not([inDOMFullscreen]) {
+  --ventus-page-start: 0px;
+
   #ventus-hotzone {
     display: block;
   }
@@ -726,10 +730,12 @@
 
 :root[ventus] #urlbar[breakout]:is([breakout-extend], [ventus-new-tab]) {
   position: fixed !important;
-  inset-block-start: 18vh !important;
-  inset-inline-start: 50% !important;
+  /* In the middle of the page, a quarter of the way down: where the eye already is,
+   * with room below for the suggestions. */
+  inset-block-start: clamp(72px, 24vh, 260px) !important;
+  inset-inline-start: calc(var(--ventus-page-start) + (100vw - var(--ventus-page-start)) / 2) !important;
   translate: -50% 0;
-  width: min(720px, calc(100vw - 48px)) !important;
+  width: min(720px, calc(100vw - var(--ventus-page-start) - 48px)) !important;
   /* Firefox only lets the field grow while its suggestions are open. New Tab floats it
    * even when there is nothing to suggest yet. */
   height: auto !important;

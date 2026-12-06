@@ -22,9 +22,10 @@ rounded card.
   Favorites, then the tabs of the current Space, with the Space switcher at the bottom.
 - **Favorites.** Pinned tabs, drawn as a grid of tiles. They are the same in every Space.
 - **Spaces.** Named sets of tabs, each with its own colour and icon, which tint the
-  whole window. Switching Space swaps the tab list. A Space can be *isolated*: its tabs
-  then open in a container of their own, so the logins in a "Work" Space stay apart
-  from the ones in "Home".
+  whole window. Switching Space swaps the tab list. A Space can be *isolated*: new tabs
+  in it then open in a container of their own, so its cookies and site data, and with
+  them the accounts you are signed in to, stay apart from the ones in other Spaces.
+  Saved passwords, history and bookmarks are shared by every Space.
 - **Pinned and today's tabs.** Tabs above the divider are pinned in their Space and
   stay. Tabs below it are today's: new tabs open at the top, *Clear* closes them all,
   and tabs you have not looked at for a week are closed for you (they stay in History
@@ -57,29 +58,81 @@ back.
 Ventus starts from Firefox's security and changes these defaults
 ([`prefs/ventus.js`](prefs/ventus.js), [`policies/policies.json`](policies/policies.json)):
 
-- **Tracking protection** is set to Strict, with Global Privacy Control on and
-  tracking parameters stripped from links.
+- **Tracking protection** is switched to Strict the first time Ventus runs (trackers,
+  fingerprinting scripts, cross-site cookies and tracking parameters in links are
+  blocked), with Global Privacy Control on.
 - **HTTPS-Only mode** is on: Ventus asks before loading a page without encryption.
+- **Encrypted DNS.** The names of the sites you visit are looked up over HTTPS (DNS
+  over HTTPS, Firefox's *Increased Protection*, through the resolver Cloudflare runs
+  under Mozilla's privacy terms) instead of in the clear. If that fails, Ventus falls
+  back to your network's DNS. Change or turn it off under Settings › Privacy &
+  Security › DNS over HTTPS.
 - **uBlock Origin** is installed on first run, from Mozilla's add-on site. Its button
   is in the Extensions panel (the puzzle piece).
-- **Telemetry, studies and crash reports** to Mozilla are off, and so are sponsored
-  shortcuts and suggestions.
+- **Nothing is reported.** Telemetry, studies, remote experiments and crash reports
+  to Mozilla are off, and so are sponsored shortcuts, sponsored and online
+  suggestions, and the weather and stories on the new tab page.
+- **What you type stays here until you press Return.** Search suggestions, which
+  send each keystroke in the address field to the search engine, are off, and Ventus
+  makes no connections to links you have not clicked.
 - **Extensions must be signed** by Mozilla. This is compiled in and cannot be turned off.
-- Stricter TLS (no insecure renegotiation, certificate pinning enforced, revocation
-  checked with CRLite), no speculative connections to links you have not clicked,
-  scripts disabled in PDFs, and punycode shown for look-alike domain names.
-- Websites see the same browser name as in Firefox, so using Ventus does not make
-  you easier to tell apart.
+- **Less left on disk.** Cookies and what you typed into forms are not written into
+  the file that restores your tabs after a restart.
+- No insecure TLS renegotiation, certificate pinning enforced, scripts disabled in
+  PDFs, punycode shown for look-alike domain names, and debugging of the browser
+  itself, or from another program or machine, is switched off. Revoked certificates are
+  recognised from a list Firefox downloads (CRLite), so Ventus does not ask the
+  certificate's issuer about each site you visit.
+- On macOS the app is signed with the hardened runtime, as Firefox is: another program
+  cannot load its own code into Ventus or attach to it as a debugger.
+- Websites see the same browser name and version as in Firefox.
 
-All of these are defaults, not locks, except extension signing.
+These are defaults you can change in Settings, with three exceptions: extension
+signing is compiled in, and telemetry, studies and Firefox's own updater are switched
+off by policy.
+
+**Passwords.** Ventus adds no code that reads, stores or sends passwords, form data,
+cookies or the content of pages. The password manager and Sync are Firefox's own,
+unchanged, and Sync encrypts your data on your machine before it is uploaded. One
+thing worth doing yourself: set a *Primary Password* (Settings › Privacy & Security).
+Without one, saved passwords are stored on disk in a way any program running under
+your account can undo; with one, they are encrypted with it.
+
+### What Ventus connects to by itself
+
+Left alone on a new profile, Ventus contacts these services and no others, all over
+HTTPS:
+
+| Service | Why |
+| --- | --- |
+| Mozilla, Remote Settings | Lists of revoked certificates, blocked add-ons and trackers |
+| Mozilla, add-on site | Installing uBlock Origin and keeping extensions up to date |
+| Mozilla, push service | Notifications from sites you have allowed to send them |
+| Mozilla, Cisco and Google, once | The OpenH264 video codec (video calls) and the Widevine component (Netflix, Spotify and the like) |
+| Cloudflare | DNS over HTTPS |
+| GitHub | The daily check for a new Ventus release. It sends nothing about you or your installation |
+| uBlock Origin's list hosts | Its filter lists |
+| Google Safe Browsing | Only in a build that was given a key (see below) |
+
+[`tests/network_audit.py`](tests/network_audit.py) checks this on every build, on
+Windows and on both kinds of Mac: it runs Ventus behind a recording proxy and fails
+if the browser sends anything unencrypted, contacts a telemetry, experiment or
+advertising host, or contacts any host that is not on the list.
+[`tests/test_addons.py`](tests/test_addons.py) checks there that uBlock Origin
+installs, is signed and blocks, that extensions install from addons.mozilla.org, and
+that an unsigned extension is refused.
 
 What Ventus does **not** have, compared with Firefox:
 
 - **Signed installers.** The builds are not signed with a Windows code-signing
   certificate or notarised by Apple; both cost money and need an identity. Windows
   SmartScreen and macOS Gatekeeper therefore warn the first time you open Ventus (the
-  release notes say how to proceed). Compare your download with `SHA256SUMS` in the
-  release.
+  release notes say how to proceed). What a download does carry is a signed record,
+  kept by GitHub, that it was built by this repository's build workflow and from
+  which commit: `gh attestation verify <file> --repo AcerVentus/claude-code` checks
+  it. That shows the file is the one built here from the published source; it is not
+  a substitute for a publisher's signature. `SHA256SUMS` in the release only tells
+  you the download arrived whole.
 - **Google Safe Browsing**, unless you add a key. Firefox's phishing and malware
   warnings use a Google API key that belongs to Mozilla. To turn them on, create a
   Safe Browsing API key in Google Cloud and save it as the repository secret
@@ -97,6 +150,12 @@ the SHA-512 of its source archive. Ventus follows Firefox's Extended Support Rel
 (`"channel": "esr"`), which gets every security fix but changes its interface only
 once a year, so the Ventus interface rarely needs adjusting. Set the channel to
 `"release"` to follow the regular four-weekly releases instead.
+
+Ventus carries the version number of the Firefox release it is built from: Ventus
+153.8.0esr is Firefox 153.8.0esr with the Ventus interface, on every platform, so the
+number alone tells you which of Mozilla's security fixes you have. A second Ventus
+release on the same Firefox (`scripts/upstream.py bump-build`) gets a suffix:
+153.8.0esr-2.
 
 Every day, [`ventus-upstream-sync.yml`](../.github/workflows/ventus-upstream-sync.yml):
 
@@ -187,17 +246,18 @@ VENTUS_BINARY=/tmp/ventus-dev/overlay/firefox python3 -m unittest -v tests/test_
 
 `scripts/verify.sh <workdir>` runs everything that can be checked without a build.
 
-To try a change in a compiled Ventus without compiling again, lay the interface files
-and policies over an unpacked build (the folder that holds `application.ini`):
+To try a change in a compiled Ventus without compiling again, lay the interface files,
+default settings and policies over an unpacked build (the folder that holds
+`application.ini`):
 
 ```bash
 python3 scripts/refresh-package.py /path/to/unpacked/ventus
 ```
 
 The *Ventus package tests* workflow does this on every push that changes the
-interface, the policies or the tests: it takes the newest packages built on the
-branch, refreshes them and runs the tests on Windows and on Intel and Apple silicon
-Macs. That takes minutes. A change to prefs, branding or build options needs a real
+interface, the settings, the policies or the tests: it takes the newest packages built
+on the branch, refreshes them and runs the tests on Windows and on Intel and Apple
+silicon Macs. That takes minutes. A change to branding or build options needs a real
 build, which the *Ventus build* workflow starts by itself.
 
 | Path | What it is |

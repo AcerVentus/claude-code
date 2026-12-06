@@ -88,7 +88,13 @@ def add_component(tree: pathlib.Path) -> None:
     replace_once(tree / "browser/components/moz.build", '    "urlbar",\n', '    "urlbar",\n    "ventus",\n')
 
 
-def add_prefs(tree: pathlib.Path, brand: dict, pin: dict) -> None:
+# The first line of the block below as it ends up in a compiled build, where comments
+# are gone. scripts/refresh-package.py looks for it to replace the block.
+PREFS_START = 'pref("ventus.prefs.start", true);'
+
+
+def prefs_block(brand: dict, pin: dict) -> str:
+    """Everything Ventus appends to Firefox's default prefs."""
     prefs = read(ROOT / "prefs/ventus.js")
     # firefox.js goes through Mozilla's preprocessor, which reads a leading "#" as a
     # directive.
@@ -101,6 +107,7 @@ def add_prefs(tree: pathlib.Path, brand: dict, pin: dict) -> None:
         "// ---------------------------------------------------------------------------",
         "// Ventus. Appended by scripts/integrate.py; later lines win over earlier ones.",
         "// ---------------------------------------------------------------------------",
+        PREFS_START,
         prefs.rstrip("\n"),
         "",
         "// This build.",
@@ -109,9 +116,13 @@ def add_prefs(tree: pathlib.Path, brand: dict, pin: dict) -> None:
         f'pref("ventus.update.url", {js_string(releases)});',
         "",
     ]
+    return "\n".join(block)
+
+
+def add_prefs(tree: pathlib.Path, brand: dict, pin: dict) -> None:
     path = tree / "browser/app/profile/firefox.js"
     text = read(path)
-    path.write_text(text.rstrip("\n") + "\n" + "\n".join(block), encoding="utf-8")
+    path.write_text(text.rstrip("\n") + "\n" + prefs_block(brand, pin), encoding="utf-8")
 
 
 def add_policies(tree: pathlib.Path) -> None:

@@ -66,11 +66,19 @@ case "$target" in
   macos-x64) rust_target=x86_64-apple-darwin ;;
   *) rust_target= ;;
 esac
+rustup_version=1.29.3
+rustup_sha256=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
 export RUSTUP_HOME="${RUSTUP_HOME:-$work/rustup}" CARGO_HOME="${CARGO_HOME:-$work/cargo}"
 if [[ ! -x "$CARGO_HOME/bin/rustup" ]]; then
+  # A fixed release of Rust's installer, checked against the hash recorded here, so
+  # that what installs the compiler is the same program every time.
   curl --proto '=https' --tlsv1.2 --silent --show-error --fail --retry 4 \
-    --output "$work/rustup-init.sh" https://sh.rustup.rs
-  sh "$work/rustup-init.sh" -y --no-modify-path --profile minimal --default-toolchain none
+    --output "$work/rustup-init" \
+    "https://static.rust-lang.org/rustup/archive/$rustup_version/x86_64-unknown-linux-gnu/rustup-init"
+  echo "$rustup_sha256  $work/rustup-init" | sha256sum --check --quiet
+  chmod +x "$work/rustup-init"
+  "$work/rustup-init" -y --no-modify-path --profile minimal --default-toolchain none
+  rm -f "$work/rustup-init"
 fi
 export PATH="$CARGO_HOME/bin:$PATH"
 rustup toolchain install "$rust_version" --profile minimal ${rust_target:+--target "$rust_target"}
