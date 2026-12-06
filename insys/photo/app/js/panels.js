@@ -97,6 +97,7 @@ export function renderToolOptions() {
       range.addEventListener('input', () => set(Number(range.value), range));
       num.addEventListener('input', () => { if (num.value !== '' && Number.isFinite(Number(num.value))) set(Number(num.value), num); });
       num.addEventListener('change', () => set(Number(num.value) || it.min, null));
+      num.addEventListener('keydown', (e) => { if (e.key === 'Enter') num.blur(); }); // Enter hands the keyboard back to the picture
       kids.push(h('label', { class: 'opt' }, h('span', {}, it.label), range, h('span', { class: 'numbox' }, num, it.unit ? h('i', {}, it.unit) : null)));
     } else if (it.type === 'bool') {
       const c = h('input', { type: 'checkbox', checked: !!o[it.key], name: `opt-${it.key}` });

@@ -294,7 +294,7 @@ async function run(id, source = 'ui') {
   if (!a || isBusy()) return;
   // the same command can arrive from the keyboard and from the system menu at once: do it one time
   const now = performance.now();
-  if (lastRun.id === id && lastRun.source !== source && now - lastRun.t < 150) return;
+  if (lastRun.id === id && lastRun.source !== source && source !== 'ui' && lastRun.source !== 'ui' && now - lastRun.t < 150) return;
   lastRun = { id, t: now, source };
   if (dialogOpen() && id !== 'save-and-close') return;
   const d = app.doc;
@@ -346,10 +346,13 @@ function comboOf(e) {
   if (e.code === 'Equal') key = '='; else if (e.code === 'Minus') key = '-'; else if (e.code === 'BracketLeft') key = '['; else if (e.code === 'BracketRight') key = ']';
   return `${e.ctrlKey || e.metaKey ? 'mod+' : ''}${e.shiftKey ? 'shift+' : ''}${e.altKey ? 'alt+' : ''}${key}`;
 }
+const TEXT_KEYS = new Set(['mod+z', 'mod+shift+z', 'mod+y', 'mod+a', 'mod+c', 'mod+x', 'mod+v', 'mod+shift+v', 'mod+backspace', 'mod+delete']);
 const typingIn = (el) => el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || (el.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'color', 'button'].includes(el.type)));
 function initKeys() {
   window.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || dialogOpen() || menuOpen() || typingIn(e.target)) return;
+    if (e.defaultPrevented || dialogOpen() || menuOpen()) return;
+    // in a text or number box the keys that edit text stay with the box; other shortcuts (Ctrl+D, Ctrl+S, ...) still work
+    if (typingIn(e.target)) { const c = comboOf(e); if (!c.startsWith('mod+') || TEXT_KEYS.has(c)) return; }
     if (e.key === ' ' && !e.ctrlKey && !e.metaKey) { if (e.target.tagName !== 'BUTTON' || e.target.closest('#viewHost')) { e.preventDefault(); if (!space) { space = true; updateCursor(); view.request(); } } return; }
     const combo = comboOf(e), t = tools[app.tool];
     if (app.doc && !app.busyPanel && !isBusy() && t.onKey && t.onKey(e)) { e.preventDefault(); return; }

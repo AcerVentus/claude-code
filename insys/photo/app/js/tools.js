@@ -7,7 +7,7 @@ import * as sel from './core/selection.js';
 import { Bitmap, Mask, cropMask, multiply, translate, rotation, scaling, applyMatrix, contentBounds, intersect } from './core/pixels.js';
 import { eraseThroughMask } from './core/paint.js';
 import { blurMask } from './core/filters.js';
-import { flatten } from './core/render.js';
+import { flatten, colorAt } from './core/render.js';
 import { bitmapToCanvas } from './view.js';
 import { renderText, renderShape } from './draw.js';
 import { openTextPanel } from './dialogs.js';
@@ -85,6 +85,11 @@ function brushTool(id, label, hint, extra = {}) {
         app.cloneSource = { x: Math.round(p.x), y: Math.round(p.y) }; app.cloneOffset = null;
         toast('Source set. Now paint where the copy should go.');
         view().request();
+        return;
+      }
+      if ((id === 'brush' || id === 'pencil') && e.altKey) { // Alt and click: take the colour under the pointer and go on painting with it
+        const c = colorAt(d, p.x, p.y);
+        if (c && c[3] > 0) app.setColor('fg', c);
         return;
       }
       const settings = { tool: id, size: o.size, hardness: (o.hardness ?? 100) / 100, opacity: (o.opacity ?? 100) / 100, flow: (o.flow ?? 100) / 100, color: app.fg, pressureSize: e.pointerType === 'pen', pressure: e.pressure || 1 };
@@ -237,13 +242,13 @@ tools.transform = {
     for (const h of this.handles()) { const s = v.toScreen(h[0], h[1]); handle(ctx, s.x, s.y); }
   },
   apply() {
-    const m = this.matrix(), d = doc();
+    const m = this.matrix(), d = doc(), layer = this.layer;
     this.finish();
     if (Math.abs(m[0] - 1) < 1e-9 && Math.abs(m[3] - 1) < 1e-9 && Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9 && Math.abs(m[4]) < 1e-9 && Math.abs(m[5]) < 1e-9) return;
     // a plain move in whole pixels keeps every pixel exactly as it is
     const pure = Math.abs(m[0] - 1) < 1e-9 && Math.abs(m[3] - 1) < 1e-9 && Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9;
     const mm = pure ? [1, 0, 0, 1, Math.round(m[4]), Math.round(m[5])] : m;
-    app.guard(() => (pure && !d.selection ? ops.moveLayerBy(d, this.layer.id, mm[4], mm[5]) : ops.transformLayer(d, mm, { smooth: !pure })));
+    app.guard(() => (pure && !d.selection ? ops.moveLayerBy(d, layer.id, mm[4], mm[5]) : ops.transformLayer(d, mm, { smooth: !pure })));
   },
   finish() {
     const v = view();
@@ -480,19 +485,18 @@ Object.assign(tools, {
   eyedropper: {
     id: 'eyedropper', label: 'Eyedropper', key: 'i', cursor: 'crosshair', hint: 'Click a colour in the picture to paint with it. Alt and click sets the background colour.',
     pick(e, p) {
-      const d = doc(), v = view(), x = Math.floor(p.x), y = Math.floor(p.y);
+      const d = doc(), x = Math.floor(p.x), y = Math.floor(p.y);
       if (x < 0 || y < 0 || x >= d.w || y >= d.h) return;
-      let c;
-      if (app.opts.eyedropper.sampleAll || !d.active || !d.active.bmp) { v.sync(); v.compose(); c = v.compCtx.getImageData(x, y, 1, 1).data; }
-      else { const l = d.active, lx = x - l.x, ly = y - l.y; c = lx >= 0 && ly >= 0 && lx < l.bmp.w && ly < l.bmp.h ? l.bmp.pixel(lx, ly) : [0, 0, 0, 0]; }
-      if (c[3] === 0) return;
+      // the exact colour as it would be saved, not what the screen happened to round it to
+      const c = app.opts.eyedropper.sampleAll || !d.active || !d.active.bmp ? colorAt(d, x, y) : colorAt(d, x, y, d.active);
+      if (!c || c[3] === 0) return;
       app.setColor(e.altKey ? 'bg' : 'fg', c);
     },
     down(e, p) { this.on = true; this.pick(e, p); },
     move(e, p) { if (this.on) this.pick(e, p); },
     up() { this.on = false; },
   },
-  brush: { ...brushTool('brush', 'Brush', 'Drag to paint with the painting colour. Shift and click draws a straight line from the last point. [ and ] change the size.'), key: 'b' },
+  brush: { ...brushTool('brush', 'Brush', 'Drag to paint with the painting colour. Shift and click draws a straight line from the last point. Alt and click picks a colour. [ and ] change the size.'), key: 'b' },
   pencil: { ...brushTool('pencil', 'Pencil', 'Drag to draw hard-edged lines. Shift and click draws a straight line from the last point.'), key: 'b' },
   eraser: { ...brushTool('eraser', 'Eraser', 'Drag to rub out pixels of the layer, so that the layers underneath show.'), key: 'e' },
   bucket: {
