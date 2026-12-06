@@ -1,0 +1,53 @@
+{
+  "name": "insys-pdf-reader",
+  "productName": "InSys PDF Reader",
+  "version": "1.0.0",
+  "description": "InSys PDF Reader: view, edit, comment on, sign and compress PDF files on your own computer.",
+  "author": "InSys",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "postinstall": "node scripts/vendor.mjs",
+    "vendor": "node scripts/vendor.mjs",
+    "start": "electron .",
+    "serve": "node scripts/serve.mjs",
+    "test": "node --test tests/",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
+    "node-forge": "^1.4.4",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "build": {
+    "appId": "com.insys.pdfreader",
+    "productName": "InSys PDF Reader",
+    "artifactName": "InSys-PDF-Reader-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "app/**/*", "!app/vendor/**/*.map", "!node_modules/**/*"],
+    "asar": true,
+    "fileAssociations": [
+      { "ext": "pdf", "name": "PDF Document", "role": "Editor", "mimeType": "application/pdf" }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }, { "target": "zip", "arch": ["arm64", "x64"] }],
+      "icon": "build/icon.icns",
+      "identity": null
+    },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
+      "icon": "build/icon.ico"
+    },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true },
+    "portable": { "artifactName": "InSys-PDF-Reader-${version}-portable.${ext}" },
+    "linux": { "target": ["AppImage"], "category": "Office", "icon": "build/icon.png" }
+  }
+}
