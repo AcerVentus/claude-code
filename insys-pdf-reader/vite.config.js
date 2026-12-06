@@ -16,6 +16,11 @@ function pdfjsAssets() {
       for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
         fs.cpSync(path.join(from, dir), path.join(to, dir), { recursive: true });
       }
+      // Icons pdf.js shows for note-style comments that have no drawing of their own.
+      fs.mkdirSync(path.join(to, 'images'), { recursive: true });
+      for (const f of fs.readdirSync(path.join(from, 'web', 'images'))) {
+        if (f.startsWith('annotation-')) fs.copyFileSync(path.join(from, 'web', 'images', f), path.join(to, 'images', f));
+      }
     },
   };
 }

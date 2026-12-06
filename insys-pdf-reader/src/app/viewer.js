@@ -144,7 +144,7 @@ export class PageView {
           linkService: this.viewer.opts.linkService, annotationStorage: this.viewer.pdf.annotationStorage,
         });
         await layer.render({
-          annotations, imageResourcesPath: '', renderForms: true, downloadManager: null,
+          annotations, imageResourcesPath: './pdfjs/images/', renderForms: true, downloadManager: null,
           enableScripting: false, enableAnnotationEditing: false, hasJSActions: false, fieldObjects: null,
         });
         this.annotLayer = layer;

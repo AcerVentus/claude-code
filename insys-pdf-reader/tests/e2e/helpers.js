@@ -49,6 +49,7 @@ export async function launch(browser, url, { viewport = { width: 1400, height: 9
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack || e.message}`));
+  page.on('response', (r) => { if (r.status() >= 400) errors.push(`http ${r.status()}: ${r.url()}`); });
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${m.type()}: ${m.text()}`); });
   // Force the plain file-input and download paths, which Playwright can drive.
   await page.addInitScript(() => { delete window.showOpenFilePicker; delete window.showSaveFilePicker; });

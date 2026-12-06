@@ -155,6 +155,10 @@ test('merging the same form twice renames clashing fields', async () => {
   const out = await mergePdfs([{ bytes: RICH, name: 'a.pdf' }, { bytes: RICH, name: 'b.pdf' }]);
   const f = facts(out);
   assert.equal(f.pages, 8);
+  assert.deepEqual(f.outline.map((n) => [n.title, n.page, n.children.length]), [['a.pdf', 0, 5], ['b.pdf', 4, 5]], 'one bookmark per source file');
+  const plain = await mergePdfs([{ bytes: await makePdf({ pages: 2 }), name: 'x' }, { bytes: await makePdf({ pages: 1 }), name: 'y' }]);
+  assert.deepEqual(facts(plain).outline.map((n) => [n.title, n.page]), [['x', 0], ['y', 2]]);
+  assert.equal(qpdfCheck(plain), '');
   assert.deepEqual(f.fields.map((x) => x.name).sort(), ['choice', 'choice_2', 'name1', 'name1_2', 'name2', 'name2_2', 'name3', 'name3_2', 'name4', 'name4_2']);
   assert.equal(qpdfCheck(out), '');
 });

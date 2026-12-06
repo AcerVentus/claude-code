@@ -306,7 +306,7 @@ function fieldNames(doc) {
  * Insert pages of another PDF at position `at`. Links between the inserted
  * pages, their form fields and bookmarks are carried over.
  */
-export async function insertPdf(bytes, at, otherBytes, { pages: which = null, bookmarkTitle = null } = {}) {
+export async function insertPdf(bytes, at, otherBytes, { pages: which = null, bookmarkTitle = null, bookmarkAlways = false } = {}) {
   const doc = await loadDoc(bytes);
   const src = await loadDoc(otherBytes);
   const ctx = doc.context;
@@ -387,8 +387,8 @@ export async function insertPdf(bytes, at, otherBytes, { pages: which = null, bo
   }
 
   // Bookmarks of the inserted document.
-  const srcOutline = readOutline(src);
-  if (srcOutline && srcOutline.length) {
+  const srcOutline = readOutline(src) || [];
+  if (srcOutline.length || (bookmarkTitle && bookmarkAlways)) {
     const copyItem = (it) => {
       const d = ctx.obj({});
       for (const key of ['Title', 'Dest', 'A', 'C', 'F', 'Count']) {
@@ -419,7 +419,7 @@ export async function insertPdf(bytes, at, otherBytes, { pages: which = null, bo
     };
     if (dead.size) prune(top);
     let added = top;
-    if (bookmarkTitle && top.length) {
+    if (bookmarkTitle && (top.length || bookmarkAlways)) {
       const first = newPages[0].ref;
       const parent = ctx.obj({ Title: textString(bookmarkTitle), Dest: [first, 'Fit'] });
       added = [{ dict: parent, ref: null, children: top }];
@@ -439,9 +439,16 @@ export async function insertPdf(bytes, at, otherBytes, { pages: which = null, bo
 export async function mergePdfs(list) {
   if (!list.length) throw new PdfError('Nothing to merge.', 'merge');
   let out = list[0].bytes;
+  if (list.length > 1 && list[0].name) {
+    // One bookmark per source file; the file's own bookmarks move underneath it.
+    const doc = await loadDoc(out);
+    const parent = doc.context.obj({ Title: textString(list[0].name), Dest: [doc.getPage(0).ref, 'Fit'] });
+    writeOutline(doc, [{ dict: parent, ref: null, children: readOutline(doc) || [] }]);
+    out = await saveDoc(doc);
+  }
   for (let i = 1; i < list.length; i++) {
     const n = (await loadDoc(out)).getPageCount();
-    out = await insertPdf(out, n, list[i].bytes, { bookmarkTitle: list[i].name || null });
+    out = await insertPdf(out, n, list[i].bytes, { bookmarkTitle: list[i].name || null, bookmarkAlways: true });
   }
   return out;
 }
