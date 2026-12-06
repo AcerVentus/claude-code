@@ -22,7 +22,11 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.brownie.hydration",
-      "edgeToEdgeEnabled": true
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -35,17 +39,21 @@
       [
         "expo-notifications",
         {
-          "color": "#1FC1D9"
+          "color": "#1FC1D9",
+          "enableRemoteNotifications": false
         }
       ],
-      "expo-splash-screen"
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#3AA6E8"
+        }
+      ]
     ],
     "scheme": "brownie",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#3AA6E8"
-    },
     "experiments": {
       "typedRoutes": false
     }

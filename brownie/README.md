@@ -49,6 +49,27 @@ aren't, run `npx expo start --tunnel`.
 Everything works in Expo Go, including tilt, haptics and local
 notifications. No development build is needed.
 
+## Install the ready-made apps
+
+Every push that changes `brownie/` runs
+[`.github/workflows/brownie-apps.yml`](../.github/workflows/brownie-apps.yml).
+It builds both apps and walks through every screen on an Android 14 emulator
+and an iPhone simulator ([`.maestro/smoke.yaml`](.maestro/smoke.yaml)). When
+everything passes, it publishes the files as the `brownie-v<version>`
+pre-release on the repository's Releases page.
+
+- **Android:** open the release on your phone and tap `Brownie-<version>.apk`.
+  If Android asks, allow installs from your browser or Files app. The APK is
+  signed with the project's standard debug key: fine for installing directly,
+  not for Google Play.
+- **iPhone:** Apple only runs apps signed for an Apple ID, so
+  `Brownie-<version>-unsigned.ipa` must be signed before it installs. On a Mac
+  or Windows PC, open it in [Sideloadly](https://sideloadly.io) or
+  [AltStore](https://altstore.io), sign in with your Apple ID and install to
+  your connected iPhone. A free Apple ID's signature lasts 7 days, then you
+  sign it again. With a Mac you can also run `npx expo run:ios --device
+  --configuration Release` and pick your team in Xcode.
+
 ## Build store apps (EAS)
 
 ```bash

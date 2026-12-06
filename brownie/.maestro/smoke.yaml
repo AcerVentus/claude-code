@@ -1,0 +1,81 @@
+# Walks through the whole app on a real Android emulator or iPhone simulator:
+# the five onboarding screens, logging a drink, Home and Settings. Run by
+# .github/workflows/brownie-apps.yml with Maestro (https://maestro.dev).
+appId: com.brownie.hydration
+---
+- launchApp:
+    clearState: true
+    permissions:
+      notifications: allow
+
+# 01 Welcome
+- extendedWaitUntil:
+    visible:
+      id: get-started
+    timeout: 90000
+- waitForAnimationToEnd
+- takeScreenshot: 01-welcome
+- tapOn:
+    id: get-started
+
+# 02 First sip: pick 350ml and pour it in.
+- extendedWaitUntil:
+    visible:
+      id: add-drink
+    timeout: 20000
+- tapOn: "350ml"
+- waitForAnimationToEnd
+- takeScreenshot: 02-first-sip
+- tapOn:
+    id: add-drink
+
+# 03 Reminders: turn them on (schedules the real daily notifications).
+- extendedWaitUntil:
+    visible:
+      id: remind-me
+    timeout: 20000
+- takeScreenshot: 03-reminders
+- tapOn:
+    id: remind-me
+- tapOn:
+    text: "Allow"
+    optional: true
+
+# 04 Your goal
+- extendedWaitUntil:
+    visible:
+      id: goal-continue
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: 04-goal
+- tapOn:
+    id: goal-continue
+
+# 05 Home: the 350ml from the first sip is logged.
+- extendedWaitUntil:
+    visible: "Develop healthy daily habits.*"
+    timeout: 20000
+- assertVisible: "350ml"
+- assertVisible: "Hydration · 18% of your goal"
+- waitForAnimationToEnd
+- takeScreenshot: 05-home
+
+# Pour a coffee from Home.
+- tapOn: "Add Coffee"
+- extendedWaitUntil:
+    visible:
+      id: add-drink
+    timeout: 20000
+- takeScreenshot: 06-pour-coffee
+- tapOn:
+    id: add-drink
+- extendedWaitUntil:
+    visible: "Develop healthy daily habits.*"
+    timeout: 20000
+# Water 350ml plus coffee 240ml at 80% hydration.
+- assertVisible: "542ml"
+
+# Settings sheet
+- tapOn: "Settings"
+- waitForAnimationToEnd
+- takeScreenshot: 07-settings

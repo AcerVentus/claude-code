@@ -1,0 +1,408 @@
+name: "Brownie apps"
+
+# Builds the Brownie app (brownie/) for Android and iOS on real Linux and macOS
+# machines, runs each build through the whole app on an Android emulator and
+# an iPhone simulator (brownie/.maestro/smoke.yaml), and, when everything
+# passes, publishes the Android APK and the unsigned iPhone IPA as a GitHub
+# pre-release. This workflow does not call Claude.
+on:
+  push:
+    paths:
+      - "brownie/**"
+      - ".github/workflows/brownie-apps.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brownie-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_NO_TELEMETRY: "1"
+  MAESTRO_CLI_NO_ANALYTICS: "1"
+  MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+        working-directory: brownie
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      # Expo needs Node 22.13 or newer. Use the machine's own Node if it is
+      # new enough, otherwise the newest Node 22 or 24 the runner has cached.
+      - name: Use Node 22 or newer
+        run: |
+          ok() { "$1/node" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit((a===22&&b>=13)||(a===24&&b>=3)||a>=26?0:1)' 2>/dev/null; }
+          dir="$(dirname "$(command -v node)")"
+          if ! ok "$dir"; then
+            dir="$(ls -d "$RUNNER_TOOL_CACHE"/node/2[24].*/*/bin 2>/dev/null | sort -V | tail -1)"
+            [ -n "$dir" ] && ok "$dir" || { echo "::error::No Node 22.13+ on this runner"; exit 1; }
+            echo "$dir" >> "$GITHUB_PATH"
+          fi
+          "$dir/node" --version
+
+      - name: Read the version number
+        run: |
+          version="$(node -p "require('./app.json').expo.version")"
+          case "$version" in '' | *[!0-9.]*) echo "::error::Unexpected version: $version"; exit 1 ;; esac
+          echo "BROWNIE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Type-check and run the unit tests
+        run: |
+          npm run typecheck
+          npm test -- --ci
+
+      - name: Generate the Android project
+        run: npx expo prebuild --platform android --no-install
+
+      # Release build, signed with the project's standard debug key, so it
+      # installs on any phone. 64-bit and 32-bit ARM for phones, x86_64 for the
+      # emulator below.
+      - name: Build the APK
+        working-directory: brownie/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g/' gradle.properties
+          ./gradlew --no-daemon --console=plain assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64 > "$RUNNER_TEMP/android-build.log" 2>&1 \
+            || { tail -n 120 "$RUNNER_TEMP/android-build.log"; exit 1; }
+          tail -n 5 "$RUNNER_TEMP/android-build.log"
+
+      - name: Check the APK
+        run: |
+          mkdir -p out
+          apk="out/Brownie-$BROWNIE_VERSION.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/aapt2" dump badging "$apk" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label|uses-permission|native-code):"
+          "$tools/aapt2" dump badging "$apk" | grep -q "^package: name='com.brownie.hydration'"
+          "$tools/apksigner" verify --print-certs "$apk" | head -n 3
+          ls -la "$apk"
+          (cd out && sha256sum "Brownie-$BROWNIE_VERSION.apk" > "Brownie-$BROWNIE_VERSION.apk.sha256")
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: brownie-android
+          path: brownie/out/
+          if-no-files-found: error
+
+      # Everything below runs the APK above on an Android 14 emulator.
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start an Android 14 emulator
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-34;default;x86_64"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+          (yes || true) | timeout 600 "$sdk/sdkmanager" --install "$image" emulator platform-tools > /dev/null
+          echo no | timeout 120 "$sdk/avdmanager" create avd --force --name brownie --package "$image" --device pixel_6
+          nohup emulator -avd brownie -memory 4096 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 90); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+            sleep 5
+          done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] || { tail -n 80 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r') is up"
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Walk through the app on the emulator
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          adb install -r -g "out/Brownie-$BROWNIE_VERSION.apk"
+          adb logcat -c
+          shots="$RUNNER_TEMP/screens/android"
+          mkdir -p "$shots"
+          flow="$PWD/.maestro/smoke.yaml"
+          status=0
+          (cd "$shots" && maestro test --test-output-dir "$RUNNER_TEMP/maestro-android" "$flow") > "$RUNNER_TEMP/android-test.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/android-test.log"
+          adb logcat -d -b crash > "$RUNNER_TEMP/android-crash.log" || true
+          adb logcat -d -s ReactNativeJS:V > "$RUNNER_TEMP/android-js.log" || true
+          if grep -q "Process: com.brownie.hydration" "$RUNNER_TEMP/android-crash.log"; then echo "::error::The app crashed"; cat "$RUNNER_TEMP/android-crash.log"; status=1; fi
+          find "$RUNNER_TEMP/maestro-android" -name "*.png" -exec cp {} "$shots/" \; 2>/dev/null || true
+          exit $status
+
+      - name: Upload the emulator screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: brownie-android-screens
+          path: ${{ runner.temp }}/screens/
+          if-no-files-found: ignore
+
+      # Puts the end of each log on the run's summary, so a failure can be
+      # read without downloading anything.
+      - name: Report what failed
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.log; do
+            [ -s "$f" ] || continue
+            body="$( { grep -E -i "error|failed|exception|assert" "$f" | tail -n 40; echo "----- last lines -----"; tail -n 40 "$f"; } | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=$(basename "$f")::$body"
+          done
+
+  ios-device:
+    name: iPhone app (unsigned IPA)
+    runs-on: macos-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+        working-directory: brownie
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - name: Use Node 22 or newer
+        run: |
+          ok() { "$1/node" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit((a===22&&b>=13)||(a===24&&b>=3)||a>=26?0:1)' 2>/dev/null; }
+          dir="$(dirname "$(command -v node)")"
+          if ! ok "$dir"; then
+            dir="$(ls -d "$RUNNER_TOOL_CACHE"/node/2[24].*/*/bin 2>/dev/null | sort -V | tail -1)"
+            [ -n "$dir" ] && ok "$dir" || { echo "::error::No Node 22.13+ on this runner"; exit 1; }
+            echo "$dir" >> "$GITHUB_PATH"
+          fi
+          "$dir/node" --version
+
+      - name: Use the newest Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | grep -v -i -E 'beta|release_candidate|_rc' | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Read the version number
+        run: |
+          version="$(node -p "require('./app.json').expo.version")"
+          case "$version" in '' | *[!0-9.]*) echo "::error::Unexpected version: $version"; exit 1 ;; esac
+          echo "BROWNIE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate the iOS project
+        run: npx expo prebuild --platform ios > "$RUNNER_TEMP/ios-prebuild.log" 2>&1 || { tail -n 120 "$RUNNER_TEMP/ios-prebuild.log"; exit 1; }
+
+      # Apple only lets an iPhone run apps signed for it, and signing needs the
+      # Apple ID of whoever installs the app. So this builds the app unsigned,
+      # for a signing tool such as Sideloadly or AltStore to finish.
+      - name: Build the app for real iPhones (unsigned)
+        run: |
+          xcodebuild -workspace ios/Brownie.xcworkspace -scheme Brownie -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1 \
+            || { grep -E "error:|BUILD FAILED" "$RUNNER_TEMP/ios-build.log" | tail -n 60; tail -n 60 "$RUNNER_TEMP/ios-build.log"; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/ios-build.log"
+
+      - name: Package and check the IPA
+        run: |
+          app=build/Build/Products/Release-iphoneos/Brownie.app
+          lipo -archs "$app/Brownie"
+          test -f "$app/main.jsbundle"
+          plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
+          echo "id=$(plist CFBundleIdentifier) version=$(plist CFBundleShortVersionString) build=$(plist CFBundleVersion) minimum iOS=$(plist MinimumOSVersion)"
+          [ "$(plist CFBundleIdentifier)" = "com.brownie.hydration" ]
+          [ "$(plist CFBundleShortVersionString)" = "$BROWNIE_VERSION" ]
+          mkdir -p out/Payload
+          cp -R "$app" out/Payload/
+          (cd out && zip -qry "Brownie-$BROWNIE_VERSION-unsigned.ipa" Payload && rm -rf Payload)
+          (cd out && shasum -a 256 "Brownie-$BROWNIE_VERSION-unsigned.ipa" > "Brownie-$BROWNIE_VERSION-unsigned.ipa.sha256")
+          ls -la out
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: brownie-ios
+          path: brownie/out/
+          if-no-files-found: error
+
+      - name: Report what failed
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.log; do
+            [ -s "$f" ] || continue
+            body="$( { grep -E "error:|error |FAILED|Error" "$f" | tail -n 40; echo "----- last lines -----"; tail -n 40 "$f"; } | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=$(basename "$f")::$body"
+          done
+
+  ios-simulator:
+    name: iPhone simulator walkthrough
+    runs-on: macos-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+        working-directory: brownie
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - name: Use Node 22 or newer
+        run: |
+          ok() { "$1/node" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit((a===22&&b>=13)||(a===24&&b>=3)||a>=26?0:1)' 2>/dev/null; }
+          dir="$(dirname "$(command -v node)")"
+          if ! ok "$dir"; then
+            dir="$(ls -d "$RUNNER_TOOL_CACHE"/node/2[24].*/*/bin 2>/dev/null | sort -V | tail -1)"
+            [ -n "$dir" ] && ok "$dir" || { echo "::error::No Node 22.13+ on this runner"; exit 1; }
+            echo "$dir" >> "$GITHUB_PATH"
+          fi
+          "$dir/node" --version
+
+      - name: Use the newest Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | grep -v -i -E 'beta|release_candidate|_rc' | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate the iOS project
+        run: npx expo prebuild --platform ios > "$RUNNER_TEMP/ios-prebuild.log" 2>&1 || { tail -n 120 "$RUNNER_TEMP/ios-prebuild.log"; exit 1; }
+
+      # The same Release build as the IPA, for the simulator.
+      - name: Build the app for the iPhone simulator
+        run: |
+          xcodebuild -workspace ios/Brownie.xcworkspace -scheme Brownie -configuration Release \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO build > "$RUNNER_TEMP/ios-sim-build.log" 2>&1 \
+            || { grep -E "error:|BUILD FAILED" "$RUNNER_TEMP/ios-sim-build.log" | tail -n 60; tail -n 60 "$RUNNER_TEMP/ios-sim-build.log"; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/ios-sim-build.log"
+
+      - name: Start an iPhone simulator
+        run: |
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)["devices"]
+          best = None
+          for runtime, devices in data.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              version = (int(m.group(1)), int(m.group(2)))
+              for d in devices:
+                  if re.fullmatch(r"iPhone \d+( Pro)?", d["name"]):
+                      key = (version, d["name"])
+                      if best is None or key > best[0]:
+                          best = (key, d["udid"])
+          print(best[1] if best else "")
+          ')"
+          [ -n "$udid" ] || { xcrun simctl list devices available; echo "::error::No iPhone simulator"; exit 1; }
+          xcrun simctl list devices | grep "$udid"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Walk through the app on the simulator
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_arm64:-${JAVA_HOME_17_X64:-$JAVA_HOME}}"
+          xcrun simctl install "$SIM_UDID" build/Build/Products/Release-iphonesimulator/Brownie.app
+          shots="$RUNNER_TEMP/screens/ios"
+          mkdir -p "$shots"
+          flow="$PWD/.maestro/smoke.yaml"
+          status=0
+          (cd "$shots" && maestro --device "$SIM_UDID" test --test-output-dir "$RUNNER_TEMP/maestro-ios" "$flow") > "$RUNNER_TEMP/ios-test.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/ios-test.log"
+          crashes="$(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i brownie || true)"
+          if [ -n "$crashes" ]; then echo "::error::The app crashed: $crashes"; status=1; fi
+          find "$RUNNER_TEMP/maestro-ios" -name "*.png" -exec cp {} "$shots/" \; 2>/dev/null || true
+          exit $status
+
+      - name: Upload the simulator screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: brownie-ios-screens
+          path: ${{ runner.temp }}/screens/
+          if-no-files-found: ignore
+
+      - name: Report what failed
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.log; do
+            [ -s "$f" ] || continue
+            body="$( { grep -E "error:|error |FAILED|Error|Assert" "$f" | tail -n 40; echo "----- last lines -----"; tail -n 40 "$f"; } | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=$(basename "$f")::$body"
+          done
+
+  release:
+    name: Publish the pre-release
+    needs: [android, ios-device, ios-simulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Collect the builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p files screens
+          gh run download "$GITHUB_RUN_ID" -n brownie-android -D files
+          gh run download "$GITHUB_RUN_ID" -n brownie-ios -D files
+          gh run download "$GITHUB_RUN_ID" -n brownie-android-screens -D screens || true
+          gh run download "$GITHUB_RUN_ID" -n brownie-ios-screens -D screens || true
+          version="$(ls files/Brownie-*.apk | sed -E 's/.*Brownie-([0-9.]+)\.apk/\1/')"
+          echo "BROWNIE_VERSION=$version" >> "$GITHUB_ENV"
+          (cd screens && zip -qr "../files/Brownie-$version-screenshots.zip" .) || true
+          ls -la files
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="brownie-v$BROWNIE_VERSION"
+          cat > notes.md <<EOF
+          Brownie $BROWNIE_VERSION, a capybara water tracker. Built from ${GITHUB_SHA::7} and walked through on an Android 14 emulator and an iPhone simulator before publishing (screenshots in the zip).
+
+          **Android:** open this page on your phone, tap \`Brownie-$BROWNIE_VERSION.apk\`, then open the download. If Android asks, allow installs from your browser or Files app.
+
+          **iPhone:** Apple only runs apps signed for an Apple ID, so \`Brownie-$BROWNIE_VERSION-unsigned.ipa\` must be signed on a Mac or PC with Sideloadly or AltStore and your Apple ID. A free Apple ID's signature lasts 7 days. For TestFlight or the App Store you need an Apple Developer account; see brownie/README.md.
+
+          The \`.sha256\` files hold each file's checksum.
+          EOF
+          gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" files/* --target "$GITHUB_SHA" --prerelease \
+            --title "Brownie $BROWNIE_VERSION" --notes-file notes.md
