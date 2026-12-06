@@ -1,0 +1,38 @@
+export const colors = {
+  teal: '#1FC1D9',
+  tealDark: '#0FA3BB',
+  tealSoft: '#E3F8FB',
+  ink: '#1D2433',
+  inkSoft: '#6B7280',
+  inkFaint: '#A3A9B5',
+  line: '#EEF0F3',
+  card: '#F5F6F8',
+  white: '#FFFFFF',
+  black: '#14161C',
+  cream: '#FFF1DA',
+  creamInk: '#B4691F',
+  brown: '#6E3F22',
+  silhouette: '#E7E8EC',
+  pool: '#3AA6E8',
+  poolDeep: '#2386D6',
+  poolFloor: '#16508F',
+  goalBg: '#1FC1D9',
+  goalRow: 'rgba(255,255,255,0.22)',
+  // character palette
+  fur: '#E89E5B',
+  furShade: '#D3833F',
+  furLight: '#F4BC82',
+  snout: '#B87447',
+  outline: '#4A2614',
+  blush: '#F38B7C',
+  donut: '#F28DBE',
+  donutShade: '#DE6FA6',
+  dough: '#F2C27B',
+};
+
+export const fonts = {
+  semibold: 'Nunito_600SemiBold',
+  bold: 'Nunito_700Bold',
+  extrabold: 'Nunito_800ExtraBold',
+  black: 'Nunito_900Black',
+};
