@@ -13,10 +13,11 @@ export function SexIcon({ size = 20, color = '#fff' }: P) {
 }
 
 export function WeightIcon({ size = 20, color = '#fff' }: P) {
+  // A kettlebell: round, solid body under a looped handle.
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.2} strokeLinejoin="round">
-      <Path d="M7.5 10.5 C7 3.5 17 3.5 16.5 10.5" strokeLinecap="round" />
-      <Path d="M6 10 H18 L19.5 18 A2 2 0 0 1 17.5 20.5 H6.5 A2 2 0 0 1 4.5 18 Z" />
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M7.6 11 C5.6 6 7.4 3 12 3 C16.6 3 18.4 6 16.4 11" />
+      <Path d="M5 15.2 A7 7 0 0 1 19 15.2 C19 18 17.6 20 16.2 21 H7.8 C6.4 20 5 18 5 15.2 Z" fill={color} />
     </Svg>
   );
 }

@@ -15,6 +15,7 @@ export function SheetHeader({ title }: { title: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close"
+        testID={`close-${title.toLowerCase().replace(/\s+/g, '-')}`}
         hitSlop={12}
         onPress={() => {
           tap();

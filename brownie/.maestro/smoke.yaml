@@ -75,7 +75,43 @@ appId: com.brownie.hydration
 # Water 350ml plus coffee 240ml at 80% hydration.
 - assertVisible: "542ml"
 
-# Settings sheet
+# The three sheets: Settings, Beverages (opened from Settings) and Challenges.
 - tapOn: "Settings"
+- extendedWaitUntil:
+    visible:
+      id: close-settings
+    timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "Smart reminders"
 - takeScreenshot: 07-settings
+- tapOn: "Add or edit beverages"
+- extendedWaitUntil:
+    visible:
+      id: close-beverages
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "Green tea"
+- takeScreenshot: 08-beverages
+- tapOn:
+    id: close-beverages
+- extendedWaitUntil:
+    visible:
+      id: close-settings
+    timeout: 10000
+- tapOn:
+    id: close-settings
+- extendedWaitUntil:
+    visible: "3 healthy challenges"
+    timeout: 10000
+- tapOn: "3 healthy challenges"
+- extendedWaitUntil:
+    visible:
+      id: close-healthy-challenges
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: 09-challenges
+- tapOn:
+    id: close-healthy-challenges
+- extendedWaitUntil:
+    visible: "Develop healthy daily habits.*"
+    timeout: 10000
