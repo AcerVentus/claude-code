@@ -3,9 +3,11 @@
 
     scripts/make-branding.py
 
-The icon is a rounded square with a violet-to-coral gradient and a white "V". It is
-drawn here rather than kept as artwork so that the PNG, ICO, ICNS and SVG versions all
-come from the same few numbers. The output is committed; the build only copies it.
+Ventus is Latin for wind. The icon is a "V" drawn as a gust: one stroke that comes down,
+turns, and is carried off to the right, with two shorter streams beside it, in a
+mint-to-violet gradient on a midnight-blue tile. It is drawn here rather than kept as
+artwork so that the PNG, ICO, ICNS and SVG versions all come from the same few numbers.
+The output is committed; the build only copies it.
 
 Needs Pillow.
 """
@@ -13,6 +15,7 @@ Needs Pillow.
 from __future__ import annotations
 
 import pathlib
+import re
 import sys
 
 from PIL import Image, ImageDraw
@@ -20,13 +23,58 @@ from PIL import Image, ImageDraw
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "branding"
 
-# Geometry, as fractions of the icon's side.
-CORNER = 0.225
-TOP_COLOR = (124, 92, 255)  # violet
-BOTTOM_COLOR = (255, 122, 144)  # coral
-MARK = [(0.285, 0.33), (0.5, 0.70), (0.715, 0.33)]
-MARK_WIDTH = 0.125
+# Everything below is in the units of a 512 x 512 canvas.
+UNITS = 512
+CORNER = 115
+TILE = [(0.0, (42, 31, 110)), (1.0, (18, 13, 51))]  # top left to bottom right
+# The gradient of the strokes runs along this line, from mint through blue to violet.
+MARK_LINE = ((100, 150), (450, 300))
+MARK = [(0.0, (94, 242, 214)), (0.55, (111, 168, 255)), (1.0, (197, 139, 255))]
+# (width, opacity, path). Paths use absolute M and C only; ends and joints are round.
+STROKES = [
+    (38, 1.0, "M96,186 C136,250 176,318 212,360 C230,380 256,378 268,354 C292,304 314,248 346,200 C372,162 418,142 452,150"),
+    (38, 0.6, "M176,172 C200,214 222,254 244,288"),
+    (38, 0.6, "M384,240 C400,232 420,228 440,228"),
+]
+# At 24 pixels and below there is room for the gust alone, drawn heavier.
+SMALL_STROKES = [(54, 1.0, STROKES[0][2])]
+SMALL = 24
 SUPERSAMPLE = 4
+
+
+def flatten(path: str, steps: int = 160) -> list[tuple[float, float]]:
+    """Points along a path of cubic curves, close together."""
+    numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", path)]
+    if re.sub(r"[-\d.,\s]", "", path).strip("C") != "M" or (len(numbers) - 2) % 6:
+        raise ValueError(f"only M followed by C segments is understood: {path}")
+    points = [(numbers[0], numbers[1])]
+    for i in range(2, len(numbers), 6):
+        (x0, y0), (x1, y1, x2, y2, x3, y3) = points[-1], numbers[i : i + 6]
+        for step in range(1, steps + 1):
+            t = step / steps
+            a, b, c, d = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t**2, t**3
+            points.append((a * x0 + b * x1 + c * x2 + d * x3, a * y0 + b * y1 + c * y2 + d * y3))
+    return points
+
+
+def gradient(side: int, line, stops) -> Image.Image:
+    """A side x side picture of a linear gradient along a line given in canvas units."""
+    (x1, y1), (x2, y2) = line
+    dx, dy = x2 - x1, y2 - y1
+    length = dx * dx + dy * dy
+    small = 128  # a gradient is smooth, so it is worked out small and enlarged
+    picture = Image.new("RGB", (small, small))
+    pixels = picture.load()
+    for row in range(small):
+        for column in range(small):
+            x, y = (column + 0.5) * UNITS / small, (row + 0.5) * UNITS / small
+            t = min(1.0, max(0.0, ((x - x1) * dx + (y - y1) * dy) / length))
+            for (start, first), (end, second) in zip(stops, stops[1:]):
+                if t <= end:
+                    part = (t - start) / (end - start)
+                    pixels[column, row] = tuple(round(a + (b - a) * part) for a, b in zip(first, second))
+                    break
+    return picture.resize((side, side), Image.BICUBIC)
 
 
 def draw_icon(size: int, inset: float = 0.0) -> Image.Image:
@@ -37,48 +85,54 @@ def draw_icon(size: int, inset: float = 0.0) -> Image.Image:
     big = size * SUPERSAMPLE
     margin = round(big * inset)
     side = big - 2 * margin
+    scale = side / UNITS
 
-    # A top-left to bottom-right gradient: one diagonal line per step.
-    gradient = Image.new("RGB", (side, side))
-    pen = ImageDraw.Draw(gradient)
-    for step in range(2 * side):
-        t = step / (2 * side - 1)
-        color = tuple(round(a + (b - a) * t) for a, b in zip(TOP_COLOR, BOTTOM_COLOR))
-        pen.line([(step, 0), (0, step)], fill=color, width=2)
+    tile = gradient(side, ((0, 0), (UNITS, UNITS)), TILE)
+    colour = gradient(side, MARK_LINE, MARK)
+    for width, opacity, path in SMALL_STROKES if size <= SMALL else STROKES:
+        mask = Image.new("L", (side, side), 0)
+        pen = ImageDraw.Draw(mask)
+        # A round brush pressed down all along the path: smooth sides and round ends.
+        radius = width * scale / 2
+        for x, y in flatten(path):
+            pen.ellipse([x * scale - radius, y * scale - radius, x * scale + radius, y * scale + radius], fill=255)
+        tile.paste(colour, (0, 0), mask.point(lambda value: round(value * opacity)))
 
-    mask = Image.new("L", (side, side), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, side - 1, side - 1], radius=round(side * CORNER), fill=255)
-
-    pen = ImageDraw.Draw(gradient)
-    points = [(x * side, y * side) for x, y in MARK]
-    width = round(side * MARK_WIDTH)
-    pen.line(points, fill="white", width=width, joint="curve")
-    for x, y in points:  # round caps, and a clean joint
-        pen.ellipse([x - width / 2, y - width / 2, x + width / 2, y + width / 2], fill="white")
-
+    shape = Image.new("L", (side, side), 0)
+    ImageDraw.Draw(shape).rounded_rectangle([0, 0, side - 1, side - 1], radius=round(CORNER * scale), fill=255)
     icon = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    icon.paste(gradient, (margin, margin), mask)
+    icon.paste(tile, (margin, margin), shape)
     return icon.resize((size, size), Image.LANCZOS)
 
 
 def svg_icon() -> str:
-    def rgb(color):
-        return "#%02x%02x%02x" % color
+    def stops(colours):
+        return "\n".join(
+            f'      <stop offset="{offset:g}" stop-color="#{"%02x%02x%02x" % colour}"/>' for offset, colour in colours
+        )
 
-    points = " ".join(f"{x * 512:g},{y * 512:g}" for x, y in MARK)
+    (x1, y1), (x2, y2) = MARK_LINE
+    strokes = "\n".join(
+        f'    <path stroke-width="{width}" d="{path}"' + (f' opacity="{opacity:g}"' if opacity < 1 else "") + "/>"
+        for width, opacity, path in STROKES
+    )
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!-- This Source Code Form is subject to the terms of the Mozilla Public
    - License, v. 2.0. If a copy of the MPL was not distributed with this
    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="{UNITS}" height="{UNITS}" viewBox="0 0 {UNITS} {UNITS}">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="{rgb(TOP_COLOR)}"/>
-      <stop offset="1" stop-color="{rgb(BOTTOM_COLOR)}"/>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+{stops(TILE)}
+    </linearGradient>
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}">
+{stops(MARK)}
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="{CORNER * 512:g}" fill="url(#g)"/>
-  <polyline points="{points}" fill="none" stroke="#fff" stroke-width="{MARK_WIDTH * 512:g}" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect width="{UNITS}" height="{UNITS}" rx="{CORNER}" fill="url(#tile)"/>
+  <g fill="none" stroke="url(#mark)" stroke-linecap="round" stroke-linejoin="round">
+{strokes}
+  </g>
 </svg>
 """
 
