@@ -49,7 +49,7 @@ export class Editor {
     const cell = sheet.cell(r, c);
     const st = sheet.styleAt(r, c);
     const current = cell && cell.f !== undefined ? `=${cell.f}` : editText(this.wb.valueAt(sheet, r, c), st.fmt);
-    // text a percent-formatted cell: typing 5 means 5%
+    // in an empty cell with a percent format, typing 5 means 5%
     let value = text === null ? current : text;
     if (text !== null && /^[0-9.]$/.test(text) && st.fmt && /%/.test(st.fmt) && !cell) value = `${text}%`;
     this.active = true;
@@ -165,7 +165,7 @@ export class Editor {
   pointMove(dr, dc, extend) {
     const sheet = this.wb.sheet;
     let p = this.pointAt;
-    if (!p || p.sheet !== sheet || !this.span) { const a = sheet === this.cell.sheet ? this.cell : this.grid.sel.active; p = { sheet, r: a.r, c: a.c, r0: a.r, c0: a.c }; if (extend) { /* start from the edited cell */ } }
+    if (!p || p.sheet !== sheet || !this.span) { const a = sheet === this.cell.sheet ? this.cell : this.grid.sel.active; p = { sheet, r: a.r, c: a.c, r0: a.r, c0: a.c }; }
     p.r = Math.max(0, Math.min(MAX_ROWS - 1, p.r + dr)); p.c = Math.max(0, Math.min(MAX_COLS - 1, p.c + dc));
     if (!extend) { p.r0 = p.r; p.c0 = p.c; }
     this.pointAt = p;

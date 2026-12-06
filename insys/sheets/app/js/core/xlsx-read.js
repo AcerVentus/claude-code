@@ -412,7 +412,7 @@ function readSheet(pkg, path, sheet, ctx) {
     if (!ranges.length || !a.type || a.type === 'none') continue;
     const f1 = kid(dv, 'formula1'), f2 = kid(dv, 'formula2');
     sheet.validations.push({
-      ranges, type: a.type, op: a.operator || 'between', f1: f1 ? formulaFromFile(f1.text) : '', f2: f2 ? formulaFromFile(f2.text) : undefined,
+      ranges, type: a.type, op: a.type === 'list' || a.type === 'custom' ? undefined : a.operator || 'between', f1: f1 ? formulaFromFile(f1.text) : '', f2: f2 ? formulaFromFile(f2.text) : undefined,
       allowBlank: on(a.allowBlank), dropdown: !on(a.showDropDown), errorStyle: a.errorStyle || 'stop', errorTitle: a.errorTitle || '', error: a.error || '',
       promptTitle: a.promptTitle || '', prompt: a.prompt || '', showError: a.showErrorMessage === undefined ? false : on(a.showErrorMessage), showPrompt: on(a.showInputMessage),
     });

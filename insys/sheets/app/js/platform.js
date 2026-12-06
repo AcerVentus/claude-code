@@ -41,12 +41,13 @@ export function download(name, data, type = 'application/octet-stream') {
 /**
  * Save bytes. With `path` the file is overwritten in place (desktop only);
  * otherwise the user is asked where to save. Returns { path, name } or null.
+ * An export (`recent: false`) is not put in the list of recent files.
  */
-export async function saveFile({ data, path = null, defaultName = 'Book1.xlsx', kind = 'xlsx', title } = {}) {
+export async function saveFile({ data, path = null, defaultName = 'Book1.xlsx', kind = 'xlsx', title, recent = true } = {}) {
   if (native) {
     const target = path ? { path, name: path.split(/[\\/]/).pop() } : await native.saveDialog({ defaultPath: defaultName, kind, title });
     if (!target) return null;
-    await native.writeFile(target.path, data);
+    await native.writeFile(target.path, data, { recent });
     return target;
   }
   download(defaultName, data, MIME[kind]);

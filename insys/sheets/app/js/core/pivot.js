@@ -157,7 +157,7 @@ export function computePivot(wb, sheet, pivot) {
     v.fmt = undefined;
     if (v.agg === 'count' || v.agg === 'countNums' || v.agg === 'distinct') continue;
     for (let r = src.r1 + 1; r <= Math.min(src.r2, src.r1 + 200); r++) if (typeof wb.valueAt(src.sheet, r, v.c) === 'number') { const f = src.sheet.styleAt(r, v.c).fmt; v.fmt = f && !isDateFormat(f) ? f : undefined; break; }
-    if (v.show) v.fmt = '0.0%';
+    if (v.show) v.fmt = '0.00%';
   }
   const valueName = (v) => v.name || `${AGG_LABEL.get(v.agg)} of ${fields[v.c - src.c1]}`;
 

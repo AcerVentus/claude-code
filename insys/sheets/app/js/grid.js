@@ -831,7 +831,7 @@ export class Grid {
       for (let k = m ? m.c1 : c; k <= (m ? m.c2 : c); k++) width += s.colWidth(k);
       const z = this.zoom;
       const n = st.wrap ? this.wrapLines(this.fontFor(st), text, Math.max(8, (width - 2 * PAD) * z)).length : text.split('\n').length;
-      best = Math.max(best, Math.round(n * Math.round(px * 1.25) + 4));
+      best = Math.max(best, Math.round(n * Math.round(px * 1.25) + 3));
     }
     return best > s.defRowH ? Math.min(600, best) : null;
   }

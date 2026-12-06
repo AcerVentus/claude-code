@@ -10,7 +10,9 @@ import { shiftFormula } from './core/formula.js';
 import { readXlsx, FileError } from './core/xlsx-read.js';
 import { writeXlsx } from './core/xlsx-write.js';
 import { readCsv, writeCsv, decodeText } from './core/csv.js';
-import { validationAt, isValid, validationMessage, listItems } from './core/rules.js';
+import { validationAt, isValid, validationMessage, listItems, condFormatAt } from './core/rules.js';
+import { chartData } from './core/chart.js';
+import { renderChart } from './chartview.js';
 import { pivotAt, refreshPivot, deletePivot } from './core/pivot.js';
 import { Grid } from './grid.js';
 import { Editor } from './editor.js';
@@ -330,15 +332,17 @@ async function openDialog() {
   await openFile(files[0]);
 }
 function bytesFor(kind) {
-  if (kind === 'csv') return new TextEncoder().encode(`﻿${writeCsv(wb(), sheet(), { delimiter: state.delimiter || ',' })}`);
+  if (kind === 'csv') return new TextEncoder().encode(`\ufeff${writeCsv(wb(), sheet(), { delimiter: state.delimiter || ',' })}`);
   return writeXlsx(wb());
 }
+/** A number format and nothing else. Reading a CSV file gives dates, percentages and the like one, and the values are saved in full without it. */
+const onlyNumberFormat = (st) => { const keys = Object.keys(st); return keys.length === 1 && keys[0] === 'fmt'; };
 async function save({ as = false, kind = state.kind } = {}) {
   if (!settle()) return false;
   if (kind === 'csv') {
     const book = wb(), s = sheet();
     const loses = book.sheets.length > 1 || s.charts.length || s.pivots.length || s.condFormats.length || s.validations.length || s.merges.length || book.names.size > 0
-      || s.rows.some((row) => row && row.some((cell) => cell && (cell.f !== undefined || cell.s)));
+      || s.rows.some((row) => row && row.some((cell) => cell && (cell.f !== undefined || (cell.s && !onlyNumberFormat(book.styles[cell.s])))));
     if (loses && !state.csvOk) {
       const answer = await dialog({
         title: 'Keep this as a CSV file?',
@@ -358,7 +362,6 @@ async function save({ as = false, kind = state.kind } = {}) {
       return saveFile({ data, path: !as && sameKind ? state.path : null, defaultName: `${base}.${kind === 'csv' ? 'csv' : 'xlsx'}`, kind, title: as ? 'Save as' : 'Save' });
     });
     if (!result) return false;
-    if (kind === 'csv' && !sameKind && as === 'export') { toast(`Exported ${result.name}.`, native && result.path ? { action: { label: 'Show in folder', fn: () => native.showInFolder(result.path) } } : {}); return true; }
     state.path = result.path; state.name = result.name; state.kind = kind;
     wb().dirty = false;
     refresh();
@@ -943,9 +946,6 @@ async function printSheet() {
   const g0 = isOneCell(range()) ? { r1: 0, c1: 0, r2: b.rows - 1, c2: b.cols - 1 } : ops.clipToUsed(book, s, range());
   const g = { r1: g0.r1, c1: g0.c1, r2: Math.min(g0.r2, g0.r1 + 4999), c2: Math.min(g0.c2, g0.c1 + 99) };
   if (g.r2 < g0.r2 || g.c2 < g0.c2) toast('Only the first 5,000 rows and 100 columns are printed.');
-  const { condFormatAt } = await import('./core/rules.js');
-  const { renderChart } = await import('./chartview.js');
-  const { chartData } = await import('./core/chart.js');
   const area = $('printArea');
   const table = h('table', { class: s.showGrid ? 'lines' : '' });
   const line = (x) => (x && x.style ? `${x.style === 'thick' ? 2 : x.style === 'medium' ? 1.5 : 1}px ${['dashed', 'dotted', 'double'].includes(x.style) ? x.style : 'solid'} ${x.color || '#000'}` : null);
@@ -1023,7 +1023,7 @@ function refreshPivots() {
 }
 async function about() {
   await dialog({ title: 'InSys Sheets', content: h('div', {},
-    h('p', {}, `Version ${app.version || '0.1.0'}. A spreadsheet for Mac and Windows, part of the InSys suite.`),
+    h('p', {}, `Version ${app.version || '1.0.0'}. A spreadsheet for Mac and Windows, part of the InSys suite.`),
     h('p', {}, `${FN_INFO.size} functions, pivot tables, charts, conditional formatting and data validation. Opens and saves Excel workbooks (.xlsx) and CSV files. Everything stays on this computer.`)) });
 }
 function shortcuts() {
@@ -1038,7 +1038,7 @@ Object.assign(app.actions, {
   new: async () => { if (native && native.newWindow && (wb().dirty || state.path)) { native.newWindow(); return; } if (await confirmDiscard()) newBook(); },
   open: openDialog,
   save: () => save(), 'save-as': () => save({ as: true, kind: 'xlsx' }),
-  'export-csv': async () => { if (!settle()) return; try { const base = state.name.replace(/\.[^.]+$/, ''); const r = await saveFile({ data: bytesFor('csv'), defaultName: `${base}${wb().sheets.length > 1 ? ` - ${sheet().name}` : ''}.csv`, kind: 'csv', title: 'Export this sheet as CSV' }); if (r) toast(`Exported ${r.name}.`); } catch (e) { toast(`Could not export: ${friendly(e)}`, { error: true }); } },
+  'export-csv': async () => { if (!settle()) return; try { const base = state.name.replace(/\.[^.]+$/, ''); const r = await saveFile({ data: bytesFor('csv'), defaultName: `${base}${wb().sheets.length > 1 ? ` - ${sheet().name}` : ''}.csv`, kind: 'csv', title: 'Export this sheet as CSV', recent: false }); if (r) toast(`Exported ${r.name}.`); } catch (e) { toast(`Could not export: ${friendly(e)}`, { error: true }); } },
   'save-and-close': async () => { if (await save()) native.closeNow(); },
   print: printSheet,
   undo: () => { if (isTyping() && !editor.active) document.execCommand('undo'); else if (editor.active) editor.cancel(); else if (wb().canUndo) wb().undo(); },
