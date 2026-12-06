@@ -162,3 +162,15 @@ test('desktop shell: open dialog, second window for another file, folder export,
   assert.ok(before_.equals(fs.readFileSync(path.join(work, 'third.pdf'))));
   await page.screenshot({ path: path.join(work, 'desktop.png') });
 });
+
+test('desktop shell: Ctrl+W closes the document, then the window', { skip }, async () => {
+  const page = await eapp.firstWindow();
+  await page.bringToFront();
+  await page.locator('.ix-viewer').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+w');
+  await page.waitForFunction(() => !window.__insys.store.doc);
+  assert.equal((await eapp.windows()).length, 1);
+  const closed = page.waitForEvent('close');
+  // The window can be gone before the key press reports back.
+  await Promise.all([closed, page.keyboard.press('Control+w').catch(() => {})]);
+});

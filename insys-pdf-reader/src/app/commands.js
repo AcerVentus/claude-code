@@ -378,7 +378,13 @@ function onKeyDown(e) {
     if (key === 'p') return run('file.print');
     if (key === 'f') return run('edit.find');
     if (key === 'g') return run(e.shiftKey ? 'edit.findPrev' : 'edit.findNext');
-    if (key === 'w' && platform.isDesktop) return run('file.close');
+    if (key === 'w' && platform.isDesktop) {
+      // Closes the document first; with nothing open it closes the window.
+      if (hasDoc()) return run('file.close');
+      e.preventDefault();
+      platform.shell.closeNow();
+      return undefined;
+    }
     if (typing) return undefined;
     if (key === 'z') return run(e.shiftKey ? 'edit.redo' : 'edit.undo');
     if (key === 'y') return run('edit.redo');
