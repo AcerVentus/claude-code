@@ -28,12 +28,12 @@ UBLOCK = "uBlock0@raymondhill.net"
 STORE = "https://addons.mozilla.org"
 # A small extension published by Mozilla itself, to install from the store.
 SECOND = {"id": "@testpilot-containers", "slug": "multi-account-containers"}
-# Addresses on the advertising and tracking hosts that every blocking list covers. The
-# paths are made up on purpose: for the well-known scripts on these hosts uBlock Origin
-# answers with a harmless stand-in instead of blocking, which a page cannot tell from
-# the real thing.
+# Addresses on tracking hosts that every blocking list covers. The paths are made up
+# on purpose: for the well-known scripts on such hosts, and for requests like these to
+# doubleclick.net, uBlock Origin answers with a harmless stand-in instead of blocking
+# (sites check for them to detect blockers), and a page cannot tell that from the real
+# thing.
 ADS = [
-    "https://ad.doubleclick.net/ventus-check",
     "https://www.google-analytics.com/ventus-check",
     "https://pixel.quantserve.com/ventus-check",
 ]

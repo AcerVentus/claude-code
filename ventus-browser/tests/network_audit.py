@@ -52,6 +52,7 @@ EXPECTED = {
     "update.googleapis.com": "the Widevine DRM component, for services such as Netflix",
     "www.google.com": "the Widevine DRM component, for services such as Netflix",
     "gvt1.com": "the Widevine DRM component, for services such as Netflix",
+    "dl.google.com": "the Widevine DRM component, for services such as Netflix",
     "addons.mozilla.org": "installing and updating uBlock Origin",
     "services.addons.mozilla.org": "add-on update checks",
     "versioncheck.addons.mozilla.org": "add-on update checks",
