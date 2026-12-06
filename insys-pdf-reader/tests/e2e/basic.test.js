@@ -1,10 +1,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { playwright, startServer, launch, assertClean, richPdf, facts, pdftotext, qpdfCheck } from './helpers.js';
+import { playwright, startServer, launch, launchBrowser, assertClean, richPdf, facts, pdftotext, qpdfCheck } from './helpers.js';
 
 const pw = playwright();
 let browser; let server;
-before(async () => { if (!pw) return; server = await startServer(); browser = await pw.chromium.launch(); });
+before(async () => { if (!pw) return; server = await startServer(); browser = await launchBrowser(pw); });
 after(async () => { await browser?.close(); await server?.close(); });
 const it = (name, fn) => test(name, { skip: pw ? false : 'Playwright is not installed' }, fn);
 

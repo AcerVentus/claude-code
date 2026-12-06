@@ -22,6 +22,10 @@ export class PageView {
     this.renderedScale = 0;
     this.renderTask = null;
     this.textLayer = null;
+    this.annotLayer = null;
+    this.annotCanvases = new Map();
+    this.layersDone = false;
+    this.layersBusy = null;
     this.textContent = null;
     this.generation = 0;
 
@@ -88,6 +92,9 @@ export class PageView {
         viewport,
         transform: sx !== 1 || sy !== 1 ? [sx, 0, 0, sy, 0, 0] : undefined,
         annotationMode: AnnotationMode.ENABLE_FORMS,
+        // Checkboxes, radio buttons and similar widgets are drawn to their own
+        // small canvases, which the annotation layer then shows per state.
+        annotationCanvasMap: this.annotCanvases,
       });
       await this.renderTask.promise;
     } catch (e) {
@@ -108,20 +115,19 @@ export class PageView {
     this.state = 'rendered';
     this.renderedScale = scale;
     this.el.classList.add('ix-rendered');
-    if (!this.textLayer) await this.renderLayers(generation);
+    if (!this.layersDone) await (this.layersBusy ||= this.renderLayers().finally(() => { this.layersBusy = null; }));
+    else this.annotLayer?.update({ viewport: this.viewport1.clone({ dontFlip: true }) });
     this.viewer.opts.onPageRendered?.(this);
     // The zoom may have changed while this page was being drawn.
     if (this.renderedScale !== this.scale && this.viewer.near.has(this)) this.viewer.schedule();
   }
 
-  async renderLayers(generation) {
+  async renderLayers() {
     try {
       if (!this.textContent) this.textContent = await this.page.getTextContent();
-      if (generation !== this.generation) return;
       this.textDiv.replaceChildren();
       const textLayer = new TextLayer({ textContentSource: this.textContent, container: this.textDiv, viewport: this.viewport1 });
       await textLayer.render();
-      if (generation !== this.generation) return;
       this.textLayer = textLayer;
       this.textDiv.append(h('div.endOfContent'));
       this.viewer.opts.onTextLayer?.(this);
@@ -130,22 +136,23 @@ export class PageView {
     }
     try {
       const annotations = await this.page.getAnnotations({ intent: 'display' });
-      if (generation !== this.generation) return;
       this.annotDiv.replaceChildren();
       if (annotations.length) {
         const layer = new AnnotationLayer({
           div: this.annotDiv, page: this.page, viewport: this.viewport1.clone({ dontFlip: true }),
-          accessibilityManager: null, annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null,
+          accessibilityManager: null, annotationCanvasMap: this.annotCanvases, annotationEditorUIManager: null, structTreeLayer: null,
           linkService: this.viewer.opts.linkService, annotationStorage: this.viewer.pdf.annotationStorage,
         });
         await layer.render({
           annotations, imageResourcesPath: '', renderForms: true, downloadManager: null,
           enableScripting: false, enableAnnotationEditing: false, hasJSActions: false, fieldObjects: null,
         });
+        this.annotLayer = layer;
       }
     } catch (e) {
       console.warn(`Annotation layer for page ${this.index + 1} failed`, e);
     }
+    this.layersDone = true;
   }
 
   /** Free the canvas of a page that scrolled far away. */

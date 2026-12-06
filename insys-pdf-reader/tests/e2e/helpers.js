@@ -25,6 +25,11 @@ export function playwright() {
   try { return require('playwright'); } catch { return null; }
 }
 
+/** Headless Chromium with a UTF-8 locale, so downloads keep non-ASCII file names. */
+export function launchBrowser(pw) {
+  return pw.chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8', LANG: 'C.UTF-8' } });
+}
+
 export async function startServer() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) throw new Error('Build the app first: npm run build');
   const server = http.createServer((req, res) => {
@@ -111,7 +116,7 @@ export async function launch(browser, url, { viewport = { width: 1400, height: 9
     },
     objects: (index = null) => page.evaluate((i) => (i === null ? window.__insys.store.doc.pages : window.__insys.store.doc.pages[i]), index),
     dialog: () => page.locator('.ix-dialog').last(),
-    async clickDialog(label) { await page.locator('.ix-dialog').last().getByRole('button', { name: label, exact: true }).click(); },
+    async clickDialog(label) { await page.locator('.ix-dialog').last().locator('.ix-dialog-foot').getByRole('button', { name: label, exact: true }).click(); },
     async close() { await context.close(); },
   };
   return app;

@@ -292,8 +292,15 @@ function buildPropbar(bar) {
     const obj = editor ? editor.draft : selectedObject();
     const type = obj ? obj.type : store.tool;
     const fields = PROPS[type];
-    if (!store.doc || (!obj && !fields && !TOOL_HINTS[type]) || (store.tool === 'select' && !obj)) { bar.hidden = true; return; }
-    bar.hidden = false;
+    // The bar keeps its place whenever a document is open, so that picking a
+    // tool or an object never shifts the page under the pointer.
+    bar.hidden = !store.doc;
+    if (!store.doc) return;
+    if (!obj && (store.tool === 'select' || (!fields && !TOOL_HINTS[type]))) {
+      bar.append(h('span.ix-hint', store.doc.readOnly ? 'This document is open for viewing only.'
+        : 'Select text to mark it up, or click an object to change it. Fill in form fields by clicking them.'));
+      return;
+    }
     const defaults = store.settings.styles[type];
     const value = (k) => (obj ? obj[k] : defaults?.[k]);
     const set = (patch, label) => {
