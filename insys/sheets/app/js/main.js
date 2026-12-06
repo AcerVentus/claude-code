@@ -145,12 +145,18 @@ function activateSheet(index, { keepEditor = false } = {}) {
   const book = wb();
   if (index < 0 || index >= book.sheets.length || index === book.active) return;
   if (!keepEditor && !settle()) return;
+  const typingIn = editor.active ? editor.input : null;
   saveView();
   book.active = index;
   restoreView();
   charts.selected = null;
   refresh();
-  if (editor.active) { editor.place(); editor.refresh(); } else focusGrid();
+  if (editor.active) {
+    // on another sheet the cell's own box is out of sight, so typing carries on in the formula bar (and back)
+    const now = editor.input;
+    if (now !== typingIn) { now.value = typingIn.value; now.focus(); now.setSelectionRange(typingIn.selectionStart, typingIn.selectionEnd); }
+    editor.place(); editor.refresh();
+  } else focusGrid();
 }
 function onChange(what) {
   const book = wb();
@@ -206,8 +212,7 @@ function updateSelectionUi() {
   }
   if (!editor.active) {
     const f = wb().formulaAt(s, a.r, a.c);
-    const cell = s.cell(a.r, a.c);
-    $('fxInput').value = f !== null ? `=${f}` : cell ? editTextOf(s, a.r, a.c) : '';
+    $('fxInput').value = f !== null ? `=${f}` : editTextOf(s, a.r, a.c);
   }
   $('zoomLabel').textContent = `${Math.round((s.zoom || 1) * 100)}%`;
   updateStatus();
@@ -376,12 +381,11 @@ Object.assign(app.on, {
   selection: () => {
     if (charts.selected) charts.select(null);
     if (!state.walking) state.tabCol = null;
-    if (state.painter && !grid.drag) applyPainter();
     updateSelectionUi();
   },
   beforeSelect: () => settle(),
   pointRef: (g) => editor.insertRef(g),
-  pointDone: () => { editor.pointDone(); if (state.painter) applyPainter(); },
+  pointDone: () => { editor.pointDone(); },
   hover: onHover,
   edit: () => { if (!pivotGuard()) editor.start({}); },
   editState: () => { updateStatus(); },
@@ -871,6 +875,7 @@ function runFind(jump = true) {
   let at = f.hits.findIndex((x) => x.sheet === s && (x.r > a.r || (x.r === a.r && x.c >= a.c)));
   if (at < 0 && f.hits.length) at = 0;
   f.at = at;
+  f.fresh = !jump;
   if (jump) showHit();
   else $('findCount').textContent = f.opts.text ? (f.hits.length ? `${f.hits.length} found` : 'Not found') : '';
 }
@@ -886,7 +891,8 @@ function showHit() {
 function stepFind(d) {
   const f = state.find;
   if ($('findInput').value !== f.opts.text || !f.hits.length) { runFind(true); return; }
-  f.at = (f.at + d + f.hits.length) % f.hits.length;
+  if (f.fresh) { f.fresh = false; if (d < 0) f.at = (f.at - 1 + f.hits.length) % f.hits.length; } // the first Enter shows the first match
+  else f.at = (f.at + d + f.hits.length) % f.hits.length;
   showHit();
 }
 function replaceFound(all) {
@@ -1153,7 +1159,7 @@ document.addEventListener('pointerdown', (e) => { const el = e.target.closest('.
 
 // ---- keyboard -----------------------------------------------------------------------------------------------------------
 function gridKey(e) {
-  if (editor.active || isBusy() || e.target !== $('gridHost')) return;
+  if (editor.active || isBusy() || (e.target !== $('gridHost') && e.target !== document.body)) return;
   const ctrl = e.ctrlKey || e.metaKey, shift = e.shiftKey, key = e.key;
   const stop = () => { e.preventDefault(); e.stopPropagation(); };
   const arrow = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[key];
@@ -1225,6 +1231,8 @@ document.addEventListener('keydown', (e) => {
       return;
     }
   }
+  // when nothing has the focus (a menu or a dialog just closed), the keys go to the cells
+  if (e.target === document.body && !menuOpen()) { focusGrid(); gridKey(e); if (e.defaultPrevented) return; }
   if (e.key === 'F3' || (ctrl && k === 'g')) { if (!$('findbar').hidden) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } return; }
   if (e.key === 'Escape' && !$('findbar').hidden && $('findbar').contains(document.activeElement)) { e.preventDefault(); closeFind(); }
 });
@@ -1245,6 +1253,8 @@ function boot() {
   setWorkbook(state.wb, { name: 'Book1', kind: 'xlsx' });
 
   $('gridHost').addEventListener('keydown', gridKey);
+  // the format painter paints when the mouse is let go, so a drag paints the whole range
+  $('gridCanvas').addEventListener('pointerup', () => { if (state.painter && !editor.active) setTimeout(() => { if (state.painter) applyPainter(); }, 0); });
   $('fontName').addEventListener('change', (e) => { format({ font: e.target.value === 'Calibri' ? null : e.target.value }, 'Font'); focusGrid(); });
   $('fontSize').addEventListener('change', (e) => { format({ size: Number(e.target.value) === 11 ? null : Number(e.target.value) }, 'Font size'); focusGrid(); });
   $('numFmt').addEventListener('change', (e) => { const v = e.target.value; if (v === '__more') { updateSelectionUi(); dlg.formatCells(app); } else if (v !== '__custom') { setNumFmt(v); focusGrid(); } });

@@ -33,7 +33,8 @@ export class Editor {
   }
   get grid() { return this.app.grid; }
   get wb() { return this.app.wb(); }
-  get input() { return this.fromBar ? this.bar : this.box; }
+  /** Where the typing happens: the box over the cell, or the formula bar (also while another sheet is in view). */
+  get input() { return this.fromBar || (this.active && this.wb.sheet !== this.cell.sheet) ? this.bar : this.box; }
   get text() { return this.input.value; }
   get isFormula() { return this.active && this.text.startsWith('=') && this.text.length >= 1; }
 
