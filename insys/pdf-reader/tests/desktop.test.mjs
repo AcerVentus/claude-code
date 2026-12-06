@@ -34,7 +34,11 @@ const state = (fn) => page.evaluate(fn);
 before(async () => {
   if (skip) return;
   fs.writeFileSync(docPath, fixture('basic.pdf'));
-  app = await electron.launch({ executablePath: require('electron'), args: [root, '--no-sandbox', `--user-data-dir=${userData}`, docPath], cwd: root });
+  // INSYS_APP_EXE points the same tests at a packaged build (the program inside an installer).
+  const packaged = process.env.INSYS_APP_EXE;
+  app = await electron.launch(packaged
+    ? { executablePath: path.resolve(packaged), args: ['--no-sandbox', `--user-data-dir=${userData}`, docPath] }
+    : { executablePath: require('electron'), args: [root, '--no-sandbox', `--user-data-dir=${userData}`, docPath], cwd: root });
   page = await app.firstWindow();
   await page.waitForSelector('body[data-ready="1"]');
 });
