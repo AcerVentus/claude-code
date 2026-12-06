@@ -11,7 +11,7 @@ const limit = (s) => { if (s.length > MAX_TEXT) throw E.VALUE; return s; };
 S('LEN', 1, 1, ([t]) => str(t).length);
 S('LOWER', 1, 1, ([t]) => str(t).toLowerCase());
 S('UPPER', 1, 1, ([t]) => str(t).toUpperCase());
-S('PROPER', 1, 1, ([t]) => str(t).toLowerCase().replace(/(^|[^\p{L}'])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()));
+S('PROPER', 1, 1, ([t]) => str(t).toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()));
 S('TRIM', 1, 1, ([t]) => str(t).replace(/^ +| +$/g, '').replace(/ {2,}/g, ' '));
 S('CLEAN', 1, 1, ([t]) => str(t).replace(/[\x00-\x1f]/g, ''));
 S('LEFT', 1, 2, ([t, n]) => str(t).slice(0, n === undefined ? 1 : count(n)));
@@ -151,6 +151,11 @@ R('TEXTSPLIT', 2, 6, ([t, colDelim, rowDelim, ignoreEmpty, mode, padWith]) => {
   const width = Math.max(...rows.map((r) => r.length), 1);
   return FArr.from2D(rows.map((r) => { const o = r.slice(); while (o.length < width) o.push(pad); return o; }));
 });
-R('ARRAYTOTEXT', 1, 2, ([a]) => flat([a]).map((v) => (v instanceof FErr ? v.code : str(v))).join(', '));
-S('VALUETOTEXT', 1, 2, ([v]) => str(v));
+const strictText = (v) => (v instanceof FErr ? v.code : typeof v === 'string' ? `"${v}"` : str(v));
+R('ARRAYTOTEXT', 1, 2, ([a, format]) => {
+  if (a instanceof FErr) throw a;
+  if (!(format === undefined || format === null) && num(first(format)) === 1) { const m = arr(a); const rows = []; for (let r = 0; r < m.rows; r++) rows.push(m.row(r).map(strictText).join(',')); return `{${rows.join(';')}}`; }
+  return flat([a]).map((v) => (v instanceof FErr ? v.code : str(v))).join(', ');
+});
+S('VALUETOTEXT', 1, 2, ([v, format]) => (format !== undefined && format !== null && num(format) === 1 ? strictText(v) : str(v)));
 export { RefVal, arr };

@@ -229,9 +229,23 @@ function lastNotGreater(d, v) {
   let lo = 0, hi = d.length - 1, ans = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1, x = d[mid];
-    if (x !== null && !(x instanceof FErr) && compare(x, v) <= 0) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+    if (!sameKind(x, v)) return lastNotGreaterAmong(d, v);
+    if (compare(x, v) <= 0) { ans = mid; lo = mid + 1; } else hi = mid - 1;
   }
-  while (ans >= 0 && !sameKind(d[ans], v)) ans--;
+  return ans;
+}
+/**
+ * The same search when the list also holds errors, blanks or values of another kind: those are left out.
+ * This is what makes LOOKUP(2,1/(range=x),results) find the last match.
+ */
+function lastNotGreaterAmong(d, v) {
+  const at = [];
+  for (let i = 0; i < d.length; i++) if (sameKind(d[i], v)) at.push(i);
+  let lo = 0, hi = at.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (compare(d[at[mid]], v) <= 0) { ans = at[mid]; lo = mid + 1; } else hi = mid - 1;
+  }
   return ans;
 }
 /** Sorted going down: the last place holding a value not smaller than v, or -1. */

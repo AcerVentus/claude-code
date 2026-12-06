@@ -253,6 +253,7 @@ function readSheet(pkg, path, sheet, ctx) {
     if (f === undefined && v === null && !s) return;
     if (!row) row = sheet.rows[r] = sheet.rows[r] || [];
     row[c] = { v: f !== undefined ? null : v, f, s };
+    if (ctx.keepCached && f !== undefined) row[c].cached = v;
     if (c >= sheet.maxCol) sheet.maxCol = c + 1;
   };
   scanXml(text, {
@@ -431,12 +432,12 @@ function readSheet(pkg, path, sheet, ctx) {
   if (top('legacyDrawing')) note('comments', 'Comments and notes are not kept.');
   if (top('sheetProtection')) note('protection', 'Sheet protection is not kept.');
   if (top('picture')) note('pictures', 'Pictures and shapes are not kept.');
-  if (top('headerFooter') || top('rowBreaks') || top('colBreaks')) note('print', 'Print headers, footers and page breaks are not kept.');
+  if (top('rowBreaks') || top('colBreaks')) note('print', 'Page breaks and print areas are not kept.');
   const ext = top('extLst');
   if (ext) {
     if (all(ext, 'sparklineGroup').length) note('sparklines', 'Sparklines are not kept.');
     if (all(ext, 'slicer').length || all(ext, 'slicerList').length) note('slicers', 'Slicers are not kept.');
-    if (all(ext, 'cfRule').length) note('cfKinds', 'Some newer conditional formats (icon sets, extended data bars) are not kept.');
+    if (all(ext, 'cfRule').some((x) => x.attrs.type !== 'dataBar')) note('cfKinds', 'Some newer conditional formats (icon sets, extended data bars) are not kept.');
   }
   for (const rel of rels.values()) {
     if (rel.type === 'pivotTable') note('pivots', 'Excel pivot tables are kept as plain values. You can build a new pivot table from the same data.');
@@ -485,7 +486,7 @@ function readChart(pkg, path, ctx) {
   entries.sort((a, b) => a[0] - b[0]);
   out.series = entries.map((e) => e[1]);
   // a colour that is simply the one the series would get anyway is not pinned
-  out.series.forEach((s, i) => { if (s.color === PALETTE[i % PALETTE.length]) delete s.color; delete s.idx; });
+  out.series.forEach((s, i) => { if (s.color === PALETTE[i % PALETTE.length] || type === 'pie' || type === 'doughnut') delete s.color; delete s.idx; });
   if (!out.series.length) { ctx.note('chartData', 'Charts whose numbers are typed into the chart, not taken from cells, are not kept.'); return null; }
   const axes = plot.kids.filter((k) => /Ax$/.test(k.name));
   for (const ax of axes) {
@@ -541,8 +542,11 @@ function readDrawing(pkg, path, sheet, ctx) {
 }
 
 // ---- the workbook -------------------------------------------------------------------------------------------------------
-/** Read the bytes of an .xlsx file. Returns { wb, warnings }. Throws FileError with a message for the user. */
-export function readXlsx(bytes) {
+/**
+ * Read the bytes of an .xlsx file. Returns { wb, warnings }. Throws FileError with a message for the user.
+ * `keepCached` also keeps, as `cell.cached`, the result the file stored for each formula (for tests).
+ */
+export function readXlsx(bytes, { keepCached = false } = {}) {
   const pkg = new Package(bytes);
   const rootRels = pkg.rels('');
   let wbPath = null;
@@ -565,7 +569,7 @@ export function readXlsx(bytes) {
   const pr = kid(root, 'workbookPr');
   const date1904 = !!pr && (pr.attrs.date1904 === '1' || pr.attrs.date1904 === 'true');
   if (date1904) note('1904', 'This file counts dates from 1904. Its dates were moved to the usual 1900 system.');
-  const ctx = { wb, styles, strings, note, date1904, unknown: new Set(), badFormulas: 0, activeFromTab: -1, index: 0, nextChartId: 1 };
+  const ctx = { wb, styles, strings, note, date1904, keepCached, unknown: new Set(), badFormulas: 0, activeFromTab: -1, index: 0, nextChartId: 1 };
   const sheetNodes = kids(kid(root, 'sheets'), 'sheet');
   const fileIndex = []; // position in the file -> our sheet, or null for what was skipped
   for (const sn of sheetNodes) {
@@ -587,7 +591,7 @@ export function readXlsx(bytes) {
   let scoped = 0, badNames = 0;
   for (const dn of kids(kid(root, 'definedNames'), 'definedName')) {
     const name = dn.attrs.name || '';
-    if (name.startsWith('_xlnm.') || name.startsWith('_xlfn.') || name.startsWith('_xleta.') || dn.attrs.hidden === '1') { if (name === '_xlnm.Print_Area' || name === '_xlnm.Print_Titles') note('print', 'Print areas and print titles are not kept.'); continue; }
+    if (name.startsWith('_xlnm.') || name.startsWith('_xlfn.') || name.startsWith('_xleta.') || dn.attrs.hidden === '1') { if (name === '_xlnm.Print_Area' || name === '_xlnm.Print_Titles') note('print', 'Page breaks and print areas are not kept.'); continue; }
     const ref = formulaFromFile(dn.text.trim()).replace(/^=/, '');
     if (!ref || ref.includes('#REF!') || /\[\d+\]/.test(ref)) { badNames++; continue; }
     try { tokenize(ref); } catch { badNames++; continue; }
@@ -608,14 +612,14 @@ export function readXlsx(bytes) {
       for (const entry of data.pivots || []) {
         const sheet = wb.sheets[entry.sheet];
         if (!sheet || !Array.isArray(entry.pivots)) continue;
-        for (const pv of entry.pivots) if (pv && typeof pv.source === 'string' && Number.isInteger(pv.r) && Number.isInteger(pv.c)) sheet.pivots.push({ id: Number(pv.id) || sheet.pivots.length + 1, name: String(pv.name || 'Pivot table'), source: pv.source, r: pv.r, c: pv.c, rows: [].concat(pv.rows || []).map(String), cols: [].concat(pv.cols || []).map(String), values: [].concat(pv.values || []).filter((v) => v && v.field !== undefined).map((v) => ({ field: String(v.field), agg: String(v.agg || 'sum'), name: v.name ? String(v.name) : undefined })), filters: [].concat(pv.filters || []).filter((f) => f && f.field !== undefined).map((f) => ({ field: String(f.field), exclude: [].concat(f.exclude || []).map(String) })), grandRows: pv.grandRows !== false, grandCols: pv.grandCols !== false, size: pv.size && Number.isInteger(pv.size.rows) && Number.isInteger(pv.size.cols) ? { rows: pv.size.rows, cols: pv.size.cols } : { rows: 1, cols: 1 } });
+        for (const pv of entry.pivots) if (pv && typeof pv.source === 'string' && Number.isInteger(pv.r) && Number.isInteger(pv.c)) sheet.pivots.push({ id: Number(pv.id) || sheet.pivots.length + 1, name: String(pv.name || 'Pivot table'), source: pv.source, r: pv.r, c: pv.c, rows: [].concat(pv.rows || []).map(String), cols: [].concat(pv.cols || []).map(String), values: [].concat(pv.values || []).filter((v) => v && v.field !== undefined).map((v) => ({ field: String(v.field), agg: String(v.agg || 'sum'), name: v.name ? String(v.name) : undefined, show: v.show ? String(v.show) : undefined })), filters: [].concat(pv.filters || []).filter((f) => f && f.field !== undefined).map((f) => ({ field: String(f.field), exclude: [].concat(f.exclude || []).map(String) })), groups: Object.fromEntries(Object.entries(pv.groups && typeof pv.groups === 'object' ? pv.groups : {}).map(([k, v]) => [k, String(v)])), grandRows: pv.grandRows !== false, grandCols: pv.grandCols !== false, subtotals: pv.subtotals !== false, size: pv.size && Number.isInteger(pv.size.rows) && Number.isInteger(pv.size.cols) ? { rows: pv.size.rows, cols: pv.size.cols } : { rows: 1, cols: 1 } });
       }
     } catch { /* not ours after all */ }
   }
   // the rest of what is not kept
   if (kid(root, 'pivotCaches')) note('pivots', 'Excel pivot tables are kept as plain values. You can build a new pivot table from the same data.');
   if (kid(root, 'externalReferences')) note('external', 'Links to other workbooks are not kept. Formulas that used them keep their last results as plain values.');
-  if (kid(root, 'workbookProtection')) note('protection', 'Workbook protection is not kept.');
+  if (kid(root, 'workbookProtection') && Object.keys(kid(root, 'workbookProtection').attrs).some((k) => /^lock|Password|hashValue/i.test(k))) note('protection', 'Workbook protection is not kept.');
   if (pkg.paths().some((p) => /vbaProject\.bin$/i.test(p))) note('macros', 'Macros are not kept.');
   if (ctx.badFormulas) {
     const fns = [...ctx.unknown].sort();

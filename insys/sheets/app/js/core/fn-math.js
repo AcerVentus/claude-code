@@ -214,8 +214,8 @@ function condValues(valueRange, pairs, stretch) {
   matchCells(pairs, (r, c) => { const v = pick(b, r, c); if (v instanceof FErr) throw v; if (typeof v === 'number') out.push(v); });
   return out;
 }
-R('COUNTIF', 2, 2, ([g, c]) => { let n = 0; n += matchCells([g, c], () => { n++; }); return n; });
-R('COUNTIFS', 2, 254, (args) => { if (args.length % 2) throw E.VALUE; let n = 0; n += matchCells(args, () => { n++; }); return n; });
+R('COUNTIF', 2, 2, ([g, c]) => { let n = 0; const beyond = matchCells([g, c], () => { n++; }); return n + beyond; });
+R('COUNTIFS', 2, 254, (args) => { if (args.length % 2) throw E.VALUE; let n = 0; const beyond = matchCells(args, () => { n++; }); return n + beyond; });
 R('SUMIF', 2, 3, ([g, c, s]) => sum(condValues(s === undefined || s === null ? g : s, [g, c], true)));
 R('SUMIFS', 3, 255, ([s, ...p]) => { if (p.length % 2) throw E.VALUE; return sum(condValues(s, p, false)); });
 const mean = (v) => { if (!v.length) throw E.DIV0; return sum(v) / v.length; };

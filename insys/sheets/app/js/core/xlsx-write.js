@@ -300,7 +300,7 @@ function chartXml(chart) {
   let plots = '', axes = '';
   const withAxes = t !== 'pie' && t !== 'doughnut';
   if (t === 'pie' || t === 'doughnut') {
-    const ser = chart.series.slice(0, t === 'pie' ? 1 : undefined).map((s, i) => seriesXml(chart, s, i, 'pie')).join('');
+    const ser = chart.series.map((s, i) => seriesXml(chart, s, i, 'pie')).join(''); // a pie shows its first series; the others are kept
     plots = t === 'pie' ? `<c:pieChart><c:varyColors val="1"/>${ser}<c:firstSliceAng val="0"/></c:pieChart>` : `<c:doughnutChart><c:varyColors val="1"/>${ser}<c:firstSliceAng val="0"/><c:holeSize val="55"/></c:doughnutChart>`;
   } else if (t === 'scatter') {
     plots = `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>${chart.series.map((s, i) => seriesXml(chart, s, i, 'scatter')).join('')}${axIds}</c:scatterChart>`;
