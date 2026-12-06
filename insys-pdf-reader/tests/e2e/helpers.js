@@ -92,7 +92,8 @@ export async function launch(browser, url, { viewport = { width: 1400, height: 9
       await dl.saveAs(p);
       return { name: dl.suggestedFilename(), bytes: new Uint8Array(fs.readFileSync(p)), path: p };
     },
-    saveAs: () => app.download(() => app.run('file.saveAs')),
+    /** Save As through the download path; resolves once the app has finished its own bookkeeping. */
+    saveAs: async () => { const r = await app.download(() => app.run('file.saveAs')); await app.idle(); return r; },
     /** Client rectangle of a page element (index is zero-based). */
     pageBox: (index = 0) => page.locator(`.ix-page[data-page="${index}"]`).boundingBox(),
     /** Convert a point in PDF user space of a page to client coordinates. */

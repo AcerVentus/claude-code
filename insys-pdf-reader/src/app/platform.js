@@ -134,6 +134,7 @@ export const shell = {
   onCommand(fn) { if (desktop) desktop.onCommand(fn); },
   onOpenFile(fn) { if (desktop) desktop.onOpenFile((f) => fn({ name: f.name, bytes: new Uint8Array(f.bytes), source: { kind: 'path', path: f.path, name: f.name } })); },
   onCloseRequest(fn) { if (desktop) desktop.onCloseRequest(fn); },
+  openDone(file, result) { if (desktop && file?.source?.path) desktop.openDone?.(file.source.path, result); },
   closeNow() { if (desktop) desktop.closeNow(); },
   closeCancelled() { if (desktop) desktop.closeCancelled?.(); },
   ready() { if (desktop) desktop.ready(); },

@@ -1,6 +1,6 @@
 // Draws editable objects on top of pages and handles selecting, moving,
 // resizing, text editing and comment pop-ups.
-import { store, on, emit, findObject, setSelection, commitObjects, status } from './store.js';
+import { store, on, emit, findObject, setSelection, commitObjects, status, setTypingDirty } from './store.js';
 import { app } from './app.js';
 import { s, h, icon, clamp } from './dom.js';
 import {
@@ -426,9 +426,10 @@ export function editText(view, obj, { isNew = false } = {}) {
     hidden.delete(draft.id);
     ta.remove();
     emit('editing');
+    setTypingDirty(false);
     const text = ta.value.replace(/\r/g, '').replace(/\s+$/, '');
     const exists = !!findObject(page, draft.id);
-    if (commit && text && (isNew || text !== obj.text)) {
+    if (commit && text && (isNew || text !== obj.text || restyled())) {
       draft.text = text;
       const { w, h: hgt } = layoutText(draft);
       draft.w = w; draft.h = hgt;
@@ -444,7 +445,11 @@ export function editText(view, obj, { isNew = false } = {}) {
       if (exists) setSelection({ page, id: draft.id });
     }
   };
-  ta.addEventListener('input', fit);
+  // Font, size or colour changed in the properties bar while editing.
+  const restyled = () => ['font', 'size', 'color', 'bold', 'italic', 'opacity'].some((k) => draft[k] !== obj[k]);
+  // Typed text is unsaved work even before it becomes part of the document.
+  const track = () => setTypingDirty(isNew ? !!ta.value.trim() : ta.value !== obj.text || restyled());
+  ta.addEventListener('input', () => { fit(); track(); });
   // Adjusting font or colour in the properties bar must not end the edit.
   ta.addEventListener('blur', (e) => { if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest('.ix-propbar'))) close(true); });
   ta.addEventListener('keydown', (e) => {
@@ -456,7 +461,7 @@ export function editText(view, obj, { isNew = false } = {}) {
   });
   for (const type of ['pointerdown', 'dblclick', 'wheel']) ta.addEventListener(type, (e) => e.stopPropagation());
   view.el.append(ta);
-  activeEditor = { commit: () => close(true), cancel: () => close(false), draft, restyle: (patch) => { Object.assign(draft, patch); fit(); }, focus: () => ta.focus({ preventScroll: true }) };
+  activeEditor = { commit: () => close(true), cancel: () => close(false), draft, restyle: (patch) => { Object.assign(draft, patch); fit(); track(); }, focus: () => ta.focus({ preventScroll: true }) };
   ta.focus({ preventScroll: true });
   ta.setSelectionRange(ta.value.length, ta.value.length);
   emit('editing');

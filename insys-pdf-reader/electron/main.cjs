@@ -65,6 +65,8 @@ function savePrefs() {
 
 /* ---------- files ---------- */
 
+const { writeFileSafely, friendlyFsError, keptCopyOf, restoreKeptCopy, removeWithRetry } = require('./files.cjs');
+
 const isPdfPath = (p) => typeof p === 'string' && /\.pdf$/i.test(p);
 
 async function readFileChecked(file) {
@@ -75,59 +77,25 @@ async function readFileChecked(file) {
 }
 
 /**
- * Replace a file without ever leaving a half-written document behind: write a
- * temporary file next to it, then rename over the original. Falls back to a
- * direct write where the folder does not allow creating files.
+ * Before opening a document: if an earlier save of it was cut short, a
+ * complete copy of what was being saved is still next to it. Offer it.
  */
-async function writeFileSafely(file, data) {
-  const dir = path.dirname(file);
-  const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
-  let mode = null;
-  try { mode = (await fsp.stat(file)).mode; } catch { /* new file */ }
-  let handle;
-  try {
-    handle = await fsp.open(tmp, 'wx', mode === null ? 0o666 : mode & 0o777);
-  } catch (e) {
-    if (e.code === 'EACCES' || e.code === 'EPERM' || e.code === 'EROFS') { await fsp.writeFile(file, data); return; }
-    throw e;
-  }
-  try {
-    await handle.writeFile(data);
-    await handle.sync();
-    await handle.close();
-    handle = null;
-    await renameWithRetry(tmp, file);
-  } catch (e) {
-    if (handle) await handle.close().catch(() => {});
-    await fsp.rm(tmp, { force: true }).catch(() => {});
-    throw new Error(friendlyFsError(e, file));
+async function recoverInterruptedSave(win, file) {
+  const kept = await keptCopyOf(file);
+  if (!kept) return;
+  const r = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: `The last time “${path.basename(file)}” was saved, saving did not finish.`,
+    detail: 'A complete copy of what was being saved has been kept, so nothing is lost. Restore it to get the document as it was being saved.\n\n“Open as it is” opens the file in its current state and leaves the kept copy where it is.',
+    buttons: ['Restore', 'Open as it is', 'Discard the kept copy'], defaultId: 0, cancelId: 1, noLink: true,
+  });
+  if (r.response === 1) return;
+  if (r.response === 2) { await removeWithRetry(kept); return; }
+  try { await restoreKeptCopy(file); } catch (e) {
+    await dialog.showMessageBox(win, { type: 'error', message: 'The kept copy could not be restored', detail: `${e && e.message ? e.message : e}\n\nThe copy is still there as “${path.basename(kept)}”.` });
   }
 }
 
-/**
- * On Windows a virus scanner or the search indexer may hold a new file for a
- * moment, which makes the rename fail although nothing is wrong. Try again briefly.
- */
-async function renameWithRetry(from, to) {
-  for (let attempt = 0; ; attempt++) {
-    try { await fsp.rename(from, to); return; } catch (e) {
-      const transient = process.platform === 'win32' && ['EPERM', 'EBUSY', 'EACCES'].includes(e.code);
-      if (!transient || attempt >= 10) throw e;
-      await new Promise((r) => { setTimeout(r, 120); });
-    }
-  }
-}
-
-function friendlyFsError(e, file) {
-  const name = path.basename(file);
-  switch (e && e.code) {
-    case 'EBUSY': case 'EPERM': case 'EACCES': return `“${name}” could not be written. It may be open in another program, read-only, or in a protected folder.`;
-    case 'ENOSPC': return 'There is not enough free space on the disk.';
-    case 'ENOENT': return `The folder for “${name}” no longer exists.`;
-    case 'EROFS': return 'The disk is read-only.';
-    default: return `“${name}” could not be written: ${e && e.message ? e.message : e}`;
-  }
-}
 
 const toBuffer = (bytes) => {
   if (bytes instanceof Uint8Array) return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -189,7 +157,7 @@ function createWindow(filePath = null) {
     },
   });
   const id = win.webContents.id;
-  const entry = { win, ready: false, queue: filePath ? [filePath] : [], state: { title: 'InSys Pdf Reader', dirty: false, hasDocument: false }, approved: new Set(), commands: [], closing: false };
+  const entry = { win, ready: false, queue: filePath ? [filePath] : [], state: { title: 'InSys Pdf Reader', dirty: false, hasDocument: false }, approved: new Set(), commands: [], closing: false, closePending: false, loading: 0 };
   windows.set(id, entry);
   if (prefs.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
@@ -207,6 +175,8 @@ function createWindow(filePath = null) {
     if (entry.closing || !entry.ready || !entry.state.dirty || win.webContents.isCrashed()) return;
     // Unsaved changes: let the page ask the user; it calls back to close for real.
     e.preventDefault();
+    if (entry.closePending) return; // already asking (quitting closes every window again)
+    entry.closePending = true;
     if (win.isMinimized()) win.restore();
     win.focus();
     win.webContents.send('insys:close-request');
@@ -215,7 +185,7 @@ function createWindow(filePath = null) {
     windows.delete(id);
     if (quitting && windows.size) app.quit(); // continue quitting with the next window
   });
-  win.webContents.on('render-process-gone', () => { entry.state.dirty = false; });
+  win.webContents.on('render-process-gone', () => { entry.state.dirty = false; entry.closePending = false; entry.loading = 0; });
   win.loadURL(START_URL);
   return entry;
 }
@@ -224,7 +194,7 @@ function createWindow(filePath = null) {
 function openPath(filePath, preferred = null) {
   const file = norm(filePath);
   if (!app.isReady()) { pendingFiles.push(file); return; }
-  const free = (e) => e && !e.closing && !e.state.hasDocument && !e.queue.length;
+  const free = (e) => e && !e.closing && !e.closePending && !e.state.hasDocument && !e.queue.length && !e.loading;
   let entry = free(preferred) ? preferred : null;
   if (!entry) {
     const focused = BrowserWindow.getFocusedWindow();
@@ -242,13 +212,16 @@ async function flushQueue(entry) {
   if (!entry.ready) return;
   while (entry.queue.length) {
     const file = entry.queue.shift();
+    entry.loading++; // until the page reports what became of it ('insys:open-done')
     try {
+      await recoverInterruptedSave(entry.win, file);
       const data = await readFileChecked(file);
       entry.approved.add(file);
       rememberDir(file);
       app.addRecentDocument(file);
       entry.win.webContents.send('insys:open-file', { name: path.basename(file), path: file, bytes: data });
     } catch (e) {
+      entry.loading--;
       dialog.showMessageBox(entry.win, { type: 'error', message: 'The file could not be opened', detail: String(e && e.message ? e.message : e) });
     }
   }
@@ -278,6 +251,7 @@ handle('insys:open-files', async (entry, opts) => {
   const out = [];
   for (const p of r.filePaths) {
     const file = norm(p);
+    if (kind === 'pdf') await recoverInterruptedSave(entry.win, file);
     const data = await readFileChecked(file);
     if (kind === 'pdf') { entry.approved.add(file); app.addRecentDocument(file); }
     out.push({ name: path.basename(file), path: file, bytes: data });
@@ -292,7 +266,18 @@ handle('insys:save-file', async (entry, opts) => {
   const r = await dialog.showSaveDialog(entry.win, { defaultPath: defaultPathFor(opts.defaultName), filters: FILTERS[kind] });
   if (r.canceled || !r.filePath) return null;
   let file = norm(r.filePath);
-  if (!path.extname(file)) file += `.${FILTERS[kind][0].extensions[0]}`;
+  const wanted = FILTERS[kind].flatMap((f) => f.extensions);
+  if (!wanted.includes(path.extname(file).slice(1).toLowerCase())) {
+    // The dialog did not add the extension. It asked about replacing the name as typed, not this one.
+    file = `${file.replace(/\.+$/, '')}.${wanted[0]}`;
+    if (fs.existsSync(file)) {
+      const a = await dialog.showMessageBox(entry.win, {
+        type: 'warning', message: `“${path.basename(file)}” already exists. Do you want to replace it?`,
+        detail: 'Replacing it overwrites its current contents.', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+      });
+      if (a.response !== 0) return null;
+    }
+  }
   await writeFileSafely(file, data);
   if (kind === 'pdf') { entry.approved.add(file); app.addRecentDocument(file); }
   rememberDir(file);
@@ -369,8 +354,18 @@ handle('insys:close-now', async (entry) => {
   return true;
 });
 
-handle('insys:close-cancelled', async () => {
+handle('insys:close-cancelled', async (entry) => {
+  entry.closePending = false;
   quitting = false;
+  return true;
+});
+
+/** The page reports what became of a file sent with 'insys:open-file'. */
+handle('insys:open-done', async (entry, info) => {
+  entry.loading = Math.max(0, entry.loading - 1);
+  // The window was in the middle of something else: give the file its own window.
+  const file = info && typeof info.path === 'string' ? norm(info.path) : '';
+  if (info && info.result === 'busy' && entry.approved.has(file)) createWindow(file);
   return true;
 });
 

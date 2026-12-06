@@ -29,7 +29,9 @@ function pagesControl({ selected = null, allowAll = true, defaultMode = null } =
   options.push(['range', 'Pages:']);
   const mode = radioList(options, defaultMode || (selected && selected.length > 1 ? 'selected' : allowAll ? 'all' : 'current'));
   const range = h('input.ix-input', { type: 'text', placeholder: 'e.g. 1-3, 5, 8-', 'aria-label': 'Page range' });
-  range.addEventListener('focus', () => { mode.inputs.find((i) => i.value === 'range').checked = true; });
+  // Typing or clicking into the field chooses it. Merely receiving the focus does not:
+  // a dialog puts the focus here when it opens, and the default choice must stand.
+  for (const type of ['input', 'pointerdown']) range.addEventListener(type, () => { mode.inputs.find((i) => i.value === 'range').checked = true; });
   const el = h('fieldset.ix-fieldset', h('legend', 'Pages'), mode.el, range);
   return {
     el,
@@ -158,7 +160,7 @@ export async function insertDialog(defaults = {}) {
   if (!result) return;
   const at = { after: anchor + 1, before: anchor, start: 0, end: n }[result.where];
   if (result.what === 'blank') {
-    await actions.insertBlankPage(at, result.size === 'same' ? null : result.size);
+    await actions.insertBlankPage(at, result.size === 'same' ? null : result.size, anchor);
   } else if (result.what === 'pdf') {
     const files = await platform.openFiles('pdf', { multiple: true });
     if (files.length) await actions.insertPdfFiles(at, files);

@@ -94,3 +94,38 @@ test('permission flags', () => {
   assert.deepEqual(permissionsFromFlags(-1), { printing: 'highResolution', modifying: true, copying: true, annotating: true, fillingForms: true, contentAccessibility: true, documentAssembly: true });
   assert.equal(permissionsFromFlags(-3904).printing, false);
 });
+
+test('decrypt reports which password was used, for every encryption revision', async () => {
+  const plain = await makePdf();
+  const src = tmpFile('role-src.pdf', plain);
+  const variants = [[2, false], [3, false], [4, false], [4, true], [5, true], [6, true]];
+  for (const [R, aes] of variants) {
+    for (const meta of R >= 4 ? [true, false] : [true]) {
+      const make = (user, owner) => {
+        const out = tmpFile(`role-${R}-${aes}-${meta}-${user}-${owner}.pdf`, new Uint8Array());
+        py(`
+import sys, pikepdf
+pdf = pikepdf.open(sys.argv[1])
+pdf.save(sys.argv[2], encryption=pikepdf.Encryption(user=sys.argv[3], owner=sys.argv[4], R=int(sys.argv[5]), aes=sys.argv[6] == 'True', metadata=sys.argv[7] == 'True'))
+`, [src, out, user, owner, String(R), aes ? 'True' : 'False', aes && meta ? 'True' : 'False']);
+        return new Uint8Array(fs.readFileSync(out));
+      };
+      const label = `R${R} aes=${aes} metadata=${meta}`;
+      const two = make('open pw', 'owner pw');
+      const asUser = await decryptPdf(two, 'open pw');
+      assert.deepEqual([asUser.role, asUser.userPassword], ['user', 'open pw'], label);
+      const asOwner = await decryptPdf(two, 'owner pw');
+      // Older encryption hides the open password inside the file; AES-256 does not.
+      assert.deepEqual([asOwner.role, asOwner.userPassword], ['owner', R >= 5 ? null : 'open pw'], label);
+      const one = make('same', 'same');
+      const both = await decryptPdf(one, 'same');
+      assert.deepEqual([both.role, both.userPassword], ['both', 'same'], label);
+      const free = await decryptPdf(make('', 'owner pw'), '');
+      assert.deepEqual([free.role, free.userPassword], [null, ''], label);
+    }
+  }
+  // Our own output (AES-256).
+  const own = await encryptPdf(plain, { userPassword: 'ü-open', ownerPassword: 'ö-owner' });
+  assert.equal((await decryptPdf(own, 'ü-open')).role, 'user');
+  assert.deepEqual({ ...(await decryptPdf(own, 'ö-owner')), bytes: null, permissions: null }, { bytes: null, permissions: null, role: 'owner', userPassword: null });
+});

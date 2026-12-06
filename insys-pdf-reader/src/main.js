@@ -5,7 +5,7 @@ import { store, on, emit, isDirty, status } from './app/store.js';
 import { app } from './app/app.js';
 import { Viewer } from './app/viewer.js';
 import { LinkService } from './app/pdfjs.js';
-import { initOverlay, renderPage } from './app/overlay.js';
+import { initOverlay, renderPage, finishTextEditing } from './app/overlay.js';
 import { initTools } from './app/tools.js';
 import { initCommands, runCommand } from './app/commands.js';
 import { initSidebar } from './app/sidebar.js';
@@ -100,7 +100,8 @@ function initBanner(ui) {
       const unknown = sigs.filter((x) => x.status === 'unknown').length;
       const summary = bad ? `${bad} of ${sigs.length} digital signature${sigs.length === 1 ? '' : 's'} ${bad === 1 ? 'is' : 'are'} not valid.`
         : unknown ? `This document carries ${sigs.length} digital signature${sigs.length === 1 ? '' : 's'}; ${unknown} could not be checked.`
-          : `This document is digitally signed (${sigs.length} signature${sigs.length === 1 ? '' : 's'}, unchanged since signing).`;
+          : sigs.some((x) => x.coversWholeDocument) ? `This document is digitally signed (${sigs.length} signature${sigs.length === 1 ? '' : 's'}, unchanged since signing).`
+            : `This document carries ${sigs.length} digital signature${sigs.length === 1 ? '' : 's'}, but content was added to the file after signing.`;
       rows.push({ text: `${summary} Saving changes to it invalidates existing signatures.`, action: ['Details', signaturesDialog] });
     }
     if (!rows.length) return;
@@ -193,11 +194,14 @@ async function start() {
       if (typing && (id === 'edit.undo' || id === 'edit.redo')) { document.execCommand(id === 'edit.undo' ? 'undo' : 'redo'); return; }
       if (!modalOpen()) runCommand(id);
     });
-    platform.shell.onOpenFile((file) => {
-      if (modalOpen()) { status(`Finish what is open first, then open “${file.name}” again.`, 'error', 8000); return; }
-      actions.openDocument(file);
+    platform.shell.onOpenFile(async (file) => {
+      // In the middle of something else: the shell opens the file in a window of its own.
+      if (modalOpen() || app.busy) { platform.shell.openDone(file, 'busy'); return; }
+      let ok = false;
+      try { ok = await actions.openDocument(file); } finally { platform.shell.openDone(file, ok ? 'opened' : 'declined'); }
     });
     platform.shell.onCloseRequest(async () => {
+      if (!modalOpen()) finishTextEditing();
       if (!modalOpen() && await actions.confirmDiscard()) platform.shell.closeNow();
       else platform.shell.closeCancelled();
     });

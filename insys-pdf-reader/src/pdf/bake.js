@@ -12,6 +12,8 @@ import {
 } from '../model.js';
 
 const PRIVATE_KEY = 'InSysObject'; // round-trip data so our own annotations stay editable
+/** Comments and redaction marks are stored as annotations; everything else is drawn into the page. */
+const isAnnotation = (o) => ANNOT_TYPES.has(o.type) || o.type === 'redact';
 const K = 0.5522847498;
 
 const FONT_KEYS = {
@@ -119,7 +121,7 @@ function buildAnnotation(ctx, pageRef, o) {
   let matrix = null;
   let bbox = bounds;
   const extra = {};
-  const color = o.color || '#000000';
+  let color = o.color || '#000000';
   switch (o.type) {
     case 'highlight': {
       subtype = 'Highlight';
@@ -187,6 +189,19 @@ function buildAnnotation(ctx, pageRef, o) {
       matrix = [u[0], u[1], -u[1], u[0], 0, 0];
       extra.Name = 'Comment';
       extra.Open = false;
+      break;
+    }
+    case 'redact': {
+      // A standard redaction annotation: a mark that says what is to be removed.
+      // Nothing is removed until the redactions are applied.
+      subtype = 'Redact';
+      color = '#d00000';
+      const [x1, y1, x2, y2] = bounds;
+      gs.GS = { Type: 'ExtGState', ca: 0.35 };
+      ops = `q /GS gs 0 g ${fmt(x1)} ${fmt(y1)} ${fmt(x2 - x1)} ${fmt(y2 - y1)} re f Q\n`
+        + `1.2 w ${colorOps(color, true)}\n${fmt(x1 + 0.6)} ${fmt(y1 + 0.6)} ${fmt(Math.max(0, x2 - x1 - 1.2))} ${fmt(Math.max(0, y2 - y1 - 1.2))} re S\n`;
+      extra.IC = [0, 0, 0];
+      extra.QuadPoints = [x1, y2, x2, y2, x1, y1, x2, y1];
       break;
     }
     default:
@@ -260,7 +275,7 @@ export async function bakeObjects(doc, pageObjects, { assets = new Map(), raster
     if (!list.length) continue;
     const page = pages[i];
     if (!page) throw new PdfError(`Page ${i + 1} no longer exists.`, 'bake');
-    const content = list.filter((o) => !ANNOT_TYPES.has(o.type) && o.type !== 'redact');
+    const content = list.filter((o) => !isAnnotation(o));
     if (content.length) unshareContents(page);
     for (const o of content) {
       if (o.type === 'whiteout') {
@@ -290,7 +305,7 @@ export async function bakeObjects(doc, pageObjects, { assets = new Map(), raster
         });
       }
     }
-    const annots = list.filter((o) => ANNOT_TYPES.has(o.type));
+    const annots = list.filter(isAnnotation);
     if (annots.length) {
       const existing = page.node.lookup(N('Annots'));
       const refs = existing instanceof PDFArray ? existing.asArray().slice() : [];
@@ -323,7 +338,8 @@ export function extractObjects(doc) {
       if (payload instanceof PDFHexString || payload instanceof PDFString) {
         try { obj = sanitizeObject(JSON.parse(payload.decodeText())); } catch { obj = null; }
       }
-      if (obj && !ANNOT_TYPES.has(obj.type)) obj = null;
+      if (obj && !isAnnotation(obj)) obj = null;
+      if (obj && (obj.type === 'redact') !== (d.lookup(N('Subtype')) === N('Redact'))) obj = null;
       if (obj) {
         const rect = d.lookup(N('Rect'));
         const want = objectBounds(obj);

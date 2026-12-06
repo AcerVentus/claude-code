@@ -13,20 +13,26 @@ import { openExternal } from './platform.js';
 const THUMB_W = 96;
 let selected = new Set();
 let anchor = null;
+let gridEl = null;
 
-export const selectedPages = () => [...selected].sort((a, b) => a - b);
+/** The thumbnail selection counts only while the Pages panel is on screen, where it can be seen. */
+const selectionShown = () => !!gridEl && gridEl.offsetParent !== null;
+export const selectedPages = () => (selectionShown() ? [...selected].sort((a, b) => a - b) : []);
 app.selectedPages = selectedPages;
-app.targetPages = () => (selected.size ? selectedPages() : [app.viewer.current]);
+app.targetPages = () => { const sel = selectedPages(); return sel.length ? sel : [app.viewer.current]; };
 
 /* ---------- pages ---------- */
 
 function pagesPanel() {
   const grid = h('div.ix-thumbs', { role: 'listbox', 'aria-label': 'Pages', 'aria-multiselectable': 'true', tabIndex: 0 });
   const tools = h('div.ix-side-tools');
+  gridEl = grid;
   let thumbs = [];
   let token = 0;
   let queue = [];
-  let working = false;
+  let working = null; // the rebuild (token) whose thumbnails are being drawn
+  let ownScroll = 0; // when this panel last moved the document view itself
+  const goTo = (index) => { ownScroll = performance.now(); app.viewer.scrollToPage(index); };
   const observer = new IntersectionObserver((entries) => {
     for (const e of entries) {
       const t = thumbs[Number(e.target.dataset.page)];
@@ -38,9 +44,10 @@ function pagesPanel() {
   }, { root: null, rootMargin: '300px' });
 
   async function pump() {
-    if (working) return;
-    working = true;
+    // One run per rebuild: a run for thumbnails that no longer exist must not block the new ones.
+    if (working === token) return;
     const my = token;
+    working = my;
     try {
       while (queue.length && my === token) {
         const t = queue.shift();
@@ -60,7 +67,7 @@ function pagesPanel() {
         t.done = true;
       }
     } finally {
-      working = false;
+      if (working === my) working = null;
       if (queue.length && my === token) pump();
     }
   }
@@ -115,8 +122,8 @@ function pagesPanel() {
       const frame = h('div.ix-thumb-frame', { style: { width: `${THUMB_W}px`, height: `${hgt}px` } }, svg);
       const el = h('div.ix-thumb', { role: 'option', draggable: actions.editable(), dataset: { page: String(index) }, title: `Page ${index + 1}` }, frame, h('span.ix-thumb-label', String(index + 1)));
       const t = { index, el, frame, svg, done: false, visible: false };
-      el.addEventListener('click', (e) => { select(index, e); if (!e.shiftKey && !e.ctrlKey && !e.metaKey) app.viewer.scrollToPage(index); grid.focus({ preventScroll: true }); });
-      el.addEventListener('dblclick', () => app.viewer.scrollToPage(index));
+      el.addEventListener('click', (e) => { select(index, e); if (!e.shiftKey && !e.ctrlKey && !e.metaKey) goTo(index); grid.focus({ preventScroll: true }); });
+      el.addEventListener('dblclick', () => goTo(index));
       el.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         if (!selected.has(index)) select(index, null);
@@ -149,7 +156,7 @@ function pagesPanel() {
         const moving = selectedPages();
         const firstNew = before - moving.filter((i) => i < before).length;
         const ok = await actions.movePages(moving, before);
-        if (ok) { selected = new Set(moving.map((_, k) => firstNew + k)); anchor = firstNew; syncSelection(); app.viewer.scrollToPage(firstNew); }
+        if (ok) { selected = new Set(moving.map((_, k) => firstNew + k)); anchor = firstNew; syncSelection(); goTo(firstNew); }
       });
       el.addEventListener('dragend', clearDrop);
       drawObjects(t);
@@ -172,7 +179,7 @@ function pagesPanel() {
       const next = Math.min(n - 1, Math.max(0, cur + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1)));
       if (e.shiftKey) { if (anchor === null) anchor = cur; select(next, { shiftKey: true }); } else select(next, null);
       thumbs[next]?.el.scrollIntoView({ block: 'nearest' });
-      app.viewer.scrollToPage(next);
+      goTo(next);
     } else if (e.key === 'Escape' && selected.size) { e.stopPropagation(); selected = new Set(); syncSelection(); }
   });
 
@@ -186,7 +193,11 @@ function pagesPanel() {
   on('viewer', () => { rebuild(); refreshTools(); });
   on('objects', (d) => { for (const t of thumbs) if (!d?.pages || d.pages.includes(t.index)) drawObjects(t); });
   on('view', () => { for (const t of thumbs) t.el.classList.toggle('ix-current', t.index === app.viewer.current); });
+  on('doc', () => { selected = new Set(); anchor = null; cursor = null; });
   on('page', () => {
+    // A single selected page is "the page I clicked". Once the reader moves on to
+    // another page in the document view, page commands follow the page on screen.
+    if (selected.size === 1 && !selected.has(app.viewer.current) && performance.now() - ownScroll > 600) { selected = new Set(); anchor = null; syncSelection(); refreshTools(); }
     const t = thumbs[app.viewer.current];
     for (const x of thumbs) x.el.classList.toggle('ix-current', x === t);
     if (t && grid.offsetParent) t.el.scrollIntoView({ block: 'nearest' });

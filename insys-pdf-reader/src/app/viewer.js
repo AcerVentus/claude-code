@@ -181,6 +181,9 @@ export class Viewer {
     this.scale = 1;
     this.fitMode = 'auto';
     this.near = new Set();
+    this.pumpRun = 0;
+    this.pumping = false;
+    this.again = false;
     this.loadToken = 0;
     this.current = 0;
     this.pagesEl = h('div.ix-pages');
@@ -230,6 +233,7 @@ export class Viewer {
     if (token !== this.loadToken) { destroyPdf(pdf); return false; }
     for (const v of oldViews) { this.observer.unobserve(v.el); v.destroy(); }
     this.near.clear();
+    this.resetPump();
     this.pdf = pdf;
     if (position) { this.scale = position.scale; this.fitMode = position.fitMode; } else { this.fitMode = 'auto'; }
     this.views = loaded.map((page, i) => new PageView(this, i, page));
@@ -258,6 +262,7 @@ export class Viewer {
     for (const v of this.views) { this.observer.unobserve(v.el); v.destroy(); }
     this.views = [];
     this.near.clear();
+    this.resetPump();
     this.pagesEl.replaceChildren();
     if (this.pdf) destroyPdf(this.pdf);
     this.pdf = null;
@@ -351,6 +356,10 @@ export class Viewer {
   async pump() {
     if (this.pumping) { this.again = true; return; }
     this.pumping = true;
+    // A run belongs to one loaded document. If the document is replaced while a
+    // page of the old one is still being drawn, that run is abandoned (see
+    // resetPump) and can never hold up the pages of the new document.
+    const run = this.pumpRun;
     try {
       for (;;) {
         this.again = false;
@@ -358,10 +367,20 @@ export class Viewer {
           .sort((a, b) => Math.abs(a.index - this.current) - Math.abs(b.index - this.current));
         if (!todo.length) break;
         await todo[0].render();
+        if (run !== this.pumpRun) return;
       }
     } finally {
-      this.pumping = false;
-      if (this.again) this.schedule();
+      if (run === this.pumpRun) {
+        this.pumping = false;
+        if (this.again) this.schedule();
+      }
     }
+  }
+
+  /** Forget a drawing run that belongs to pages which no longer exist. */
+  resetPump() {
+    this.pumpRun++;
+    this.pumping = false;
+    this.again = false;
   }
 }

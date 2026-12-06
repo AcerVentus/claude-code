@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { makePdf, richPdf, facts, pdftotext, qpdfCheck, py, tmpFile, testImage, render, near } from './helpers.js';
 import { bakeObjects, importEditable, removeAnnotations, measureLines, isEncodable, fontKey } from '../../src/pdf/bake.js';
@@ -214,4 +215,32 @@ test('model helpers', () => {
   const s = sanitizeObject({ type: 'rect', id: 'x', x1: 0, y1: 0, x2: 5, y2: 5, color: 'javascript:alert(1)', width: 9999, junk: { a: 1 } });
   assert.deepEqual(s, { type: 'rect', id: 'x', width: 60, x1: 0, y1: 0, x2: 5, y2: 5, color: '#e02020' });
   for (const o of OBJECTS) assert.deepEqual(sanitizeObject(o), o);
+});
+
+test('redaction marks are saved as redaction annotations and come back as marks', async () => {
+  const base = await makePdf();
+  const marks = [[{ type: 'redact', id: 'r1', x1: 60, y1: 690, x2: 400, y2: 730 }, { type: 'rect', id: 'q1', x1: 50, y1: 50, x2: 90, y2: 90, color: '#e02020', width: 2, opacity: 1 }], [], [{ type: 'redact', id: 'r2', x1: 300, y1: 100, x2: 200, y2: 50 }]];
+  const out = await bake(base, marks);
+  assert.equal(qpdfCheck(out), '');
+  const info = annotInfo(out);
+  assert.deepEqual(info.map((a) => [a.page, a.subtype, a.hasAP, a.p_ok]), [[0, '/Redact', true, true], [0, '/Square', true, true], [2, '/Redact', true, true]]);
+  assert.deepEqual(info[0].rect, [60, 690, 400, 730]);
+  assert.deepEqual(info[2].rect, [200, 50, 300, 100]);
+  // A mark removes nothing: the text under it is still in the file.
+  assert.match(pdftotext(out), /UNIQUE1/);
+  // The mark shows on the page (darkened area) in an independent renderer.
+  const img = render(out, 0, 72);
+  assert.ok(near(img.px(200, 792 - 705), [166, 166, 166], 30), `mark is drawn: ${img.px(200, 792 - 705)}`);
+  const back = await importEditable(out);
+  assert.deepEqual(back.pageObjects.map((l) => l.map((o) => [o.type, o.id])), [[['redact', 'r1'], ['rect', 'q1']], [], [['redact', 'r2']]]);
+  assert.deepEqual([back.pageObjects[0][0].x1, back.pageObjects[0][0].y2], [60, 730]);
+  assert.equal(annotInfo(back.bytes).length, 0);
+  // A payload that claims to be a mark on a different kind of annotation is not trusted.
+  const forgedPath = tmpFile('forged.pdf');
+  py(`
+import sys, pikepdf
+pdf = pikepdf.open(sys.argv[1]); a = pdf.pages[0].Annots[0]; a.Subtype = pikepdf.Name('/Square'); pdf.save(sys.argv[2])
+`, [tmpFile('rin.pdf', out), forgedPath]);
+  const again = await importEditable(new Uint8Array(fs.readFileSync(forgedPath)));
+  assert.deepEqual(again.pageObjects[0].map((o) => o.type), ['rect']);
 });

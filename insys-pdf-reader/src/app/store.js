@@ -61,8 +61,11 @@ export const store = {
   assets: new Map(), // id -> { bytes, mime, url, width, height }
   history: [],
   hIndex: -1,
-  savedIndex: -1,
+  saved: null, // the history entry that matches what is on disk (null: nothing saved yet)
+  /** Position of the saved state in the history, or -1 when it is no longer reachable. */
+  get savedIndex() { return this.saved ? this.history.indexOf(this.saved) : -1; },
   formsDirty: false,
+  typingDirty: false, // an on-page text editor holds text that is not in the history yet
   tool: 'select',
   selection: null, // { page, id }
   settings: mergeSettings(loadJson(SETTINGS_KEY, null)),
@@ -89,7 +92,7 @@ function snapshot(label, coalesce) {
 function pushHistory(label, coalesce) {
   const last = store.history[store.hIndex];
   const entry = snapshot(label, coalesce);
-  if (coalesce && last && last.coalesce === coalesce && Date.now() - last.time < 1500 && store.hIndex === store.history.length - 1 && store.hIndex !== store.savedIndex) {
+  if (coalesce && last && last.coalesce === coalesce && Date.now() - last.time < 1500 && store.hIndex === store.history.length - 1 && last !== store.saved) {
     store.history[store.hIndex] = entry;
   } else {
     store.history.length = store.hIndex + 1;
@@ -97,7 +100,7 @@ function pushHistory(label, coalesce) {
     store.hIndex = store.history.length - 1;
   }
   // Trim by count and by the memory held in distinct byte buffers.
-  const trim = () => { store.history.shift(); store.hIndex--; store.savedIndex--; };
+  const trim = () => { store.history.shift(); store.hIndex--; };
   while (store.history.length > MAX_HISTORY) trim();
   for (;;) {
     const distinct = new Set(store.history.map((e) => e.bytes));
@@ -110,7 +113,10 @@ function pushHistory(label, coalesce) {
   emit('dirty');
 }
 
-export const isDirty = () => !!store.doc && (store.hIndex !== store.savedIndex || store.formsDirty);
+export const currentEntry = () => store.history[store.hIndex] || null;
+/** True while the document state is exactly the one that was last saved or opened. */
+export const atSavedState = () => !!store.doc && currentEntry() === store.saved && !store.formsDirty;
+export const isDirty = () => !!store.doc && (!atSavedState() || store.typingDirty);
 export const canUndo = () => store.hIndex > 0;
 export const canRedo = () => store.hIndex < store.history.length - 1;
 
@@ -119,14 +125,15 @@ export function setDocument(doc, { saved = true } = {}) {
   store.doc = doc;
   store.history = [];
   store.hIndex = -1;
-  store.savedIndex = -1;
+  store.saved = null;
   store.formsDirty = false;
+  store.typingDirty = false;
   store.selection = null;
   if (doc) {
     store.history.push(snapshot('Open'));
     store.hIndex = 0;
     // A file opened from disk has nothing to save yet; a newly created document does.
-    store.savedIndex = saved ? 0 : -1;
+    store.saved = saved ? store.history[0] : null;
   }
   emit('doc');
   emit('history');
@@ -191,9 +198,12 @@ export function redo() {
   return store.history[store.hIndex].label;
 }
 
-export function markSaved(source, name) {
-  store.savedIndex = store.hIndex;
-  store.formsDirty = false;
+/**
+ * Record that `entry` (a history entry, by default the current one) is what
+ * is on disk now. Edits made after that entry was captured stay unsaved.
+ */
+export function markSaved(source, name, entry = currentEntry()) {
+  store.saved = entry;
   if (store.doc) {
     if (source !== undefined) store.doc.source = source;
     if (name) store.doc.name = name;
@@ -205,6 +215,12 @@ export function markSaved(source, name) {
 export function setFormsDirty(v) {
   if (store.formsDirty === v) return;
   store.formsDirty = v;
+  emit('dirty');
+}
+
+export function setTypingDirty(v) {
+  if (store.typingDirty === v) return;
+  store.typingDirty = v;
   emit('dirty');
 }
 

@@ -227,3 +227,17 @@ test('rasterize replaces page content so the original text is unrecoverable', as
   assert.equal(r.width, 792);
   assert.ok(!near(r.px(400, 300), [255, 255, 255], 2), 'replacement image fills the rotated page');
 });
+
+test('insert blank page: named sizes, the size of a chosen page, bad sizes refused', async () => {
+  const boxes = (bytes) => facts(bytes).boxes.map((b) => b.map((n) => Math.round(n)));
+  const base = await insertBlankPage(await makePdf({ pages: 1 }), 1, [300, 400]);
+  assert.deepEqual(boxes(await insertBlankPage(base, 1, 'a4'))[1], [0, 0, 595, 842]);
+  assert.deepEqual(boxes(await insertBlankPage(base, 0, 'Letter'))[0], [0, 0, 612, 792]);
+  assert.deepEqual(boxes(await insertBlankPage(base, 2, 'legal'))[2], [0, 0, 612, 1008]);
+  // Without a size the new page copies its left neighbour, or the page named by `like`.
+  assert.deepEqual(boxes(await insertBlankPage(base, 0))[0], [0, 0, 612, 792]);
+  assert.deepEqual(boxes(await insertBlankPage(base, 0, null, { like: 1 }))[0], [0, 0, 300, 400]);
+  assert.deepEqual(boxes(await insertBlankPage(base, 2, null, { like: 0 }))[2], [0, 0, 612, 792]);
+  await assert.rejects(() => insertBlankPage(base, 0, 'tabloid'), (e) => e.code === 'range');
+  await assert.rejects(() => insertBlankPage(base, 0, [0, 100]), (e) => e.code === 'range');
+});

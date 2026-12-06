@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('insysDesktop', {
   onCommand: (fn) => listen('insys:command', fn),
   onOpenFile: (fn) => listen('insys:open-file', fn),
   onCloseRequest: (fn) => listen('insys:close-request', fn),
+  /** What became of a file from onOpenFile: 'opened', 'declined' or 'busy'. */
+  openDone: (path, result) => { ipcRenderer.invoke('insys:open-done', { path: String(path), result: String(result) }); },
   closeNow: () => { ipcRenderer.invoke('insys:close-now'); },
   closeCancelled: () => { ipcRenderer.invoke('insys:close-cancelled'); },
   ready: () => { ipcRenderer.invoke('insys:ready'); },

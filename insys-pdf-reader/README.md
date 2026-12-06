@@ -138,6 +138,10 @@ These are deliberate limits, stated plainly so nothing surprises you:
 - **Redaction turns each affected page into an image**, so nothing recoverable is
   left behind. Text on those pages can no longer be selected or searched, and
   form fields and comments on them become part of the image.
+- **A redaction mark removes nothing until you apply it.** Marks you have not
+  applied are saved with the document (as standard redaction annotations), so
+  you can continue later. The app asks before saving, printing, exporting or
+  extracting while marks are pending, because the marked content is still there.
 - **No text recognition (OCR).** Scanned documents stay images.
 - **Digital signature checks cover integrity only**: whether the signed content
   was changed after signing. The app does not judge whether the signer's
@@ -147,6 +151,13 @@ These are deliberate limits, stated plainly so nothing surprises you:
 - **Usage restrictions set by someone else** (a file that opens without a password
   but forbids, say, printing) are not carried over into copies you save, unless
   you set them again under *Tools ▸ Protect*.
+- **Documents with two passwords** (one to open, one for permissions) keep their
+  protection when you save. If you opened one with the open password, the
+  permissions password is not known to the app; the saved copy keeps the same
+  restrictions under a new random permissions password. If you opened an
+  AES-256 file with the permissions password, the open password cannot be read
+  from the file; the app tells you, and the saved copy opens with the password
+  you entered. In both cases *Tools ▸ Protect* lets you set passwords yourself.
 - **A forgotten password cannot be recovered.**
 - Scripts inside PDFs are never run. Form calculations that rely on them do not
   update.
@@ -180,7 +191,7 @@ and checking them with the same tools. It additionally needs
 ## For developers
 
 ```
-electron/      desktop shell: main process and the preload bridge
+electron/      desktop shell: main process, safe file writing, the preload bridge
 src/pdf/       PDF engine, independent of browser and Electron (bytes in, bytes out)
 src/model.js   the editable objects (comments, text, images, …)
 src/app/       interface: viewer, tools, dialogs, commands, sidebar
@@ -193,6 +204,11 @@ build/         application icons (regenerate with `npm run icons`)
 - The page runs sandboxed without Node access. It reaches the file system only
   through the functions in `electron/preload.cjs`, and the main process only
   writes to files the user picked, opened or dropped in that window.
+- Saving (`electron/files.cjs`) overwrites the existing file in place, so links,
+  permissions, tags and the creation date stay as they were. To survive a crash
+  or power cut during that moment, the complete new content is first written to
+  `~name.pdf.tmp` next to the file and removed afterwards. If such a copy is
+  found when the document is opened again, the app offers to restore it.
 - Suite conventions: application id `com.insys.pdfreader`, CSS classes prefixed
   `ix-`, colours and spacing defined as CSS variables at the top of
   `src/styles.css` (`--accent` and friends) with light and dark sets.

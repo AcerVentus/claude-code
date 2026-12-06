@@ -1,6 +1,6 @@
 // Document lifecycle and every operation that changes the PDF.
 import {
-  store, on, emit, setDocument, commitBytes, commitObjects, commitSecurity, markSaved, isDirty, setFormsDirty,
+  store, on, emit, setDocument, commitBytes, commitObjects, commitSecurity, markSaved, isDirty, atSavedState, currentEntry, setFormsDirty,
   setSelection, setTool, addAsset, status,
 } from './store.js';
 import { app } from './app.js';
@@ -24,12 +24,13 @@ export const baseName = (name) => String(name || 'document').replace(/\.pdf$/i, 
 const pdfName = (name) => (/\.pdf$/i.test(name) ? name : `${name}.pdf`);
 
 /** True while the document is byte-for-byte what is on disk. */
-export const pristine = () => !!store.doc && !!store.doc.original && store.hIndex === store.savedIndex && !store.formsDirty;
+export const pristine = () => !!store.doc && !!store.doc.original && atSavedState();
 
 /* ---------- viewer synchronisation ---------- */
 
 let reloadToken = 0;
 let pending = null; // a pdf.js document already opened for the bytes about to be shown
+let formsPdf = null; // the pdf.js document that holds typed form values not yet in the bytes
 
 function reloadViewer(keepView) {
   const token = ++reloadToken;
@@ -48,7 +49,7 @@ function reloadViewer(keepView) {
     try {
       const pdf = pre || await openForViewing(d.bytes);
       if (token !== reloadToken) { destroyPdf(pdf); return; }
-      pdf.annotationStorage.onSetModified = () => { if (app.viewer.pdf === pdf && !d.readOnly) setFormsDirty(true); };
+      pdf.annotationStorage.onSetModified = () => { if (app.viewer.pdf === pdf && !d.readOnly) { formsPdf = pdf; setFormsDirty(true); } };
       app.linkService.pdfDocument = pdf;
       const ok = await app.viewer.load(pdf, { position });
       if (!ok || token !== reloadToken) return;
@@ -73,6 +74,8 @@ const looksLikePdf = (bytes) => {
   return head.includes('%PDF-');
 };
 
+const randomPassword = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(36).padStart(2, '0')).join('');
+
 const hasBytes = (bytes, text) => {
   const needle = new TextEncoder().encode(text);
   outer: for (let i = bytes.indexOf(needle[0]); i !== -1 && i <= bytes.length - needle.length; i = bytes.indexOf(needle[0], i + 1)) {
@@ -91,8 +94,19 @@ async function tryOpen(name, bytes, password) {
       const r = await decryptPdf(bytes, password);
       plain = r.bytes;
       if (password) {
-        security = { userPassword: password, ownerPassword: password, permissions: { ...(r.permissions || FULL_PERMISSIONS) } };
-        notices.push({ id: 'protected', text: 'This document is password-protected. It stays protected with the same password when you save it (change this under Tools ▸ Protect).' });
+        const permissions = { ...(r.permissions || FULL_PERMISSIONS) };
+        let text = 'This document is password-protected. It stays protected with the same password when you save it (change this under Tools ▸ Protect).';
+        if (r.role === 'user') {
+          // The separate permissions password is not known. The restrictions are kept under a random one.
+          security = { userPassword: password, ownerPassword: randomPassword(), permissions };
+        } else if (r.role === 'owner' && r.userPassword) {
+          security = { userPassword: r.userPassword, ownerPassword: password, permissions };
+          text = 'This document is password-protected. It stays protected with the same passwords when you save it (change this under Tools ▸ Protect).';
+        } else {
+          security = { userPassword: password, ownerPassword: password, permissions };
+          if (r.role === 'owner') text = 'You opened this document with its permissions password. The separate password for opening it cannot be read from the file, so the document will open with the password you entered once you save it. Set the passwords under Tools ▸ Protect.';
+        }
+        notices.push({ id: 'protected', text });
       } else {
         notices.push({ id: 'restricted', text: 'The author restricted what may be done with this document. Those restrictions are not kept in copies you save here unless you set them again under Tools ▸ Protect.' });
       }
@@ -243,8 +257,13 @@ export async function confirmDiscard() {
 
 /** Bring typed form values into the document bytes (they live in the viewer until then). */
 export async function flushForms() {
+  const d = store.doc;
+  if (!d || !store.formsDirty || d.readOnly) return false;
+  // The viewer may still be switching to the current bytes (after undo, for instance).
+  for (let ready = null; ready !== app.ready;) { ready = app.ready; await ready; }
   const pdf = app.viewer.pdf;
-  if (!store.doc || !pdf || !store.formsDirty || store.doc.readOnly) return false;
+  if (store.doc !== d || !store.formsDirty) return false;
+  if (!pdf || pdf !== formsPdf) { setFormsDirty(false); return false; } // typed into pages that are no longer shown
   if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.annotationLayer')) document.activeElement.blur();
   const data = await pdf.saveDocument();
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
@@ -260,7 +279,7 @@ export const flushFormsNow = () => runBusy('Updating…', async () => { await fl
 async function bakedBytes(pageLists = null) {
   const d = store.doc;
   const lists = pageLists || d.pages;
-  if (!lists.some((l) => l.some((o) => o.type !== 'redact'))) return d.bytes;
+  if (!lists.some((l) => l.length)) return d.bytes;
   const doc = await loadDoc(d.bytes);
   const rasters = new Map();
   for (const list of lists) for (const o of list) if (o.type === 'text' && !layoutText(o).encodable) rasters.set(o.id, await rasterizeText(o));
@@ -275,6 +294,23 @@ async function protectedBytes(bytes) {
 
 const redactionPages = () => store.doc.pages.map((l, i) => (l.some((o) => o.type === 'redact') ? i : -1)).filter((i) => i >= 0);
 
+/**
+ * Before producing output: marks that were not applied yet do not remove
+ * anything. Resolves false when the user cancels. `keep` words the choice to go on.
+ */
+async function settleRedactions(consequence, { apply = 'Apply redactions', keep = 'Continue without redacting' } = {}) {
+  const d = store.doc;
+  if (!d || d.readOnly || !redactionPages().length) return true;
+  finishTextEditing();
+  const n = d.pages.flat().filter((o) => o.type === 'redact').length;
+  const answer = await confirmDialog('Redaction marks have not been applied',
+    `This document has ${n} redaction mark${n === 1 ? '' : 's'} that ${n === 1 ? 'has' : 'have'} not been applied. ${consequence}\n\nApply the redactions now? This permanently removes the marked content.`,
+    { ok: apply, no: keep });
+  if (answer === null) return false;
+  if (answer) return applyRedactions({ confirm: false });
+  return true;
+}
+
 export async function save({ as = false } = {}) {
   const d = store.doc;
   if (!d || app.busy) return false;
@@ -283,21 +319,16 @@ export async function save({ as = false } = {}) {
   if (d.readOnly) as = true;
   const inPlace = !as && platform.canSaveInPlace(d.source);
   if (inPlace && !isDirty()) { status('There are no changes to save.'); return true; }
-  if (!d.readOnly && redactionPages().length) {
-    const n = d.pages.flat().filter((o) => o.type === 'redact').length;
-    const answer = await confirmDialog('Redaction marks have not been applied',
-      `This document has ${n} redaction mark${n === 1 ? '' : 's'} that ${n === 1 ? 'has' : 'have'} not been applied. The content underneath is still in the file.\n\nApply the redactions now? This permanently removes the marked content.`,
-      { ok: 'Apply and save', no: 'Save without redacting' });
-    if (answer === null) return false;
-    if (answer && !(await applyRedactions({ confirm: false }))) return false;
-  }
+  if (!(await settleRedactions('The content underneath is still in the file. The marks are saved with the document, so you can also apply them later.', { apply: 'Apply and save', keep: 'Save with marks only' }))) return false;
   if (app.signatures.length && !pristine()) {
     const ok = await confirmDialog('Document is digitally signed',
       'Saving your changes rewrites the file, so the existing digital signature(s) will no longer be valid.\n\nSave anyway?', { ok: 'Save anyway', danger: true });
     if (!ok) return false;
   }
+  let entry = null; // the state the bytes below are made from; later edits stay unsaved
   const out = await runBusy('Saving…', async () => {
     await flushForms();
+    entry = currentEntry();
     if (d.readOnly || pristine()) return d.original;
     return protectedBytes(await bakedBytes());
   });
@@ -314,10 +345,10 @@ export async function save({ as = false } = {}) {
   }
   if (store.doc !== d) return true;
   d.original = out;
-  d.wasEncrypted = !!d.security;
+  d.wasEncrypted = !!entry.security;
   d.notices = (d.notices || []).filter((n) => n.id !== 'restricted');
   await app.ready;
-  markSaved(target.source ?? null, target.name);
+  markSaved(target.source ?? null, target.name, entry);
   await refreshSignatures();
   status(target.downloaded ? `Downloaded ${target.name}` : `Saved ${target.name}`, 'ok');
   return true;
@@ -385,7 +416,7 @@ export function movePages(indices, before) {
 
 const withInserted = (at, count) => { const pages = store.doc.pages.slice(); pages.splice(at, 0, ...Array.from({ length: count }, () => [])); return pages; };
 
-export const insertBlankPage = (at, size = null) => byteOp('Insert blank page', async (b) => ({ bytes: await P.insertBlankPage(b, at, size), pages: withInserted(at, 1) }));
+export const insertBlankPage = (at, size = null, like = null) => byteOp('Insert blank page', async (b) => ({ bytes: await P.insertBlankPage(b, at, size, { like }), pages: withInserted(at, 1) }));
 
 export const insertPdfFiles = (at, files) => byteOp('Insert pages', async (b) => {
   let bytes = b; let total = 0;
@@ -410,6 +441,7 @@ export const uncropPages = (indices) => byteOp('Remove cropping', async (b) => (
 /** Save the given pages as a new file (the open document is not changed). */
 export async function extractPages(indices) {
   if (!store.doc || app.busy) return false;
+  if (!(await settleRedactions('The marked content will still be in the extracted pages.'))) return false;
   const d = store.doc;
   const out = await runBusy('Extracting pages…', async () => {
     await flushForms();
@@ -425,6 +457,7 @@ export async function extractPages(indices) {
 /** Split into several files. groups: arrays of page indices. */
 export async function splitDocument(groups) {
   if (!store.doc || app.busy) return false;
+  if (!(await settleRedactions('The marked content will still be in the split files.'))) return false;
   const d = store.doc;
   const files = await runBusy('Splitting…', async (progress) => {
     await flushForms();
@@ -471,9 +504,12 @@ export async function getMetadata() {
 }
 
 export const flatten = (opts) => byteOp('Flatten', async () => {
-  const r = await T.flattenPdf(await bakedBytes(), opts);
+  // Redaction marks are not comments: they stay marks until they are applied.
+  const marks = store.doc.pages.map((l) => l.filter((o) => o.type === 'redact'));
+  const r = await T.flattenPdf(await bakedBytes(store.doc.pages.map((l) => l.filter((o) => o.type !== 'redact'))), opts);
   // Anything of ours that was not flattened becomes editable again.
   const imported = await importEditable(r.bytes);
+  imported.pageObjects.forEach((l, i) => l.push(...(marks[i] || [])));
   const what = [opts.forms ? 'form fields' : null, opts.comments ? 'comments' : null].filter(Boolean).join(' and ');
   return {
     bytes: imported.bytes, pages: imported.pageObjects,
@@ -612,8 +648,10 @@ export async function signDigitally(opts) {
   if (!d || app.busy) return false;
   if (d.readOnly) { await alertDialog('Cannot sign', 'This document is open for viewing only and cannot be signed here.'); return false; }
   const direct = pristine() && !d.wasEncrypted;
+  let entry = null;
   const signed = await runBusy('Signing…', async () => {
     await flushForms();
+    entry = currentEntry();
     const base = direct && pristine() ? d.original : await bakedBytes();
     return signPdf(base, opts);
   });
@@ -626,7 +664,8 @@ export async function signDigitally(opts) {
     if (!again) return false;
   }
   // Continue with exactly the signed bytes so nothing invalidates the new signature by accident.
-  store.savedIndex = store.hIndex; store.formsDirty = false;
+  // What was signed counts as saved; anything changed since then is asked about as usual.
+  if (store.doc === d) store.saved = entry;
   const ok = await openDocument({ name: target.name, bytes: signed, source: target.source });
   if (ok) status(`Signed and saved as ${target.name}`, 'ok', 8000);
   return ok;
@@ -638,7 +677,8 @@ async function outputPdf() {
   const d = store.doc;
   await flushForms();
   if (d.readOnly) return { pdf: app.viewer.pdf, own: false };
-  const bytes = await bakedBytes();
+  // Redaction marks are working notes, not part of what the document shows.
+  const bytes = await bakedBytes(d.pages.map((l) => l.filter((o) => o.type !== 'redact')));
   if (bytes === d.bytes) { await app.ready; return { pdf: app.viewer.pdf, own: false }; }
   return { pdf: await openForViewing(bytes), own: true };
 }
@@ -647,6 +687,7 @@ export async function printDocument() {
   const d = store.doc;
   if (!d || app.busy) return false;
   finishTextEditing();
+  if (!(await settleRedactions('The marked content will still be readable in the printout.'))) return false;
   const root = document.getElementById('print-root');
   const urls = [];
   const ready = await runBusy('Preparing to print…', async (progress) => {
@@ -691,6 +732,8 @@ export async function printDocument() {
 export async function exportImages({ indices, format, dpi }) {
   const d = store.doc;
   if (!d || app.busy) return false;
+  finishTextEditing();
+  if (!(await settleRedactions('The marked content will still be readable in the images.'))) return false;
   const files = await runBusy('Exporting images…', async (progress) => {
     const { pdf, own } = await outputPdf();
     try {
@@ -729,6 +772,7 @@ export async function pageText(page) {
 export async function exportText() {
   const d = store.doc;
   if (!d || app.busy) return false;
+  if (!(await settleRedactions('Marked text will still be part of the exported text.'))) return false;
   const text = await runBusy('Extracting text…', async (progress) => {
     await app.ready;
     const pdf = app.viewer.pdf;

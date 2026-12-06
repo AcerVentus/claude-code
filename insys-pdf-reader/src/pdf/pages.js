@@ -214,6 +214,8 @@ export async function rotatePages(bytes, indices, delta) {
 
 /* ---------- insert ---------- */
 
+const PAGE_SIZES = { letter: [612, 792], a4: [595.28, 841.89], legal: [612, 1008] };
+
 function insertLabels(doc, labels, at, count) {
   if (!labels) return;
   const prev = labels[at - 1];
@@ -222,15 +224,20 @@ function insertLabels(doc, labels, at, count) {
   writePageLabels(doc, labels);
 }
 
-export async function insertBlankPage(bytes, at, size = null) {
+/**
+ * Insert an empty page before position `at`. `size` is [width, height] in
+ * points or a name ('letter', 'a4', 'legal'); without it the new page matches
+ * page `like` (default: the page before the new one) as the reader sees it.
+ */
+export async function insertBlankPage(bytes, at, size = null, { like = null } = {}) {
   const doc = await loadDoc(bytes);
   const pages = doc.getPages();
   if (!Number.isInteger(at) || at < 0 || at > pages.length) throw new PdfError('Invalid position for the new page.', 'range');
   const labels = readPageLabels(doc, pages.length);
-  let dims = size;
+  let dims = typeof size === 'string' ? PAGE_SIZES[size.toLowerCase()] : size;
+  if (size && !(Array.isArray(dims) && dims.length === 2 && dims.every((n) => Number.isFinite(n) && n >= 3 && n <= 14400))) throw new PdfError('Unknown page size.', 'range');
   if (!dims) {
-    // Match the neighbouring page as the reader sees it.
-    const ref = pages[Math.max(0, at - 1)];
+    const ref = pages[Number.isInteger(like) && like >= 0 && like < pages.length ? like : Math.max(0, at - 1)];
     if (ref) {
       const b = pageBox(ref.node);
       const rot = pageRotation(ref.node);
@@ -453,7 +460,6 @@ export async function mergePdfs(list) {
   return out;
 }
 
-const PAGE_SIZES = { letter: [612, 792], a4: [595.28, 841.89], legal: [612, 1008] };
 
 /**
  * Insert images as new pages. Each image: { bytes, mime: 'image/png'|'image/jpeg', dpi? }.

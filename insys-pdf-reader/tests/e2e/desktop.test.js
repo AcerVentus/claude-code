@@ -94,7 +94,7 @@ test('desktop shell: the page cannot reach beyond what the user chose', { skip }
   const page = await eapp.firstWindow();
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined');
-  assert.deepEqual(await page.evaluate(() => Object.keys(window.insysDesktop).sort()), ['closeCancelled', 'closeNow', 'droppedFile', 'onCloseRequest', 'onCommand', 'onOpenFile', 'openExternal', 'openFiles', 'platform', 'ready', 'saveFile', 'saveMany', 'setState', 'writeFile']);
+  assert.deepEqual(await page.evaluate(() => Object.keys(window.insysDesktop).sort()), ['closeCancelled', 'closeNow', 'droppedFile', 'onCloseRequest', 'onCommand', 'onOpenFile', 'openDone', 'openExternal', 'openFiles', 'platform', 'ready', 'saveFile', 'saveMany', 'setState', 'writeFile']);
   // Writing to a path that was never picked in a dialog is refused.
   const evil = path.join(work, 'evil.txt');
   const res = await page.evaluate(async (p) => { try { await window.insysDesktop.writeFile(p, new Uint8Array([1, 2, 3])); return 'written'; } catch (e) { return String(e.message); } }, evil);
