@@ -5,7 +5,14 @@ name: "InSys PDF Reader"
 # do not apply to it. It needs no secrets and only reads the repository.
 
 on:
+  pull_request:
+    paths:
+      - "insys/pdf-reader/**"
+      - "insys/design/**"
+      - ".github/workflows/insys-pdf-reader.yml"
   push:
+    branches:
+      - main
     paths:
       - "insys/pdf-reader/**"
       - "insys/design/**"
