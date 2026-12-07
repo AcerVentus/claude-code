@@ -45,9 +45,10 @@ const SUITE = [
     shot: 'insys-photo/photo-window-light.png',
   },
   {
-    id: 'tracker', state: 'building', label: 'Being built now',
-    line: 'A new project and task tracker: lists, boards, a Gantt timeline, calendar, sprints, workload and reports.',
-    note: 'The icon shown is the proposed one in Iris violet. The final logo comes with the app.',
+    id: 'tracker', state: 'built', label: 'Built',
+    line: 'A project and task tracker with eight views of the same work.',
+    points: ['Lists, boards, calendar, sprints and workload', 'Timeline with dependencies and a critical path', 'Reports exported as an Excel workbook'],
+    shot: 'insys-tracker/tracker-board-light.png',
   },
   {
     id: 'writer', state: 'planned', label: 'Planned',
@@ -121,7 +122,7 @@ const css = `
   .pill.planned{background:#eceae4;color:#52514e}
   .pill.planned::before{background:none;box-shadow:inset 0 0 0 2px currentColor}
 
-  .built-row{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+  .built-row{display:grid;grid-template-columns:repeat(${built.length % 3 === 0 ? 3 : 2},1fr);gap:28px}
   .card{background:#fff;border:1px solid #e1e0d9;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
   .shot{aspect-ratio:16/10;background:#e6e5e0;border-bottom:1px solid #e1e0d9;overflow:hidden}
   .shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:left top}
@@ -166,9 +167,7 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
       <p class="lede">One family of office apps for Mac and Windows, heading for a single installer.</p>
     </div>
     <div class="tally">
-      <div><b>${count('built')}</b><span>apps built</span></div>
-      <div><b>${count('building')}</b><span>being built</span></div>
-      <div><b>${count('planned')}</b><span>planned</span></div>
+      ${[['built', 'apps built'], ['building', 'being built'], ['planned', 'planned']].filter(([state]) => count(state)).map(([state, words]) => `<div><b>${count(state)}</b><span>${words}</span></div>`).join('')}
     </div>
   </header>
 

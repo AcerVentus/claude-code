@@ -61,7 +61,7 @@ and the tracker the violet one.)
 | App | Colour | Light | Deep |
 |---|---|---|---|
 | PDF Editor | Ember | `#f47a45` | `#cf3d18` |
-| InSys Tracker (being built) | Iris | `#9180f5` | `#5540c6` |
+| InSys Tracker | Iris | `#9180f5` | `#5540c6` |
 | InSys Writer (planned, app not built) | Harbour | `#4a94ea` | `#1f5fb4` |
 | InSys Sheets | Fern | `#3fb97a` | `#177a48` |
 | InSys Photo | Orchid | `#d768dc` | `#8f239c` |
