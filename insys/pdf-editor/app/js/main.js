@@ -55,8 +55,10 @@ const viewer = new PDFViewer({
 linkService.setViewer(viewer);
 
 const app = {
-  doc: null, tool: 'select', sel: null, selPages: new Set(), viewer, eventBus, store, toolProps,
-  actions: {}, version: '1.1.0', platform: 'web',
+  // `docs` is every open document, one per tab; `doc` is the one on screen. `sel` and `selPages`
+  // belong to the document on screen and are put away with it when another tab is shown.
+  doc: null, docs: [], tool: 'select', sel: null, selPages: new Set(), viewer, eventBus, store, toolProps,
+  actions: {}, version: '1.2.0', platform: 'web', windowId: 0,
 };
 window.insysApp = app;
 
@@ -78,7 +80,12 @@ app.overlay = overlay;
 
 // ---- document state -------------------------------------------------------------------
 function blankDocState() {
-  return { name: '', path: null, bytes: null, savedBytes: null, password: null, security: null, pdf: null, objs: [], assets: new Map(), dirty: false, undo: [], redo: [], locked: false, loadId: 0 };
+  return {
+    id: newId(), name: '', path: null, bytes: null, savedBytes: null, password: null, security: null, pdf: null, objs: [], assets: new Map(),
+    dirty: false, undo: [], redo: [], locked: false, loadId: 0,
+    // what the tab remembers while another document is on screen
+    view: null, sel: null, selPages: new Set(), notice: '',
+  };
 }
 
 const snapshot = () => ({ bytes: app.doc.bytes, password: app.doc.password, security: app.doc.security, objs: structuredClone(app.doc.objs) });
@@ -201,30 +208,34 @@ async function confirmDiscard() {
   return v === 'discard';
 }
 
+/**
+ * Open a PDF in a tab of its own and show it. A file that is already open is shown again
+ * instead of being opened twice.
+ */
 async function openFile(file) {
   if (!file) return false;
   if (file.error) { toast(`Could not open "${file.name}": ${file.error}`, { error: true }); return false; }
-  if (!(await confirmDiscard())) return false;
   const bytes = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
   if (ops.imageKind(bytes) !== 'pdf' && !/%PDF-/.test(new TextDecoder('latin1').decode(bytes.subarray(0, 1024)))) {
     toast(`"${file.name}" is not a PDF file.`, { error: true });
     return false;
   }
+  const already = file.path ? app.docs.find((x) => x.path === file.path) : null;
+  if (already) { activate(already); return true; }
+  let d = null;
   try {
     await busy('Opening…', async () => {
       const { pdf, password } = await openPdf(bytes, { askPassword: askPassword(file.name) });
-      await closeDoc();
-      const d = blankDocState();
+      d = blankDocState();
       Object.assign(d, { name: file.name, path: file.path || null, bytes, savedBytes: bytes, password: password || null, pdf });
       // A file opened with a password stays protected with it unless the user removes it.
       if (password) d.security = { userPassword: password };
       d.objs = Array.from({ length: pdf.numPages }, () => []);
       const perms = await pdf.getPermissions();
       d.locked = !!perms && ![...perms].includes(pdfjsLib.PermissionFlag.MODIFY_CONTENTS);
-      app.doc = d;
-      app.selPages = new Set();
-      document.body.classList.add('has-doc');
-      showDocument(pdf, { first: true });
+      d.view = { page: 1, scale: store.get('zoom', 'auto') };
+      app.docs.push(d);
+      activate(d);
     });
   } catch (err) {
     if (err && (err.name === 'PasswordException' || /destroy|password/i.test(String(err.message)))) return false;
@@ -232,11 +243,21 @@ async function openFile(file) {
     toast(`"${file.name}" could not be opened. The file may be damaged.`, { error: true });
     return false;
   }
-  refresh();
-  afterOpen(app.doc);
+  afterOpen(d);
   return true;
 }
 app.openFile = openFile;
+
+/** Files that arrive from outside (Finder, Explorer, a drop) wait until any dialog or running job is done. */
+const calm = () => !document.querySelector('#dialogs .backdrop') && $('busy').hidden;
+let openChain = Promise.resolve();
+function openWhenCalm(file) {
+  openChain = openChain.then(async () => {
+    while (!calm()) await new Promise((r) => setTimeout(r, 150));
+    return openFile(file);
+  }).catch((err) => { console.error(err); return false; });
+  return openChain;
+}
 
 async function afterOpen(d) {
   const notes = [];
@@ -245,34 +266,332 @@ async function afterOpen(d) {
     const meta = await d.pdf.getMetadata();
     if (meta && meta.info && meta.info.IsSignaturesPresent) notes.push('This PDF has been digitally signed. Saving changes here will make that signature invalid.');
   } catch { /* no document information */ }
-  if (app.doc !== d) return;
-  setNotice(notes.join(' '));
+  if (!app.docs.includes(d)) return;
+  d.notice = notes.join(' ');
+  if (app.doc === d) setNotice(d.notice);
   if (!d.locked) importComments(d).catch((err) => console.warn('comment import skipped', err));
 }
 
+/** The line under the bars. It belongs to the document on screen and comes back with its tab. */
 function setNotice(text) {
+  if (app.doc) app.doc.notice = text || '';
   $('notice').hidden = !text;
   $('notice').textContent = text || '';
 }
 app.setNotice = setNotice;
 
-async function closeDoc() {
+// ---- tabs: several documents in one window ---------------------------------------------------------
+/** Where the document handed to the viewer should come up once its pages are laid out. */
+let pendingView = null;
+/** Put away where the user is in the document on screen, so its tab can bring it back. */
+function stashView() {
+  const d = app.doc;
+  if (!d) return;
   overlay.finishEdit();
   overlay.cancelPending();
-  const d = app.doc;
-  app.doc = null;
-  app.sel = null;
-  if (d && d.pdf) { viewer.setDocument(null); linkService.setDocument(null); findController.setDocument(null); await d.pdf.loadingTask.destroy().catch(() => {}); }
-  for (const a of (d ? d.assets.values() : [])) if (a.url.startsWith('blob:')) URL.revokeObjectURL(a.url);
-  document.body.classList.remove('has-doc');
-  setNotice('');
+  // Until the viewer has laid the pages out, what it reports still belongs to the previous document.
+  d.view = pendingView || { page: viewer.currentPageNumber, scale: viewer.currentScaleValue, top: container.scrollTop, left: container.scrollLeft };
+  d.sel = app.sel;
+  d.selPages = app.selPages;
 }
 
-let pendingView = null;
-function showDocument(pdf, { first = false } = {}) {
-  if (!first) {
-    pendingView = { page: viewer.currentPageNumber, scale: viewer.currentScaleValue, top: container.scrollTop, left: container.scrollLeft };
-  } else pendingView = { page: 1, scale: store.get('zoom', 'auto') };
+/** Show another open document. */
+function activate(d) {
+  if (!d || d === app.doc || !app.docs.includes(d)) return;
+  stashView();
+  closeMenu();
+  hideSelBar();
+  if (getSelection()) getSelection().removeAllRanges();
+  app.doc = d;
+  app.sel = d.sel || null;
+  app.selPages = d.selPages || new Set();
+  document.body.classList.add('has-doc');
+  setNotice(d.notice);
+  pendingView = d.view || { page: 1, scale: store.get('zoom', 'auto') };
+  showDocument(d.pdf);
+  if (!$('findbar').hidden && $('findInput').value) doFind(); else $('findCount').textContent = '';
+  refresh();
+}
+app.activate = activate;
+
+function stepTab(by) {
+  const n = app.docs.length;
+  if (n < 2) return;
+  activate(app.docs[(app.docs.indexOf(app.doc) + by + n) % n]);
+}
+
+/** Close a tab. A document with unsaved changes is shown first and the user is asked. */
+async function closeTab(d = app.doc, { ask = true } = {}) {
+  if (!d || !app.docs.includes(d)) return true;
+  if (ask && d.dirty) {
+    activate(d);
+    if (!(await confirmDiscard())) return false;
+    if (!app.docs.includes(d)) return true;
+  }
+  const i = app.docs.indexOf(d);
+  app.docs.splice(i, 1);
+  if (app.doc === d) {
+    overlay.finishEdit();
+    overlay.cancelPending();
+    closeMenu();
+    hideSelBar();
+    app.doc = null;
+    app.sel = null;
+    app.selPages = new Set();
+    pendingView = null;
+    const next = app.docs[Math.min(i, app.docs.length - 1)];
+    if (next) activate(next);
+    else {
+      viewer.setDocument(null); linkService.setDocument(null); findController.setDocument(null);
+      document.body.classList.remove('has-doc');
+      setNotice('');
+      if (!$('findbar').hidden) closeFind();
+      buildThumbs();
+      buildOutline();
+    }
+  }
+  if (d.pdf) d.pdf.loadingTask.destroy().catch(() => {});
+  for (const a of d.assets.values()) if (a.url.startsWith('blob:')) URL.revokeObjectURL(a.url);
+  refresh();
+  return true;
+}
+app.closeTab = closeTab;
+
+async function closeOthers(keep) {
+  for (const d of [...app.docs]) if (d !== keep && !(await closeTab(d))) return false;
+  if (app.docs.includes(keep)) activate(keep);
+  return true;
+}
+
+function moveTab(d, to) {
+  const from = app.docs.indexOf(d);
+  if (from < 0) return;
+  if (to > from) to--;
+  to = Math.max(0, Math.min(app.docs.length - 1, to));
+  if (to === from) return;
+  app.docs.splice(from, 1);
+  app.docs.splice(to, 0, d);
+  refresh();
+}
+
+// ---- tabs between windows (desktop app) ----------------------------------------------------------
+// A tab can be taken out into a window of its own and put back into another window. The document
+// travels whole: its unsaved changes, pictures, undo history and the place the user was at.
+const TAB_TYPE = 'application/x-insys-pdf-tab';
+
+/** Everything a document is, as plain data that can be sent to another window. */
+async function packDoc(d) {
+  // What was typed into form fields lives in the viewer; fold it into the document first.
+  if (d.pdf && d.pdf.annotationStorage && d.pdf.annotationStorage.size > 0) {
+    activate(d);
+    await baseBytes();
+    d.dirty = true;
+  }
+  if (d === app.doc) stashView();
+  const blobs = [], seen = new Map(); // undo steps mostly share the same bytes: send each only once
+  const ref = (u8) => { if (!u8) return -1; if (!seen.has(u8)) { seen.set(u8, blobs.length); blobs.push(u8); } return seen.get(u8); };
+  const step = (x) => ({ bytes: ref(x.bytes), password: x.password, security: x.security, objs: x.objs });
+  return {
+    name: d.name, path: d.path, password: d.password, security: d.security, dirty: d.dirty, locked: d.locked, notice: d.notice,
+    view: d.view, selPages: [...d.selPages], bytes: ref(d.bytes), savedBytes: ref(d.savedBytes), objs: d.objs,
+    assets: [...d.assets.values()].map((a) => ({ id: a.id, bytes: a.bytes, w: a.w, h: a.h })),
+    undo: d.undo.map(step), redo: d.redo.map(step), blobs,
+  };
+}
+
+/** Take in a document that another window handed over, as a tab here. */
+async function adoptDoc(p) {
+  try {
+    const blobs = p.blobs.map((b) => (b instanceof Uint8Array ? b : new Uint8Array(b)));
+    const at = (i) => (i >= 0 ? blobs[i] : null);
+    const step = (x) => ({ bytes: at(x.bytes), password: x.password, security: x.security, objs: x.objs });
+    let d = null;
+    await busy('Opening…', async () => {
+      const { pdf } = await openPdf(at(p.bytes), { password: p.password });
+      d = blankDocState();
+      Object.assign(d, {
+        name: p.name, path: p.path || null, bytes: at(p.bytes), savedBytes: at(p.savedBytes), password: p.password || null, security: p.security || null, pdf,
+        objs: p.objs, dirty: !!p.dirty, locked: !!p.locked, notice: p.notice || '', view: p.view || { page: 1, scale: store.get('zoom', 'auto') },
+        selPages: new Set(p.selPages || []), undo: (p.undo || []).map(step), redo: (p.redo || []).map(step),
+      });
+      for (const a of p.assets || []) {
+        const bytes = a.bytes instanceof Uint8Array ? a.bytes : new Uint8Array(a.bytes);
+        d.assets.set(a.id, { id: a.id, bytes, w: a.w, h: a.h, url: URL.createObjectURL(new Blob([bytes], { type: ops.imageKind(bytes) === 'png' ? 'image/png' : 'image/jpeg' })) });
+      }
+      app.docs.push(d);
+      activate(d);
+    });
+    if (!d.locked) importComments(d).catch((err) => console.warn('comment import skipped', err));
+    return true;
+  } catch (err) {
+    console.error(err);
+    toast(`"${p && p.name}" could not be moved to this window.`, { error: true });
+    return false;
+  }
+}
+
+/** Move a tab to a new window ('new') or to another open window (its id). */
+async function moveDocTo(d, target, at = null) {
+  if (!native || !d || !app.docs.includes(d)) return false;
+  if (target === 'new' && app.docs.length < 2) return false; // a window's only tab is already in a window of its own
+  try {
+    let ok = false;
+    await busy('Moving…', async () => { ok = await native.moveDoc(await packDoc(d), target, at); });
+    if (!ok) { toast('That window is no longer open.', { error: true }); return false; }
+  } catch (err) {
+    console.error(err);
+    toast(`Could not move "${d.name}": ${friendly(err)}`, { error: true });
+    return false;
+  }
+  await closeTab(d, { ask: false });
+  // A window that gave its last tab to another window has nothing left to show.
+  if (target !== 'new' && !app.docs.length) native.closeNow();
+  return true;
+}
+app.moveDocTo = moveDocTo;
+
+/** Another window asked for one of this window's documents, or for all of them (Merge All Windows). */
+function releaseDocs({ target, docId, all }) {
+  openChain = openChain.then(async () => {
+    while (!calm()) await new Promise((r) => setTimeout(r, 150));
+    const list = all ? [...app.docs] : app.docs.filter((d) => d.id === docId);
+    for (const d of list) if (!(await moveDocTo(d, target))) return;
+    if (all && !app.docs.length) native.closeNow();
+  }).catch((err) => console.error(err));
+  return openChain;
+}
+
+let tabsKey = '';
+function renderTabs() {
+  const bar = $('doctabs'), list = $('doctabList');
+  bar.hidden = !app.docs.length;
+  const key = app.docs.map((d) => [d.id, d.name, d.path || '', d.dirty ? 1 : 0, d === app.doc ? 1 : 0].join('\u0001')).join('\u0002');
+  if (key === tabsKey) return;
+  tabsKey = key;
+  list.replaceChildren(...app.docs.map((d) => {
+    const active = d === app.doc;
+    return h('div', {
+      class: `ix-doctab${active ? ' active' : ''}${d.dirty ? ' dirty' : ''}`, role: 'tab', 'aria-selected': active ? 'true' : 'false', tabIndex: active ? 0 : -1,
+      draggable: true, dataset: { id: d.id }, title: `${d.path || d.name}${d.dirty ? ' (not saved)' : ''}`,
+    },
+    h('span', { class: 'nm' }, d.name),
+    h('span', { class: 'dot', 'aria-hidden': 'true' }),
+    h('button', { class: 'x', type: 'button', tabIndex: -1, title: 'Close', 'aria-label': `Close ${d.name}`, dataset: { icon: 'close' } }));
+  }));
+  applyIcons(list);
+  const cur = list.querySelector('.active');
+  if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+const tabDoc = (el) => (el ? app.docs.find((d) => d.id === el.dataset.id) : null);
+
+function wireTabs() {
+  const list = $('doctabList');
+  const idle = () => calm();
+  list.addEventListener('click', (e) => {
+    const d = tabDoc(e.target.closest('.ix-doctab'));
+    if (!d || !idle()) return;
+    if (e.target.closest('.x')) closeTab(d); else activate(d);
+  });
+  list.addEventListener('auxclick', (e) => { // the middle button closes a tab, as in a browser
+    const d = tabDoc(e.target.closest('.ix-doctab'));
+    if (d && e.button === 1 && idle()) { e.preventDefault(); closeTab(d); }
+  });
+  list.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+  list.addEventListener('keydown', (e) => {
+    const d = tabDoc(e.target.closest('.ix-doctab'));
+    if (!d) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); stepTab(e.key === 'ArrowRight' ? 1 : -1); const cur = list.querySelector('.active'); if (cur) cur.focus(); }
+    else if (e.key === 'Delete') { e.preventDefault(); e.stopPropagation(); closeTab(d); }
+  });
+  list.addEventListener('contextmenu', (e) => {
+    const d = tabDoc(e.target.closest('.ix-doctab'));
+    if (!d) return;
+    e.preventDefault();
+    const items = [
+      { label: 'Close', id: 'tab-close', fn: () => closeTab(d) },
+      { label: 'Close the other tabs', id: 'tab-close-others', disabled: app.docs.length < 2, fn: () => closeOthers(d) },
+    ];
+    if (!native) { showMenu({ x: e.clientX, y: e.clientY }, items); return; }
+    const at = { x: e.clientX, y: e.clientY };
+    native.listWindows().catch(() => []).then((others) => {
+      if (!app.docs.includes(d) || !calm()) return;
+      items.push('-', { label: 'Move to a new window', id: 'tab-new-window', disabled: app.docs.length < 2, fn: () => moveDocTo(d, 'new') });
+      if (others.length) {
+        items.push({ heading: 'Move to the window with' }, ...others.map((w) => ({ label: w.label, id: `tab-to-${w.id}`, fn: () => moveDocTo(d, w.id) })),
+          '-', { label: 'Bring all windows together here', id: 'tab-merge-all', fn: () => native.mergeAllWindows() });
+      }
+      items.push('-', { label: 'Show in folder', id: 'tab-show', disabled: !d.path, fn: () => native.showInFolder(d.path) });
+      showMenu(at, items);
+    });
+  });
+  // drag a tab sideways to put the documents in another order
+  let dragging = null;
+  const clear = () => { for (const t of list.children) t.classList.remove('drop-before', 'drop-after', 'dragging'); };
+  const dropIndex = (e) => {
+    const el = e.target.closest('.ix-doctab');
+    if (!el) return { el: null, at: app.docs.length };
+    const r = el.getBoundingClientRect();
+    const after = e.clientX > r.left + r.width / 2;
+    return { el, after, at: app.docs.indexOf(tabDoc(el)) + (after ? 1 : 0) };
+  };
+  list.addEventListener('dragstart', (e) => {
+    const el = e.target.closest('.ix-doctab');
+    dragging = tabDoc(el);
+    if (!dragging) return;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragging.name);
+    if (native) e.dataTransfer.setData(TAB_TYPE, JSON.stringify({ window: app.windowId, doc: dragging.id }));
+    el.classList.add('dragging');
+  });
+  list.addEventListener('dragover', (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    const { el, after } = dropIndex(e);
+    for (const t of list.children) t.classList.remove('drop-before', 'drop-after');
+    if (el) el.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+  list.addEventListener('dragend', (e) => {
+    const d = dragging;
+    dragging = null;
+    clear();
+    // Let go outside the window: the tab becomes a window of its own, where it was dropped.
+    const outside = e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight;
+    // (Not when something else took the drop, such as another window of this app or a text editor.)
+    if (!d || !native || !outside || app.docs.length < 2 || e.dataTransfer.dropEffect !== 'none' || (e.screenX === 0 && e.screenY === 0)) return;
+    const at = { x: e.screenX, y: e.screenY };
+    // If it was dropped on another window of this app, that window asks for it; give that a moment to arrive first.
+    setTimeout(() => { if (app.docs.includes(d) && calm()) moveDocTo(d, 'new', at); }, 350);
+  });
+  list.addEventListener('drop', (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const d = dragging;
+    dragging = null;
+    const { at } = dropIndex(e);
+    clear();
+    moveTab(d, at);
+  });
+  // A tab dragged here from another window of the app joins this window.
+  const foreignTab = (e) => !dragging && !!native && !!e.dataTransfer && [...e.dataTransfer.types].includes(TAB_TYPE);
+  let tabDepth = 0;
+  const endTabDrag = () => { tabDepth = 0; document.body.classList.remove('tabover'); };
+  window.addEventListener('dragenter', (e) => { if (foreignTab(e)) { tabDepth++; document.body.classList.add('tabover'); } });
+  window.addEventListener('dragleave', (e) => { if (foreignTab(e) && --tabDepth <= 0) endTabDrag(); });
+  window.addEventListener('dragover', (e) => { if (foreignTab(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } });
+  window.addEventListener('drop', (e) => {
+    if (!foreignTab(e)) return;
+    e.preventDefault();
+    endTabDrag();
+    let from = null;
+    try { from = JSON.parse(e.dataTransfer.getData(TAB_TYPE)); } catch { /* not one of ours */ }
+    if (from && from.window !== app.windowId && typeof from.doc === 'string') native.claimTab(from.window, from.doc);
+  });
+}
+
+/** Hand a document to the viewer. It comes up at `pendingView` when that is set, otherwise where the viewer is now. */
+function showDocument(pdf) {
+  pendingView ||= { page: viewer.currentPageNumber, scale: viewer.currentScaleValue, top: container.scrollTop, left: container.scrollLeft };
   viewer.setDocument(pdf);
   linkService.setDocument(pdf, null);
   findController.setDocument(pdf);
@@ -286,18 +605,23 @@ function goToPage(n) {
   else if (n >= 1 && n <= viewer.pagesCount) viewer.currentPageNumber = n;
 }
 
-/** Load app.doc.bytes into the viewer again after they changed. */
-async function reloadPdf({ quiet = false } = {}) {
-  const d = app.doc;
+/** Read a document's bytes again after they changed, and show the result if its tab is the one on screen. */
+async function reloadPdf({ quiet = false, doc: d = app.doc } = {}) {
   const old = d.pdf;
   const { pdf } = await openPdf(d.bytes, { password: d.password });
+  if (!app.docs.includes(d)) { pdf.loadingTask.destroy().catch(() => {}); return; } // its tab was closed meanwhile
   d.pdf = pdf;
   d.loadId++;
   // Keep one list of objects per page.
   while (d.objs.length < pdf.numPages) d.objs.push([]);
   d.objs.length = pdf.numPages;
-  app.selPages = new Set([...app.selPages].filter((i) => i < pdf.numPages));
-  showDocument(pdf);
+  if (d === app.doc) {
+    app.selPages = new Set([...app.selPages].filter((i) => i < pdf.numPages));
+    showDocument(pdf);
+  } else {
+    d.selPages = new Set([...d.selPages].filter((i) => i < pdf.numPages));
+    if (d.view) d.view.page = Math.min(d.view.page || 1, pdf.numPages);
+  }
   if (old) old.loadingTask.destroy().catch(() => {});
   if (!quiet) refresh();
 }
@@ -310,6 +634,8 @@ eventBus.on('pagesinit', () => {
   viewer.currentPageNumber = Math.min(v.page || 1, viewer.pagesCount);
   if (v.top != null) requestAnimationFrame(() => { container.scrollTop = v.top; container.scrollLeft = v.left; });
   updateNav();
+  markCurrentThumb();
+  updateStatus();
 });
 eventBus.on('pagerendered', (e) => { overlay.render(e.pageNumber); overlay.refreshEditor(); });
 eventBus.on('pagerender', (e) => { if (viewer.getPageView(e.pageNumber - 1)) overlay.render(e.pageNumber); });
@@ -331,7 +657,7 @@ async function importComments(d) {
   const ids = {}, found = {};
   let count = 0;
   for (let n = 1; n <= pdf.numPages; n++) {
-    if (app.doc !== d || d.bytes !== bytes) return;
+    if (!app.docs.includes(d) || d.bytes !== bytes) return;
     const page = await pdf.getPage(n);
     const annots = await page.getAnnotations({ intent: 'display' });
     const vp = page.getViewport({ scale: 1 });
@@ -361,16 +687,16 @@ async function importComments(d) {
     }
     if (n % 20 === 0) await new Promise((r) => setTimeout(r, 0));
   }
-  if (!count || app.doc !== d || d.bytes !== bytes) return;
+  if (!count || !app.docs.includes(d) || d.bytes !== bytes) return;
   const stripped = await ops.stripAnnots(bytes, d.password, ids);
   const check = await openPdf(stripped, {});
   const ok = check.pdf.numPages === pdf.numPages;
   await check.pdf.loadingTask.destroy();
-  if (!ok || app.doc !== d || d.bytes !== bytes) return;
+  if (!ok || !app.docs.includes(d) || d.bytes !== bytes) return;
   d.bytes = stripped;
   d.password = null;
   for (const [i, list] of Object.entries(found)) d.objs[Number(i)].push(...list);
-  await reloadPdf();
+  await reloadPdf({ doc: d });
 }
 
 // ---- producing the finished PDF -------------------------------------------------------------
@@ -526,13 +852,26 @@ function deleteSelected() {
   select(null);
 }
 
-let clipboard = null;
-function copySelected() { const o = selectedObj(); if (o) clipboard = structuredClone(o); return !!o; }
+let clipboard = null, clipboardAsset = null;
+function copySelected() {
+  const o = selectedObj();
+  if (!o) return false;
+  clipboard = structuredClone(o);
+  // A picture's data lives with its document; keep it so the copy can be pasted into another tab.
+  clipboardAsset = o.asset ? app.doc.assets.get(o.asset) || null : null;
+  return true;
+}
 function pasteObject() {
   if (!clipboard || !app.doc) return false;
+  if (app.doc.locked) { lockedNotice(); return true; }
   const pageIndex = viewer.currentPageNumber - 1;
   const o = structuredClone(clipboard);
   o.id = newId();
+  if (o.asset && !app.doc.assets.has(o.asset)) {
+    if (!clipboardAsset) return false;
+    const a = clipboardAsset;
+    app.doc.assets.set(a.id, { ...a, url: URL.createObjectURL(new Blob([a.bytes], { type: ops.imageKind(a.bytes) === 'png' ? 'image/png' : 'image/jpeg' })) });
+  }
   translate(o, 12, 12);
   clipboard = structuredClone(o);
   commit('Paste', () => app.doc.objs[pageIndex].push(o));
@@ -1008,7 +1347,15 @@ function refresh() {
   $('btnUndo').disabled = !d || !d.undo.length;
   $('btnRedo').disabled = !d || !d.redo.length;
   document.title = d ? `${d.name}${d.dirty ? ' •' : ''} - InSys PDF Editor` : 'InSys PDF Editor';
-  if (native) native.setState({ title: d ? d.name : '', dirty: !!(d && d.dirty), path: d ? d.path : null, hasDoc: !!d });
+  renderTabs();
+  if (native) {
+    const unsaved = app.docs.filter((x) => x.dirty);
+    native.setState({
+      title: d ? d.name : '', dirty: !!(d && d.dirty), path: d ? d.path : null, hasDoc: !!d,
+      unsaved: unsaved.length, unsavedName: unsaved.length === 1 ? unsaved[0].name : '', paths: app.docs.map((x) => x.path).filter(Boolean),
+      names: app.docs.map((x) => x.name),
+    });
+  }
   if (app.sel && !selectedObj()) app.sel = null;
   updateProps();
   overlay.renderAll();
@@ -1046,16 +1393,29 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appl
 
 // ---- actions --------------------------------------------------------------------------------------------
 async function openDialog() {
-  const files = await pickFiles({ kind: 'pdf', primary: true, title: 'Open a PDF' });
-  if (!files.length) return;
-  if (native && app.doc && files[0].path) { native.openInNewWindow(files[0].path); return; }
-  await openFile(files[0]);
+  const files = await pickFiles({ kind: 'pdf', primary: true, multi: true, title: 'Open PDF files' });
+  for (const f of files) await openFile(f); // each in a tab of its own
+}
+
+/** The window is closing: deal with every document that has unsaved changes, then let it close. */
+async function closeWindow({ ask }) {
+  for (const d of app.docs.filter((x) => x.dirty)) {
+    if (!app.docs.includes(d) || !d.dirty) continue;
+    activate(d);
+    if (!(ask ? await confirmDiscard() : await save())) return;
+  }
+  native.closeNow();
 }
 
 Object.assign(app.actions, {
   open: openDialog,
   save, 'save-as': saveAs,
-  'save-and-close': async () => { if (await save()) native.closeNow(); },
+  'save-and-close': () => closeWindow({ ask: false }),
+  'review-and-close': () => closeWindow({ ask: true }),
+  // Closing a tab when none is left closes the window, as in a browser.
+  'close-tab': () => { if (app.doc) return closeTab(); if (native) native.closeNow(); return true; },
+  'next-tab': () => stepTab(1), 'prev-tab': () => stepTab(-1),
+  'detach-tab': () => moveDocTo(app.doc, 'new'),
   undo: () => { if (isTyping()) document.execCommand('undo'); else undo(); },
   redo: () => { if (isTyping()) document.execCommand('redo'); else redo(); },
   'prev-page': () => { viewer.previousPage(); },
@@ -1069,7 +1429,7 @@ Object.assign(app.actions, {
   'delete-pages': deletePages, 'insert-file': insertFromFiles, 'insert-blank': insertBlank,
   'delete-selected': deleteSelected,
 });
-const DOC_FREE = new Set(['open', 'images-to-pdf', 'about', 'theme-system', 'theme-light', 'theme-dark', 'toggle-sidebar']);
+const DOC_FREE = new Set(['open', 'images-to-pdf', 'about', 'theme-system', 'theme-light', 'theme-dark', 'toggle-sidebar', 'close-tab', 'save-and-close', 'review-and-close']);
 async function run(action) {
   const fn = app.actions[action];
   if (!fn) return;
@@ -1121,8 +1481,9 @@ document.addEventListener('keydown', (e) => {
   if (document.querySelector('#dialogs .backdrop')) return;
   const mod = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
+  if (e.ctrlKey && e.key === 'Tab' && !native) { e.preventDefault(); run(e.shiftKey ? 'prev-tab' : 'next-tab'); return; }
   if (mod && !native) { // in the desktop app the menu bar owns these shortcuts
-    const map = { o: 'open', s: e.shiftKey ? 'save-as' : 'save', p: 'print', f: 'find', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', 0: 'zoom-actual' };
+    const map = { o: 'open', s: e.shiftKey ? 'save-as' : 'save', p: 'print', f: 'find', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', 0: 'zoom-actual', w: 'close-tab' };
     if (map[key]) {
       if ((key === 'z' || key === 'y') && isTyping()) return;
       e.preventDefault(); run(map[key]); return;
@@ -1167,19 +1528,23 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault();
   dragDepth = 0;
   document.body.classList.remove('dragover');
-  const file = e.dataTransfer.files[0];
-  if (!file) return;
-  const data = new Uint8Array(await file.arrayBuffer());
-  const kind = ops.imageKind(data);
-  if (kind === 'png' || kind === 'jpg') { if (app.doc) app.addImageBytes(data); else toast('Open a PDF first, then drop a picture onto it.'); return; }
-  await openFile({ name: file.name, path: null, data });
+  // Every PDF that was dropped opens in a tab of its own; a picture goes onto the document on screen.
+  const dropped = [];
+  for (const file of [...e.dataTransfer.files]) dropped.push({ name: file.name, path: null, data: new Uint8Array(await file.arrayBuffer()) });
+  if (!calm()) return;
+  for (const f of dropped) {
+    const kind = ops.imageKind(f.data);
+    if (kind === 'png' || kind === 'jpg') { if (app.doc) app.addImageBytes(f.data); else toast('Open a PDF first, then drop a picture onto it.'); return; }
+    await openFile(f);
+  }
 });
-window.addEventListener('beforeunload', (e) => { if (!native && app.doc && app.doc.dirty) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', (e) => { if (!native && app.docs.some((d) => d.dirty)) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---- start ---------------------------------------------------------------------------------------------------
 installFeatures(app, { overlay, viewer, structural, buildOutput, commit, stem, lockedNotice, openFile, setTool, refresh });
 applyIcons();
 wireProps();
+wireTabs();
 // Fonts arrive after the window is up (the included ones are files, the computer's own come from a query):
 // draw text again and refresh the options whenever one does.
 onFontsChanged(() => {
@@ -1198,11 +1563,15 @@ refresh();
 
 if (native) {
   native.onMenu((action) => run(action));
-  native.onOpenFile((file) => openFile(file));
+  native.onOpenFile((file) => openWhenCalm(file));
+  native.onAdoptDoc((doc) => { openChain = openChain.then(async () => { while (!calm()) await new Promise((r) => setTimeout(r, 150)); return adoptDoc(doc); }); });
+  native.onReleaseDocs((req) => releaseDocs(req));
   const info = await native.ready();
   app.version = info.version;
   app.platform = info.platform;
+  app.windowId = info.windowId;
   document.body.dataset.platform = info.platform;
-  if (info.file) await openFile(info.file);
+  for (const doc of info.docs || []) await adoptDoc(doc);
+  for (const file of info.files || []) await openWhenCalm(file);
 }
 document.body.dataset.ready = '1';

@@ -80,7 +80,8 @@ button, select, input, textarea { font: inherit; color: inherit; }
 input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ---- window layout ---------------------------------------------------------------
-   top    app bar (identity, file actions, navigation, menus)
+   top    document tabs (apps that keep several documents open; hidden while none is)
+          app bar (identity, file actions, navigation, menus)
           tool strip (tools on the left, options for the current tool on the right)
    middle side panel (tabs) | stage (the document or main content)
    bottom status bar (what is happening on the left, facts on the right)            */
@@ -91,6 +92,36 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .ix-mark { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 2px; font-weight: 650; letter-spacing: -.01em; flex: none; white-space: nowrap; }
 .ix-mark svg, .ix-mark img { width: 24px; height: 24px; flex: none; }
 .ix-mark small { font-weight: 500; color: var(--muted); font-size: 12px; }
+/* Document tabs: one per open document, in a row above the app bar. The tab of the document on
+   screen is joined to the bar below it and carries the app colour along its top edge. */
+.ix-doctabs { display: flex; align-items: flex-end; gap: 4px; height: 36px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.ix-doctabs .list { display: flex; align-items: flex-end; gap: 2px; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; }
+.ix-doctabs .list::-webkit-scrollbar { display: none; }
+.ix-doctabs > .tb { align-self: center; min-height: 26px; padding: 3px 6px; }
+.ix-doctab {
+  position: relative; display: flex; align-items: center; gap: 6px; flex: 0 1 200px; min-width: 112px; max-width: 220px; height: 30px;
+  padding: 0 5px 0 12px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0;
+  color: var(--muted); cursor: pointer; white-space: nowrap; outline-offset: -2px;
+  transition: background-color var(--ease), color var(--ease), border-color var(--ease);
+}
+.ix-doctab:hover { background: var(--hover); color: var(--ink); }
+.ix-doctab.active { background: var(--raised); border-color: var(--line); color: var(--ink); height: 31px; margin-bottom: -1px; cursor: default; }
+.ix-doctab.active::before { content: ""; position: absolute; left: 8px; right: 8px; top: -1px; height: 2px; border-radius: 0 0 2px 2px; background: var(--accent); }
+.ix-doctab:focus-visible { outline: 2px solid var(--accent); }
+.ix-doctab .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ix-doctab.active .nm { font-weight: 600; }
+/* A document with unsaved changes shows a dot where its close button is; the button comes back under the mouse. */
+.ix-doctab .dot { display: none; flex: none; width: 8px; height: 8px; margin: 0 7px; border-radius: 50%; background: var(--accent); }
+.ix-doctab.dirty:not(:hover) .dot { display: block; }
+.ix-doctab.dirty:not(:hover) .x { display: none; }
+.ix-doctab .x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); cursor: pointer; transition: background-color var(--ease), color var(--ease); }
+.ix-doctab .x:hover { background: var(--press); color: var(--ink); }
+.ix-doctab .x svg { width: 14px; height: 14px; pointer-events: none; }
+.ix-doctab.dragging { opacity: .45; }
+.ix-doctab.drop-before::after, .ix-doctab.drop-after::after { content: ""; position: absolute; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--accent); }
+.ix-doctab.drop-before::after { left: -2px; }
+.ix-doctab.drop-after::after { right: -2px; }
+@media (prefers-reduced-motion: reduce) { .ix-doctab, .ix-doctab .x { transition: none; } }
 .ix-work { flex: 1 1 auto; display: flex; min-height: 0; }
 .ix-side { width: var(--side-w); flex: none; background: var(--raised); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .ix-stage { flex: 1 1 auto; position: relative; min-width: 0; background: var(--sunken); }

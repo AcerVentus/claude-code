@@ -17,9 +17,18 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 // ---- per-window state -------------------------------------------------------
-const winState = new Map(); // webContents.id -> { allowed:Set<string>, folders:Set<string>, dirty, pendingFile, closing }
+// A window holds any number of documents, one per tab. The page tells this process how many
+// have unsaved changes and which files they are (see 'set-state').
+const winState = new Map(); // webContents.id -> { allowed, folders, pending, ready, unsaved, unsavedName, paths, closing, hasDoc }
 const stateOf = (wc) => {
-  if (!winState.has(wc.id)) winState.set(wc.id, { allowed: new Set(), folders: new Set(), dirty: false, pendingFile: null, closing: false, hasDoc: false });
+  if (!winState.has(wc.id)) {
+    winState.set(wc.id, {
+      allowed: new Set(), folders: new Set(), // files and folders the user chose in a dialog
+      pending: [], ready: false,              // files waiting for the page to finish loading
+      incoming: [],                           // documents moved here from another window, waiting likewise
+      unsaved: 0, unsavedName: '', paths: [], names: [], closing: false, hasDoc: false,
+    });
+  }
   return winState.get(wc.id);
 };
 
@@ -44,9 +53,11 @@ function clearRecent() {
 }
 
 // ---- windows ----------------------------------------------------------------
-function createWindow(fileToOpen) {
+let lastFocused = null;
+function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
   const win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 720, minHeight: 480,
+    ...(at ? placeNear(at) : {}),
     title: 'InSys PDF Editor',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1f2227' : '#eef0f3',
     show: false,
@@ -57,8 +68,11 @@ function createWindow(fileToOpen) {
   });
   const wc = win.webContents;
   const st = stateOf(wc);
-  st.pendingFile = fileToOpen || null;
+  st.pending = [...filesToOpen];
+  st.incoming = [...docs];
   const id = wc.id;
+  lastFocused = win;
+  win.on('focus', () => { lastFocused = win; });
 
   win.once('ready-to-show', () => win.show());
   win.loadURL('insys://app/index.html');
@@ -71,27 +85,67 @@ function createWindow(fileToOpen) {
   });
 
   win.on('close', (e) => {
-    if (!st.dirty || st.closing) return;
+    if (!st.unsaved || st.closing) return;
     e.preventDefault();
+    // One document with changes: offer to save it. Several: offer to go through them one by one.
+    const one = st.unsaved === 1;
     const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning', buttons: ['Save', "Don't Save", 'Cancel'], defaultId: 0, cancelId: 2,
-      message: 'Do you want to save the changes you made to this document?',
+      type: 'warning', buttons: [one ? 'Save' : 'Review Changes…', "Don't Save", 'Cancel'], defaultId: 0, cancelId: 2,
+      message: one
+        ? `Do you want to save the changes you made to ${st.unsavedName ? `"${st.unsavedName}"` : 'this document'}?`
+        : `${st.unsaved} documents in this window have changes that are not saved. Do you want to review them before closing?`,
       detail: "Your changes will be lost if you don't save them.",
     });
-    if (choice === 0) wc.send('menu', 'save-and-close');
+    if (choice === 0) wc.send('menu', one ? 'save-and-close' : 'review-and-close');
     else if (choice === 1) { st.closing = true; win.close(); }
   });
-  win.on('closed', () => winState.delete(id));
+  win.on('closed', () => { winState.delete(id); if (lastFocused === win) lastFocused = null; });
   return win;
 }
 
-function windowForOpen() {
-  // Reuse a window that has no document in it; otherwise open a new one.
-  for (const win of BrowserWindow.getAllWindows()) {
-    const st = winState.get(win.webContents.id);
-    if (st && !st.hasDoc && !st.pendingFile) return win;
-  }
-  return null;
+/** Where a window made by dragging a tab out should appear: under the mouse, kept on that screen. */
+function placeNear(at) {
+  const { screen } = require('electron');
+  const area = screen.getDisplayNearestPoint({ x: Math.round(at.x), y: Math.round(at.y) }).workArea;
+  const width = Math.min(1280, area.width), height = Math.min(860, area.height);
+  return {
+    width, height,
+    x: Math.round(Math.max(area.x, Math.min(at.x - 120, area.x + area.width - width))),
+    y: Math.round(Math.max(area.y, Math.min(at.y - 20, area.y + area.height - height))),
+  };
+}
+
+// ---- moving documents between windows ---------------------------------------------------
+// A tab can be taken out into a window of its own and put back into another window. The page
+// that has the document packs it up (with unsaved changes and undo history) and hands it to
+// 'move-doc'; this process passes it to the page of the window it is going to.
+function otherWindows(win) {
+  return BrowserWindow.getAllWindows().filter((w) => w !== win && !w.isDestroyed() && winState.has(w.webContents.id));
+}
+function windowLabel(win) {
+  const names = stateOf(win.webContents).names;
+  if (!names.length) return 'Empty window';
+  return names.length === 1 ? names[0] : `${names[0]} and ${names.length - 1} more`;
+}
+/** Ask a window to hand over one of its documents (or all of them) to another window. */
+function requestDocs(from, to, docId = null) {
+  if (!from || !to || from === to || from.isDestroyed() || to.isDestroyed()) return false;
+  from.webContents.send('release-docs', { target: to.id, docId, all: docId == null });
+  return true;
+}
+function mergeAllWindows(into) {
+  const win = into || BrowserWindow.getFocusedWindow() || lastFocused;
+  if (!win || win.isDestroyed()) return;
+  for (const w of otherWindows(win)) requestDocs(w, win);
+  win.focus();
+}
+
+/** The window a newly opened file gets a tab in: the one in front, or the one used last. */
+function windowForOpen(filePath) {
+  const all = BrowserWindow.getAllWindows();
+  // A file that is already open is shown where it is.
+  const holder = all.find((w) => { const st = winState.get(w.webContents.id); return st && (st.paths.includes(filePath) || st.pending.includes(filePath)); });
+  return holder || BrowserWindow.getFocusedWindow() || (lastFocused && !lastFocused.isDestroyed() ? lastFocused : null) || all[0] || null;
 }
 
 async function readPdfFor(wc, filePath) {
@@ -106,16 +160,19 @@ async function openPath(filePath) {
   let stat;
   try { stat = await fsp.stat(filePath); } catch { return; }
   if (!stat.isFile()) return;
-  const win = windowForOpen();
-  if (win) {
+  const win = windowForOpen(filePath);
+  if (!win) { createWindow([filePath]); return; }
+  const st = stateOf(win.webContents);
+  if (!st.ready) {
+    if (!st.pending.includes(filePath)) st.pending.push(filePath); // the page picks these up when it has loaded
+  } else {
     try {
       win.webContents.send('open-file', await readPdfFor(win.webContents, filePath));
       addRecent(filePath);
-      win.focus();
-    } catch (err) { dialog.showErrorBox('Could not open the file', String(err.message || err)); }
-  } else {
-    createWindow(filePath);
+    } catch (err) { dialog.showErrorBox('Could not open the file', String(err.message || err)); return; }
   }
+  if (win.isMinimized()) win.restore();
+  win.focus();
 }
 
 const pdfArgs = (argv) => argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith('-') && /\.pdf$/i.test(a));
@@ -142,6 +199,9 @@ function buildMenu() {
         { label: 'Open Recent', submenu: recentItems },
         { label: 'Create PDF from Images…', click: send('images-to-pdf') },
         { type: 'separator' },
+        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: send('close-tab') },
+        { label: 'Close Window', accelerator: 'CmdOrCtrl+Shift+W', click: (_item, win) => { const w = win || BrowserWindow.getFocusedWindow(); if (w) w.close(); } },
+        { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: send('save-as') },
         { type: 'separator' },
@@ -150,8 +210,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Document Properties…', accelerator: 'CmdOrCtrl+D', click: send('properties') },
         { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: send('print') },
-        { type: 'separator' },
-        isMac ? { role: 'close' } : { role: 'quit' },
+        ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
       ],
     },
     {
@@ -210,7 +269,19 @@ function buildMenu() {
         { label: 'Flatten Form Fields', click: send('flatten-forms') },
       ],
     },
-    { role: 'windowMenu' },
+    {
+      label: 'Window', role: 'window',
+      submenu: [
+        { role: 'minimize' }, { role: 'zoom' },
+        { type: 'separator' },
+        { label: 'Show Next Tab', accelerator: 'Ctrl+Tab', click: send('next-tab') },
+        { label: 'Show Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: send('prev-tab') },
+        { type: 'separator' },
+        { label: 'Move Tab to New Window', click: send('detach-tab') },
+        { label: 'Merge All Windows', click: (_item, win) => mergeAllWindows(win) },
+        ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : []),
+      ],
+    },
     {
       role: 'help',
       submenu: [
@@ -236,13 +307,17 @@ const cleanName = (name) => path.basename(String(name)).replace(/[<>:"/\\|?*\u00
 function registerIpc() {
   ipcMain.handle('ready', async (e) => {
     const st = stateOf(e.sender);
-    const pending = st.pendingFile;
-    st.pendingFile = null;
-    let file = null;
-    if (pending) {
-      try { file = await readPdfFor(e.sender, pending); addRecent(pending); } catch (err) { file = { error: String(err.message || err), name: path.basename(pending) }; }
+    const pending = st.pending;
+    st.pending = [];
+    st.ready = true; // from here on, files are sent to the page as they arrive
+    const files = [];
+    for (const p of pending) {
+      try { files.push(await readPdfFor(e.sender, p)); addRecent(p); } catch (err) { files.push({ error: String(err.message || err), name: path.basename(p) }); }
     }
-    return { platform: process.platform, version: app.getVersion(), file };
+    const docs = st.incoming;
+    st.incoming = [];
+    const win = winOf(e);
+    return { platform: process.platform, version: app.getVersion(), files, docs, windowId: win ? win.id : 0 };
   });
 
   ipcMain.handle('open-dialog', async (e, opts = {}) => {
@@ -312,7 +387,10 @@ function registerIpc() {
     const win = winOf(e);
     if (!win) return;
     const st = stateOf(e.sender);
-    st.dirty = !!s.dirty;
+    st.unsaved = Math.max(0, Number(s.unsaved) || 0);
+    st.unsavedName = typeof s.unsavedName === 'string' ? s.unsavedName.slice(0, 200) : '';
+    st.paths = Array.isArray(s.paths) ? s.paths.filter((p) => typeof p === 'string' && st.allowed.has(p)) : [];
+    st.names = Array.isArray(s.names) ? s.names.filter((n) => typeof n === 'string').slice(0, 200).map((n) => n.slice(0, 200)) : [];
     st.hasDoc = !!s.hasDoc;
     win.setTitle(s.title ? `${s.title}${s.dirty && !isMac ? ' •' : ''} - InSys PDF Editor` : 'InSys PDF Editor');
     if (isMac) {
@@ -332,7 +410,37 @@ function registerIpc() {
   ipcMain.handle('print', (e) => new Promise((resolve) => {
     e.sender.print({ printBackground: true }, (ok, reason) => resolve({ ok, reason }));
   }));
-  ipcMain.handle('open-in-new-window', (e, p) => { if (stateOf(e.sender).allowed.has(p)) createWindow(p); });
+  // ---- tabs between windows ----
+  ipcMain.handle('list-windows', (e) => otherWindows(winOf(e)).map((w) => ({ id: w.id, label: windowLabel(w) })));
+  // Hand a packed-up document to a new window (target 'new') or to another open window (its id).
+  // The right to write to its file travels with it, and only if the sending window had that right.
+  ipcMain.handle('move-doc', (e, doc, target, at) => {
+    const from = winOf(e);
+    if (!from || !doc || typeof doc !== 'object' || !Array.isArray(doc.blobs)) return false;
+    const mayWrite = typeof doc.path === 'string' && stateOf(e.sender).allowed.has(doc.path);
+    if (!mayWrite) doc.path = null;
+    if (target === 'new') {
+      const pos = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y } : null;
+      const win = createWindow([], { docs: [doc], at: pos });
+      if (mayWrite) stateOf(win.webContents).allowed.add(doc.path);
+      return true;
+    }
+    const to = otherWindows(from).find((w) => w.id === target);
+    if (!to) return false;
+    const st = stateOf(to.webContents);
+    if (mayWrite) st.allowed.add(doc.path);
+    if (st.ready) to.webContents.send('adopt-doc', doc); else st.incoming.push(doc);
+    if (to.isMinimized()) to.restore();
+    to.focus();
+    return true;
+  });
+  // A tab was dropped on this window from another one: ask that window to hand it over.
+  ipcMain.handle('claim-tab', (e, fromId, docId) => {
+    const to = winOf(e);
+    if (!to || typeof docId !== 'string') return false;
+    return requestDocs(otherWindows(to).find((w) => w.id === fromId), to, docId);
+  });
+  ipcMain.handle('merge-all-windows', (e) => { mergeAllWindows(winOf(e)); });
 }
 
 // ---- app lifecycle ------------------------------------------------------------
@@ -367,7 +475,7 @@ if (!app.requestSingleInstanceLock()) {
     buildMenu();
     const files = [...queuedFiles, ...pdfArgs(process.argv).map((a) => path.resolve(a))];
     queuedFiles = [];
-    if (files.length) files.forEach((f) => createWindow(f)); else createWindow();
+    createWindow(files); // several files named at once open as tabs of one window
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
 
