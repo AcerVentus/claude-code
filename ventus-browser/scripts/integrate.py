@@ -180,12 +180,145 @@ def add_branding(tree: pathlib.Path, brand: dict) -> None:
         ("CompanyName", brand["vendor"]),
         ("URLInfoAbout", home),
         ("HelpLink", home),
+        ("URLSystemRequirements", home),
     ):
         sub_line(nsi, rf'^!define {key}\s+".*"$', f'!define {key} "{value}"')
 
     prefs = target / "pref/firefox-branding.js"
     for key in ("app.update.url.manual", "app.update.url.details"):
         sub_line(prefs, rf'^pref\("{re.escape(key)}",.*$', f'pref("{key}", {js_string(home + "/releases")});')
+
+
+def add_installer(tree: pathlib.Path, brand: dict) -> None:
+    """
+    The Windows installer: Firefox's own (the build makes it next to the zip), changed
+    in three ways.
+    """
+    nsis = tree / "browser/installer/windows/nsis"
+
+    # 1. It always asks where to install. Firefox first offers "Standard" or "Custom"
+    #    and only a custom install shows the folder. Here every install is a custom
+    #    one and that question is skipped. The folder offered is the one Ventus is
+    #    already installed in, if any (LeaveOptionsCommon looks it up), so installing
+    #    a newer version over an older one is: run the installer, press Next.
+    replace_once(
+        nsis / "installer.nsi",
+        "Function preOptions\n",
+        "Function preOptions\n"
+        "  ; Ventus: no Standard or Custom. Every install asks for the folder.\n"
+        "  StrCpy $InstallType ${INSTALLTYPE_CUSTOM}\n"
+        "  ${LeaveOptionsCommon}\n"
+        "  Abort\n"
+        "\n",
+    )
+
+    # 2. It tells Mozilla nothing. Firefox's installer reports each install to
+    #    Mozilla's telemetry server (Windows version, whether it was an upgrade, how
+    #    long each page was open...), and its uninstaller sends a last report and
+    #    offers a survey on mozilla.com. The reports are still put together, because
+    #    much else hangs off that code, but they are never sent.
+    replace_once(
+        nsis / "telemetry.nsh",
+        "  nsJSON::Set /http ping\n",
+        "  ; Ventus: the report is not sent.\n",
+    )
+    replace_once(
+        nsis / "uninstaller.nsi",
+        '    HttpPostFile::Post $6 "Content-Type: application/json$\\r$\\n" $5\n',
+        '    ; Ventus: the report is not sent, only deleted below.\n    Push "not sent"\n',
+    )
+    replace_once(
+        nsis / "uninstaller.nsi",
+        "!define MUI_FINISHPAGE_SHOWREADME\n"
+        "!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED\n"
+        "!define MUI_FINISHPAGE_SHOWREADME_TEXT $(UN_SURVEY_CHECKBOX_LABEL)\n"
+        "!define MUI_FINISHPAGE_SHOWREADME_FUNCTION un.Survey\n",
+        "; Ventus: no survey.\n",
+    )
+    # Nothing may be left that sends: these are the only two ways the scripts have.
+    for name in ("installer.nsi", "uninstaller.nsi", "shared.nsh", "telemetry.nsh"):
+        text = read(nsis / name)
+        for call in ("nsJSON::Set /http", "HttpPostFile::Post", "InetBgDL::", "inetc::"):
+            if call in text:
+                raise IntegrationError(f"{nsis / name}: still contains {call}. Update scripts/integrate.py.")
+
+    # 3. It is called Ventus while it unpacks, and in Windows' list of installed apps
+    #    it is published by Ventus, not by Mozilla.
+    replace_once(nsis / "shared.nsh", '"Publisher" "Mozilla" 0', '"Publisher" "${CompanyName}" 0')
+    replace_once(tree / "browser/installer/windows/app.tag", 'Title="Mozilla Firefox"', f'Title="{brand["name"]}"')
+
+
+def keep_profile(tree: pathlib.Path) -> None:
+    """
+    A copy of Ventus in a new folder carries on with the profile already in use.
+
+    Firefox gives every folder it is run from a profile of its own, so that Firefox
+    Nightly and Firefox proper, installed side by side, do not share one. For Ventus
+    that rule only ever loses things: unzip a new version next to the old one, or move
+    from the zip to the installer, and the browser comes up empty, tabs and Spaces and
+    passwords apparently gone. So on its first run from a folder, when there are
+    profiles from other folders, Ventus takes the most recently used of them.
+
+    Firefox already has the code that adopts another folder's profile, for folders
+    whose name changed case. This points that code at the profile found.
+    """
+    replace_once(
+        tree / "toolkit/profile/nsToolkitProfileService.cpp",
+        "  if (mIsFirstRun && mUseDedicatedProfile &&\n"
+        "      !mInstallSection.Equals(mLegacyInstallSection)) {\n",
+        """  if (mIsFirstRun && mUseDedicatedProfile) {
+    // Ventus: on the first run from this folder, carry on with the profile
+    // that was last used from another folder instead of starting an empty one.
+    // The block below adopts the default profile of mLegacyInstallSection.
+    nsCString ventusDefault;
+    if (NS_FAILED(mProfileDB.GetString(mLegacyInstallSection.get(), "Default",
+                                       ventusDefault)) ||
+        ventusDefault.IsEmpty()) {
+      PRTime ventusNewest = 0;
+      for (const nsCString& ventusInstall : GetKnownInstalls()) {
+        nsCString ventusWanted;
+        if (ventusInstall.Equals(mInstallSection) ||
+            NS_FAILED(mProfileDB.GetString(ventusInstall.get(), "Default",
+                                           ventusWanted)) ||
+            ventusWanted.IsEmpty()) {
+          continue;
+        }
+        for (RefPtr<nsToolkitProfile> ventusProfile : mProfiles) {
+          bool ventusIsRelative;
+          nsCString ventusDescriptor;
+          GetProfileDescriptor(ventusProfile, &ventusIsRelative,
+                               ventusDescriptor);
+          if (!ventusDescriptor.Equals(ventusWanted)) {
+            continue;
+          }
+          // prefs.js is written every time a profile is used.
+          PRTime ventusUsed = 1;
+          nsCOMPtr<nsIFile> ventusRoot = ventusProfile->GetRootDir();
+          nsCOMPtr<nsIFile> ventusPrefs;
+          if (ventusRoot &&
+              NS_SUCCEEDED(ventusRoot->Clone(getter_AddRefs(ventusPrefs))) &&
+              NS_SUCCEEDED(ventusPrefs->AppendNative("prefs.js"_ns))) {
+            PRTime ventusModified = 0;
+            if (NS_SUCCEEDED(
+                    ventusPrefs->GetLastModifiedTime(&ventusModified)) &&
+                ventusModified > ventusUsed) {
+              ventusUsed = ventusModified;
+            }
+          }
+          if (ventusUsed > ventusNewest) {
+            ventusNewest = ventusUsed;
+            mLegacyInstallSection = ventusInstall;
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  if (mIsFirstRun && mUseDedicatedProfile &&
+      !mInstallSection.Equals(mLegacyInstallSection)) {
+""",
+    )
 
 
 def set_vendor(tree: pathlib.Path, brand: dict) -> None:
@@ -248,6 +381,8 @@ def integrate(tree: pathlib.Path) -> dict:
     add_prefs(tree, brand, pin)
     add_policies(tree)
     add_branding(tree, brand)
+    add_installer(tree, brand)
+    keep_profile(tree)
     set_vendor(tree, brand)
     use_icns(tree)
     check_python_syntax(tree)

@@ -135,5 +135,17 @@ if ! grep -q '/distribution/policies\.json$' <<<"$listing"; then
 fi
 result="$out/ventus-$ventus_version-$target.$extension"
 cp "$package" "$result"
+if [[ $target == windows-* ]]; then
+  # For Windows the packaging step also makes the installer, from the same files.
+  installer="${package%.zip}.installer.exe"
+  installer="$work/obj/dist/install/sea/${installer##*/}"
+  if [[ ! -f "$installer" ]]; then
+    echo "error: the build made no installer at $installer" >&2
+    ls -laR "$work/obj/dist/install" >&2 || true
+    exit 1
+  fi
+  cp "$installer" "$out/ventus-$ventus_version-$target-setup.exe"
+  result+=" and $out/ventus-$ventus_version-$target-setup.exe"
+fi
 echo "::endgroup::"
 echo "Built $result"

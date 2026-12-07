@@ -148,6 +148,24 @@ def svg_wordmark() -> str:
 """
 
 
+def installer_header(mirrored: bool) -> Image.Image:
+    """The strip at the top of the Windows installer's pages: the icon on white."""
+    width, height, size = 150, 57, 45
+    header = Image.new("RGB", (width, height), (255, 255, 255))
+    icon = draw_icon(size)
+    header.paste(icon, (5 if mirrored else width - size - 5, (height - size) // 2), icon)
+    return header
+
+
+def installer_watermark() -> Image.Image:
+    """The panel down the side of the installer's first and last pages."""
+    width, height, size = 164, 314, 104
+    side = gradient(height, ((0, 0), (UNITS, UNITS)), TILE).crop((0, 0, width, height))
+    icon = draw_icon(size)
+    side.paste(icon, ((width - size) // 2, 64), icon)
+    return side
+
+
 def generate(out: pathlib.Path) -> None:
     (out / "content").mkdir(parents=True, exist_ok=True)
 
@@ -161,6 +179,11 @@ def generate(out: pathlib.Path) -> None:
     draw_icon(64).save(out / "firefox64.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
     draw_icon(300, inset=0.18).save(out / "VisualElements_150.png", optimize=True)
     draw_icon(142, inset=0.18).save(out / "VisualElements_70.png", optimize=True)
+
+    # The Windows installer's pages. NSIS wants plain 24-bit bitmaps of exactly these sizes.
+    installer_header(mirrored=False).save(out / "wizHeader.bmp")
+    installer_header(mirrored=True).save(out / "wizHeaderRTL.bmp")
+    installer_watermark().save(out / "wizWatermark.bmp")
 
     # macOS: the application icon, inset in its canvas the way the system expects.
     draw_icon(1024, inset=0.098).save(out / "firefox.icns")

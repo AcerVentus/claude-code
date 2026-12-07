@@ -379,6 +379,7 @@ class ReleaseTest(unittest.TestCase):
     PIN = {"version": "153.8.0esr", "build": 2, "channel": "esr", "advisories": []}
     TAG = "ventus-v153.8.0esr-2"
     WINDOWS = "ventus-153.8.0esr-2-windows-x64.zip"
+    SETUP = "ventus-153.8.0esr-2-windows-x64-setup.exe"
     ARM = "ventus-153.8.0esr-2-macos-arm64.dmg"
     INTEL = "ventus-153.8.0esr-2-macos-x64.dmg"
 
@@ -411,7 +412,7 @@ class ReleaseTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "someone/ventus"}):
             notes = release.with_verification(upstream.release_notes(self.PIN), self.PIN)
             again = release.with_verification(notes, self.PIN)
-        self.assertIn(f"gh attestation verify ventus-{upstream.ventus_version(self.PIN)}-windows-x64.zip --repo someone/ventus", notes)
+        self.assertIn(f"gh attestation verify ventus-{upstream.ventus_version(self.PIN)}-windows-x64-setup.exe --repo someone/ventus", notes)
         self.assertEqual(notes, again)
         # The list of missing packages still goes last and can be rewritten.
         missing = release.with_missing(notes, ["macOS on Intel"])
@@ -422,11 +423,19 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.main(["status"]), 0)
         self.assertEqual(self.outputs, {"build": "true", "ref": "main"})
 
-        self.github.releases[self.TAG] = {"commit": "c0ffee", "body": "", "assets": {self.WINDOWS: b"", self.INTEL: b""}}
+        self.github.releases[self.TAG] = {"commit": "c0ffee", "body": "", "assets": {self.WINDOWS: b"", self.SETUP: b"", self.INTEL: b""}}
         self.assertEqual(release.main(["status"]), 0)
         self.assertEqual(self.outputs, {"build": "true", "ref": self.TAG})
 
+        # Windows without its installer is not complete either.
+        self.outputs.clear()
         self.github.releases[self.TAG]["assets"][self.ARM] = b""
+        del self.github.releases[self.TAG]["assets"][self.SETUP]
+        self.assertEqual(release.main(["status"]), 0)
+        self.assertEqual(self.outputs, {"build": "true", "ref": self.TAG})
+        self.assertEqual(release.missing_platforms(self.PIN, {self.INTEL, self.ARM}), ["Windows"])
+
+        self.github.releases[self.TAG]["assets"][self.SETUP] = b""
         self.assertEqual(release.main(["status"]), 0)
         self.assertEqual(self.outputs, {"build": "false", "ref": ""})
 
@@ -437,12 +446,12 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.main(["publish", self.packages(self.WINDOWS)]), 1)
 
     def test_publishes_the_packages_that_are_ready_and_adds_the_rest_later(self):
-        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, self.INTEL)]), 0)
+        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, self.SETUP, self.INTEL)]), 0)
         published = self.github.releases[self.TAG]
         self.assertEqual(published["commit"], "c0ffee")
         self.assertEqual(published["title"], "Ventus 153.8.0esr-2")
-        self.assertEqual(sorted(published["assets"]), ["SHA256SUMS", self.INTEL, self.WINDOWS])
-        self.assertEqual(sorted(self.checksums()), [self.INTEL, self.WINDOWS])
+        self.assertEqual(sorted(published["assets"]), ["SHA256SUMS", self.INTEL, self.SETUP, self.WINDOWS])
+        self.assertEqual(sorted(self.checksums()), [self.INTEL, self.SETUP, self.WINDOWS])
         self.assertIn(release.MISSING_HEADING, published["body"])
         self.assertIn("- macOS on Apple silicon\n", published["body"])
         self.assertNotIn("- Windows\n", published["body"])
@@ -455,7 +464,7 @@ class ReleaseTest(unittest.TestCase):
         again = pathlib.Path(self.packages(self.WINDOWS, self.ARM))
         (again / self.WINDOWS).write_bytes(b"a later build")
         self.assertEqual(release.main(["publish", str(again)]), 0)
-        self.assertEqual(sorted(published["assets"]), ["SHA256SUMS", self.ARM, self.INTEL, self.WINDOWS])
+        self.assertEqual(sorted(published["assets"]), ["SHA256SUMS", self.ARM, self.INTEL, self.SETUP, self.WINDOWS])
         self.assertEqual(published["assets"][self.WINDOWS], b"package " + self.WINDOWS.encode())
         self.assertEqual(self.checksums()[self.WINDOWS], windows_sum)
         self.assertEqual(self.checksums()[self.ARM], release.sha256_of(again / self.ARM))
@@ -465,7 +474,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.outputs, {"build": "false", "ref": ""})
 
     def test_a_complete_release_has_no_missing_list(self):
-        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, self.ARM, self.INTEL)]), 0)
+        self.assertEqual(release.main(["publish", self.packages(self.WINDOWS, self.SETUP, self.ARM, self.INTEL)]), 0)
         self.assertNotIn(release.MISSING_HEADING, self.github.releases[self.TAG]["body"])
         self.assertNotIn("::warning::", self.printed.getvalue())
 

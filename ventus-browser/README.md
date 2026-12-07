@@ -29,12 +29,22 @@ rounded card.
 - **Pinned and today's tabs.** Tabs above the divider are pinned in their Space and
   stay. Tabs below it are today's: new tabs open at the top, *Clear* closes them all,
   and tabs you have not looked at for a week are closed for you (they stay in History
-  and in *Reopen Closed Tab*; the period is in the Library menu).
+  and in *Reopen Closed Tab*; the period is in the Library menu). Drag a tab to put it
+  in order; drag it across the divider to pin or unpin it. (Dropping one tab on another
+  does not make a tab group, which is what made tabs hard to drop where you meant. Tab
+  groups are still in a tab's right-click menu; set
+  `browser.tabs.dragDrop.createGroup.enabled` to `true` in `about:config` to make them by
+  dragging again.)
 - **Command bar.** New Tab does not open a blank tab. It opens the address field in
   the middle of the window; the tab is created when you choose something.
 - **Hide the sidebar.** Collapse it for a full-window page; move the pointer to the
   left edge and it slides out over the page.
 - **Split view.** Firefox's own: select two tabs, right-click, *Add Split View*.
+- **Reader View.** On an article, a page icon appears at the end of the address field:
+  it shows the article alone, without the page around it. Also in the Library menu.
+  Firefox's own, and it works on the page already loaded: nothing is sent anywhere.
+- **Moving the window.** Drag it by the strip above the page, or by any empty part of
+  the sidebar.
 - **Library.** The button at the bottom left opens History, Bookmarks, Downloads,
   Extensions and Settings.
 
@@ -45,6 +55,7 @@ rounded card.
 | Focus the address field | Ctrl+L | ⌘L |
 | Show or hide the sidebar | Ctrl+S | ⌘S |
 | Copy the page's address | Ctrl+Shift+C | ⌘⇧C |
+| Reader View | F9 (Linux: Ctrl+Alt+R) | ⌘⌥R |
 | Go to Space 1–9 | Alt+1–9 | ⌃1–9 |
 | Previous or next Space | Ctrl+Alt+← / → | ⌘⌃← / → |
 
@@ -185,15 +196,28 @@ repository that has had no activity for 60 days (it emails first; one click resu
 
 Download from the repository's [releases](https://github.com/AcerVentus/claude-code/releases) (the ones tagged `ventus-v…`):
 
-- **Windows:** unzip `ventus-…-windows-x64.zip` anywhere and run `ventus.exe`. There
-  is no installer yet: Ventus does not register itself with Windows until you choose
-  *Make default* in Settings.
+- **Windows:** run `ventus-…-windows-x64-setup.exe`. It asks where to install Ventus
+  (it offers `C:\Program Files\Ventus`, or the folder Ventus is already in) and adds
+  it to the Start menu and to Windows' list of installed apps. **To update**, run the
+  newer installer and leave the folder as offered: the program is replaced, and
+  everything of yours stays. The installer is Firefox's, with its reports to Mozilla
+  taken out; it is not code-signed, so SmartScreen warns the first time (*More info*,
+  then *Run anyway*). `ventus-…-windows-x64.zip` holds the same files, for running
+  Ventus from a folder without installing it.
 - **macOS:** open the `.dmg` for your Mac (`arm64` for Apple silicon, `x64` for Intel)
   and drag Ventus to Applications. The first time you open it, macOS says
   *“Ventus” Not Opened*, because the build is not notarised by Apple: choose *Done*,
   open *System Settings › Privacy & Security*, scroll down and choose *Open Anyway*.
   macOS asks once per download. `xattr -dr com.apple.quarantine /Applications/Ventus.app`
   in Terminal does the same.
+
+Your tabs, Spaces, bookmarks, passwords and settings are not in the program's folder.
+They are in your profile (`%APPDATA%\Ventus` on Windows,
+`~/Library/Application Support/Ventus` on macOS), which no installer, update or
+uninstall touches. Firefox gives each folder it runs from a profile of its own; Ventus
+does not: a copy in a new folder (a newer zip unpacked next to the old one, the
+installer after the zip, the app moved into Applications) carries on with the profile
+you were using.
 
 Ventus keeps its profile apart from Firefox's, and the two can be installed side by
 side. To bring your bookmarks, passwords and history over, use *Import browser data*
@@ -244,6 +268,9 @@ the same thing:
 VENTUS_BINARY=/tmp/ventus-dev/overlay/firefox python3 -m unittest -v tests/test_ui.py
 ```
 
+The tests that drag tabs need a browser window on a screen and are skipped without
+one. On a Linux machine with no display, put `xvfb-run -a` in front of the command.
+
 `scripts/verify.sh <workdir>` runs everything that can be checked without a build.
 
 To try a change in a compiled Ventus without compiling again, lay the interface files,
@@ -257,8 +284,8 @@ python3 scripts/refresh-package.py /path/to/unpacked/ventus
 The *Ventus package tests* workflow does this on every push that changes the
 interface, the settings, the policies or the tests: it takes the newest packages built
 on the branch, refreshes them and runs the tests on Windows and on Intel and Apple
-silicon Macs. That takes minutes. A change to branding or build options needs a real
-build, which the *Ventus build* workflow starts by itself.
+silicon Macs. That takes minutes. A change to branding, build options, the installer
+or anything else `scripts/integrate.py` does to Firefox's source needs a real build, which the *Ventus build* workflow starts by itself.
 
 | Path | What it is |
 | --- | --- |

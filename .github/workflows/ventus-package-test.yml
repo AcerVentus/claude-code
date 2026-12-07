@@ -17,7 +17,8 @@ name: Ventus package tests
 #
 # Besides the interface tests, each machine leaves the browser alone for a while and
 # lists every host it contacts (tests/network_audit.py), and installs extensions from
-# Mozilla's add-on store (tests/test_addons.py). Both use the internet.
+# Mozilla's add-on store (tests/test_addons.py). Both use the internet. The Windows
+# machine also runs the installer (tests/test_installer.py).
 
 on:
   push:
@@ -147,6 +148,24 @@ jobs:
         run: |
           export VENTUS_BINARY="$(cygpath -w "$PWD/app/ventus/ventus.exe")"
           python ventus-browser/tests/test_addons.py
+      - name: Installer
+        # Installs Ventus for real: that the installer asks where to, updates the same
+        # folder when run again, and that the profile survives a change of folder.
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          VENTUS_THIS_RUN: ${{ inputs.this-run }}
+        run: |
+          setup="$(find dist -maxdepth 1 -name 'ventus-*-windows-x64-setup.exe' | head -1)"
+          if [ -z "$setup" ]; then
+            if [ "$VENTUS_THIS_RUN" = true ]; then
+              echo "::error::The build made no installer."
+              exit 1
+            fi
+            echo "::notice::The build these packages come from is older than the installer. Nothing to test here."
+            exit 0
+          fi
+          python ventus-browser/tests/test_installer.py "$(cygpath -w "$PWD/$setup")" "$(cygpath -w "$PWD/app/ventus")"
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

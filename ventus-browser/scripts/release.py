@@ -4,14 +4,15 @@
     release.py status           is the pinned version fully released? (for workflows)
     release.py publish DIR      publish the tested packages in DIR
 
-A release of Ventus has three packages: Windows, macOS on Apple silicon and macOS on
-Intel. Each is published as soon as it has passed its tests, without waiting for the
-others, because the reason to release is usually a security fix from Mozilla and a
+A release of Ventus is for three platforms: Windows (an installer, and a zip of the
+same files for running Ventus without installing it), macOS on Apple silicon and macOS
+on Intel. Each platform is published as soon as it has passed its tests, without
+waiting for the others, because the reason to release is usually a security fix from Mozilla and a
 platform whose package is ready should get it. A package can be late for a passing
 reason (GitHub often has no Apple silicon machine free to test on) or for a real one
 (its tests fail).
 
-So a release may start out with fewer than three packages. Its notes say which are
+So a release may start out with fewer than three platforms. Its notes say which are
 missing, the browser's update notice stays quiet on a platform that has no package
 yet (VentusUpdates.sys.mjs), and `status` tells the daily job to build the release's
 own commit again, after which `publish` adds what is missing. A package that is
@@ -34,12 +35,12 @@ import tempfile
 
 import upstream
 
-# What each platform's package is called after "ventus-<version>-". VentusUpdates.sys.mjs
-# looks for the same endings.
+# What each platform's files are called after "ventus-<version>-". VentusUpdates.sys.mjs
+# looks for the zip and the disk images.
 PACKAGES = {
-    "Windows": "windows-x64.zip",
-    "macOS on Apple silicon": "macos-arm64.dmg",
-    "macOS on Intel": "macos-x64.dmg",
+    "Windows": ["windows-x64-setup.exe", "windows-x64.zip"],
+    "macOS on Apple silicon": ["macos-arm64.dmg"],
+    "macOS on Intel": ["macos-x64.dmg"],
 }
 CHECKSUMS = "SHA256SUMS"
 MISSING_HEADING = "### Not in this release yet"
@@ -53,7 +54,7 @@ class ReleaseError(Exception):
 def package_names(pin: dict) -> dict[str, str]:
     """File name -> platform, for the packages of the pinned version."""
     version = upstream.ventus_version(pin)
-    return {f"ventus-{version}-{ending}": platform for platform, ending in PACKAGES.items()}
+    return {f"ventus-{version}-{ending}": platform for platform, endings in PACKAGES.items() for ending in endings}
 
 
 def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -90,7 +91,8 @@ def asset_names(release: dict) -> set[str]:
 
 
 def missing_platforms(pin: dict, present: set[str]) -> list[str]:
-    return [platform for name, platform in package_names(pin).items() if name not in present]
+    missing = [platform for name, platform in package_names(pin).items() if name not in present]
+    return list(dict.fromkeys(missing))
 
 
 def with_verification(notes: str, pin: dict) -> str:
