@@ -235,6 +235,13 @@ def add_installer(tree: pathlib.Path, brand: dict) -> None:
         "!define MUI_FINISHPAGE_SHOWREADME_FUNCTION un.Survey\n",
         "; Ventus: no survey.\n",
     )
+    # Firefox notes in the registry that its launcher may report failures, until the
+    # browser's first start corrects the note from its settings. Start with "no".
+    replace_once(
+        nsis / "installer.nsi",
+        'WriteRegDWORD HKCU ${MOZ_LAUNCHER_SUBKEY} "$INSTDIR\\${FileMainEXE}|Telemetry" 1\n',
+        'WriteRegDWORD HKCU ${MOZ_LAUNCHER_SUBKEY} "$INSTDIR\\${FileMainEXE}|Telemetry" 0\n',
+    )
     # Nothing may be left that sends: these are the only two ways the scripts have.
     for name in ("installer.nsi", "uninstaller.nsi", "shared.nsh", "telemetry.nsh"):
         text = read(nsis / name)
