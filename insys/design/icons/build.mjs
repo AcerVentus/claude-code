@@ -45,7 +45,7 @@ export const APPS = {
       <circle cx="384" cy="600" r="22" fill="#ffc83d"/>`,
   },
   writer: {
-    name: 'InSys Writer', colour: 'Harbour', light: '#4a94ea', deep: '#1f5fb4', status: 'proposed logo, app planned and not built yet',
+    name: 'InSys Writer', colour: 'Harbour', light: '#4a94ea', deep: '#1f5fb4', status: 'shipping',
     glyph: (c) => `
       <rect x="312" y="232" width="400" height="440" rx="32" fill="#fff"/>
       <rect x="364" y="290" width="190" height="42" rx="21" fill="${c}"/>

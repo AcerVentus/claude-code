@@ -51,9 +51,10 @@ const SUITE = [
     shot: 'insys-tracker/tracker-board-light.png',
   },
   {
-    id: 'writer', state: 'planned', label: 'Planned',
-    line: 'A word processor for letters, reports and long documents. Built later on; the app is not started.',
-    note: 'Logo is proposed, not yet reviewed.',
+    id: 'writer', state: 'built', label: 'Built',
+    line: 'A word processor that opens and saves Word documents.',
+    points: ['Styles, tables, pictures, headers and footers', 'Tracked changes, comments, find and replace', 'Word .docx, PDF, Markdown and HTML files'],
+    shot: 'insys-writer/writer-review-light.png',
   },
   {
     id: 'slides', state: 'planned', label: 'Planned',
