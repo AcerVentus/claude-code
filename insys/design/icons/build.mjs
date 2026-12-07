@@ -17,8 +17,8 @@ const out = (...p) => join(here, ...p);
  * small "spark" of a second colour. No letters, no outlines.
  */
 export const APPS = {
-  'pdf-reader': {
-    name: 'InSys PDF Reader', colour: 'Ember', light: '#f47a45', deep: '#cf3d18', status: 'shipping',
+  'pdf-editor': {
+    name: 'InSys PDF Editor', colour: 'Ember', light: '#f47a45', deep: '#cf3d18', status: 'shipping',
     glyph: (c) => `
       <path d="M380 232h196l104 104v308a28 28 0 0 1-28 28H380a28 28 0 0 1-28-28V260a28 28 0 0 1 28-28z" fill="#fff"/>
       <path d="M576 232l104 104h-76a28 28 0 0 1-28-28z" fill="#ffd2bf"/>
@@ -89,8 +89,20 @@ export const APPS = {
   },
 };
 
-/** The family recipe. `bleed` fills the whole square, for sizes of 32px and below. */
-export function iconSvg(app, { bleed = false } = {}) {
+/**
+ * The family recipe.
+ * `bleed` fills the whole square with a simplified drawing, for sizes of 32px and below.
+ * `fill` is the full drawing enlarged until the tile reaches the edges of the square. Windows
+ * shows icons edge to edge, so an icon drawn with the Mac's margin around it looks small there.
+ */
+export function iconSvg(app, { bleed = false, fill = false } = {}) {
+  if (fill) {
+    const inner = iconSvg(app).replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').replaceAll(`${app.light.slice(1)}a`, `${app.light.slice(1)}w`);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <g transform="translate(512 512) scale(${WINDOWS_FILL}) translate(-512 -512)">${inner}</g>
+</svg>
+`;
+  }
   const t = bleed ? { x: 0, y: 0, s: 1024, r: 232 } : { x: 100, y: 100, s: 824, r: 186 };
   const id = app.light.slice(1) + (bleed ? 'b' : 'a');
   const mid = app.deep;
@@ -110,6 +122,9 @@ export function iconSvg(app, { bleed = false } = {}) {
 </svg>
 `;
 }
+
+/** How much the Mac-style drawing is enlarged for Windows: the 824px tile becomes 992px of the 1024px square. */
+const WINDOWS_FILL = 992 / 824;
 
 // ---- file formats ------------------------------------------------------------------
 function ico(pngs) { // [{ size, data }]
@@ -149,15 +164,17 @@ async function main() {
   for (const [id, app] of Object.entries(APPS)) {
     const dir = out(id);
     mkdirSync(dir, { recursive: true });
-    const full = iconSvg(app), small = iconSvg(app, { bleed: true });
+    const full = iconSvg(app), small = iconSvg(app, { bleed: true }), windows = iconSvg(app, { fill: true });
     writeFileSync(join(dir, 'icon.svg'), full);
     writeFileSync(join(dir, 'icon-small.svg'), small);
+    writeFileSync(join(dir, 'icon-windows.svg'), windows);
     if (app.status !== 'shipping') continue;
-    const png = {};
+    const png = {}, win = {};
     for (const size of [16, 24, 32, 48, 64, 128, 256, 512, 1024]) png[size] = await raster(size <= 32 ? small : full, size);
+    for (const size of [16, 24, 32, 48, 64, 128, 256]) win[size] = size <= 32 ? png[size] : await raster(windows, size);
     writeFileSync(join(dir, 'icon.png'), png[1024]);
     writeFileSync(join(dir, 'icon-512.png'), png[512]);
-    writeFileSync(join(dir, 'icon.ico'), ico([16, 24, 32, 48, 64, 128, 256].map((size) => ({ size, data: png[size] }))));
+    writeFileSync(join(dir, 'icon.ico'), ico(Object.entries(win).map(([size, data]) => ({ size: Number(size), data }))));
     writeFileSync(join(dir, 'icon.icns'), icns(png));
   }
   // one picture of the whole family, for the design notes

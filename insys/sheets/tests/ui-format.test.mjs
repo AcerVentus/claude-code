@@ -121,6 +121,7 @@ test('borders from the toolbar, merging cells, and the format painter', async ()
   await page.click('#btnPaint');
   const a = await cellPoint(page, 'A2'), b = await cellPoint(page, 'C2');
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y); await page.mouse.up();
+  await page.waitForFunction(() => !window.insysApp.state.painter); // the painter paints just after the mouse is let go
   assert.deepEqual(await style(page, 'C2'), { bold: true, italic: true });
   assert.equal(await val(page, 'C2'), 3, 'only the format was copied');
 });
