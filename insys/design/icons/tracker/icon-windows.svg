@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <g transform="translate(512 512) scale(1.203883495145631) translate(-512 -512)">
   <defs>
-    <linearGradient id="g4a94eaw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a94ea"/><stop offset="1" stop-color="#1f5fb4"/></linearGradient>
-    <linearGradient id="h4a94eaw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g9180f5w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9180f5"/><stop offset="1" stop-color="#5540c6"/></linearGradient>
+    <linearGradient id="h9180f5w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#g4a94eaw)"/>
-  <rect x="106" y="106" width="812" height="812" rx="180" fill="none" stroke="url(#h4a94eaw)" stroke-width="12"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#g9180f5w)"/>
+  <rect x="106" y="106" width="812" height="812" rx="180" fill="none" stroke="url(#h9180f5w)" stroke-width="12"/>
   <g>
       <rect x="312" y="252" width="400" height="104" rx="26" fill="#fff"/>
       <rect x="312" y="400" width="400" height="104" rx="26" fill="#fff"/>
       <rect x="312" y="548" width="400" height="104" rx="26" fill="#fff" opacity=".55"/>
-      <path d="M352 304l22 22 40-44" fill="none" stroke="#1f5fb4" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M352 452l22 22 40-44" fill="none" stroke="#1f5fb4" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
-      <rect x="448" y="290" width="216" height="28" rx="14" fill="#1f5fb4"/>
-      <rect x="448" y="438" width="150" height="28" rx="14" fill="#1f5fb4"/>
+      <path d="M352 304l22 22 40-44" fill="none" stroke="#5540c6" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M352 452l22 22 40-44" fill="none" stroke="#5540c6" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="448" y="290" width="216" height="28" rx="14" fill="#5540c6"/>
+      <rect x="448" y="438" width="150" height="28" rx="14" fill="#5540c6"/>
       <circle cx="384" cy="600" r="22" fill="#ffc83d"/>
   </g>
   <rect x="352" y="724" width="320" height="34" rx="17" fill="#fff" opacity=".62"/>

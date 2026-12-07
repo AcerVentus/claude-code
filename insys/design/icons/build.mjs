@@ -33,7 +33,7 @@ export const APPS = {
       <rect x="340" y="590" width="220" height="64" rx="32" fill="${c}"/>`,
   },
   tracker: {
-    name: 'InSys Tracker', colour: 'Harbour', light: '#4a94ea', deep: '#1f5fb4', status: 'proposed restyle of the existing InSys icon',
+    name: 'InSys Tracker', colour: 'Iris', light: '#9180f5', deep: '#5540c6', status: 'shipping',
     glyph: (c) => `
       <rect x="312" y="252" width="400" height="104" rx="26" fill="#fff"/>
       <rect x="312" y="400" width="400" height="104" rx="26" fill="#fff"/>

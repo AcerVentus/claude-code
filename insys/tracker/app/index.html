@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InSys Tracker</title>
+<link rel="icon" type="image/svg+xml" href="vendor/suite/icon-small.svg">
+<link rel="stylesheet" href="vendor/suite/suite.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="ix-app">
+<header id="topbar" class="ix-top">
+  <div class="ix-bar" id="mainbar">
+    <span class="ix-mark" title="InSys Tracker"><img src="vendor/suite/icon-small.svg" alt=""><span>Tracker</span></span>
+    <span class="sep"></span>
+    <button class="tb" data-action="toggle-sidebar" data-icon="sidebar" title="Show or hide the side panel"></button>
+    <span class="sep"></span>
+    <button class="tb" data-action="new-task" data-icon="plus" title="New task (N)" id="btnNewTask"><span>New task</span></button>
+    <button class="tb" data-action="undo" data-icon="undo" title="Undo" id="btnUndo"></button>
+    <button class="tb" data-action="redo" data-icon="redo" title="Redo" id="btnRedo"></button>
+    <span class="sep"></span>
+    <span id="docName" title=""></span>
+    <span class="grow"></span>
+    <button class="tb" data-action="palette" data-icon="search" title="Search and commands (Ctrl+K)" id="btnPalette"><span>Search</span></button>
+    <button class="tb" data-action="bell" data-icon="bell" title="What needs your attention" id="btnBell"><span class="badge" id="bellCount" hidden></span></button>
+    <button class="tb" data-menu="file" title="Workspace, import and export"><span>File</span></button>
+    <button class="tb" data-menu="view" title="View"><span>View</span></button>
+    <button class="tb" data-menu="more" data-icon="more" title="More"></button>
+  </div>
+  <div class="ix-bar ix-strip" id="toolbar" role="toolbar" aria-label="Views">
+    <div id="viewtools" class="tools"></div>
+    <span class="sep"></span>
+    <div id="viewopts" class="opts"></div>
+  </div>
+</header>
+<main class="ix-work">
+  <aside id="sidebar" class="ix-side">
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="work" role="tab">Work</button>
+      <button class="tab" data-tab="filters" role="tab">Filters</button>
+    </div>
+    <div class="tabpane" id="pane-work"></div>
+    <div class="tabpane" id="pane-filters" hidden></div>
+  </aside>
+  <section id="stage" class="ix-stage">
+    <div id="view" tabindex="-1"></div>
+    <div id="welcome" hidden>
+      <div class="card">
+        <div class="logo"><img src="vendor/suite/icon.svg" alt=""></div>
+        <h1>InSys Tracker</h1>
+        <p>Projects, tasks, boards, timelines and reports, kept on your own computer.</p>
+        <div class="row">
+          <button class="primary" data-action="start-sample">Start with a sample</button>
+          <button data-action="start-empty">Start empty</button>
+          <button data-action="open">Open a workspace…</button>
+        </div>
+        <p class="hint">A workspace is one file. It saves itself as you work.</p>
+      </div>
+    </div>
+  </section>
+  <aside id="detail" hidden aria-label="Task details"></aside>
+</main>
+<footer class="ix-status">
+  <span id="statusHint" class="grow"></span>
+  <span id="statusFacts"></span>
+  <span id="statusSaved"></span>
+</footer>
+<div id="busy" class="ix-busy" hidden><div class="spinner"></div><div id="busyText">Working…</div></div>
+<div id="toasts" class="ix-toasts" aria-live="polite"></div>
+<div id="menus"></div>
+<div id="dialogs"></div>
+<input type="file" id="filePicker" hidden>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

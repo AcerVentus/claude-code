@@ -72,10 +72,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The Mac job runs on an Intel Mac. It builds the installers for both
+          # kinds of Mac (Apple silicon and Intel) and runs the tests against the
+          # Intel build, which is the one this machine can start. GitHub's Apple
+          # silicon machines (macos-latest) were tried first, but on 2026-12-07
+          # none was free for two attempts in a row and the job was cancelled
+          # unstarted. To test the Apple silicon build instead, set os to
+          # macos-latest and packaged to the path under dist/mac-arm64.
           - name: Mac
-            os: macos-latest
+            os: macos-15-intel
             script: dist:mac
-            packaged: dist/mac-arm64/InSys Photo.app/Contents/MacOS/InSys Photo
+            packaged: dist/mac/InSys Photo.app/Contents/MacOS/InSys Photo
           - name: Windows
             os: windows-latest
             script: dist:win
