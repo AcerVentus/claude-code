@@ -263,7 +263,18 @@ export const VentusSpaces = {
   /** The container new tabs in this Space open in; 0 is the default (none). */
   userContextIdFor(id) {
     const space = this.get(id);
-    return space?.isolated ? space.userContextId : 0;
+    if (!space?.isolated || !space.userContextId) {
+      return 0;
+    }
+    try {
+      if (!lazy.ContextualIdentityService.getPublicIdentityFromId(space.userContextId)) {
+        // The container was deleted in Settings. Without it the Space is not isolated.
+        return 0;
+      }
+    } catch (error) {
+      return 0;
+    }
+    return space.userContextId;
   },
 
   _ensureContainer(space) {

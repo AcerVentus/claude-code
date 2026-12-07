@@ -123,7 +123,7 @@ HTTPS:
 | Cloudflare | DNS over HTTPS |
 | GitHub | The daily check for a new Ventus release. It sends nothing about you or your installation |
 | uBlock Origin's list hosts | Its filter lists |
-| Google Safe Browsing | Only in a build that was given a key (see below) |
+| Google Safe Browsing | Only in a build that was given a key (see below): updates of its lists of harmful sites. Ventus never asks Google about a file you download |
 
 [`tests/network_audit.py`](tests/network_audit.py) checks this on every build, on
 Windows and on both kinds of Mac: it runs Ventus behind a recording proxy and fails
@@ -148,7 +148,15 @@ What Ventus does **not** have, compared with Firefox:
   warnings use a Google API key that belongs to Mozilla. To turn them on, create a
   Safe Browsing API key in Google Cloud and save it as the repository secret
   `VENTUS_SAFEBROWSING_API_KEY`; the next build includes it. uBlock Origin's own
-  malware lists work either way.
+  malware lists work either way. One part of Safe Browsing is off in every build:
+  Firefox asks Google about each program you download, sending the download's address,
+  the page it came from and the file's name and fingerprint. Google only answers
+  browsers it has an agreement with, so Ventus does not ask.
+- **An address on screen while the sidebar is hidden.** With the sidebar collapsed
+  the page fills the window, and the address and padlock are out of sight until you
+  move the pointer to the left edge or press Ctrl+L (⌘L). A page cannot hide the
+  sidebar by itself, but check the address before typing a password into a page you
+  did not expect.
 - **Automatic installation of updates.** Ventus checks the releases of this repository
   once a day and shows *Update available* at the bottom of the sidebar, once the
   release has the package for your platform. Clicking it opens the download page; you
@@ -217,7 +225,8 @@ They are in your profile (`%APPDATA%\Ventus` on Windows,
 uninstall touches. Firefox gives each folder it runs from a profile of its own; Ventus
 does not: a copy in a new folder (a newer zip unpacked next to the old one, the
 installer after the zip, the app moved into Applications) carries on with the profile
-you were using.
+you were using. Close the old copy first: while it is open the profile is in use, and
+starting the new copy only opens another window of the old one.
 
 Ventus keeps its profile apart from Firefox's, and the two can be installed side by
 side. To bring your bookmarks, passwords and history over, use *Import browser data*

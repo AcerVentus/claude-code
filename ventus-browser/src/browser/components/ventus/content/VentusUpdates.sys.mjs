@@ -162,7 +162,6 @@ export const VentusUpdates = {
     if (!Services.prefs.getBoolPref(PREF_ENABLED, true) || !parseVersion(current) || !feed.startsWith("https://")) {
       return null;
     }
-    Services.prefs.setIntPref(PREF_LAST_CHECK, Math.floor(Date.now() / 1000));
     try {
       const response = await fetch(feed, {
         credentials: "omit",
@@ -174,6 +173,9 @@ export const VentusUpdates = {
         throw new Error(`HTTP ${response.status}`);
       }
       const newest = newestRelease(await response.json(), packageEnding(), releasePages(feed));
+      // Only an answer counts as a check. After a failure (offline, GitHub busy) the
+      // hourly timer asks again, rather than leaving a security update unseen for a day.
+      Services.prefs.setIntPref(PREF_LAST_CHECK, Math.floor(Date.now() / 1000));
       if (newest && compareVersions(newest.version, current) > 0) {
         this.available = newest;
         Services.prefs.setStringPref(PREF_LAST_FOUND, JSON.stringify(this.available));

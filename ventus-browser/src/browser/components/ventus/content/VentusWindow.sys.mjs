@@ -650,7 +650,7 @@ export class VentusWindow {
     // Added after Firefox's own listeners on the same element, so these run once
     // Firefox has dealt with the event.
     this._listen(container, "dragover", event => this._onTabDragOver(event));
-    this._listen(container, "drop", () => this._onTabDrop());
+    this._listen(container, "drop", event => this._onTabDrop(event));
     this._listen(container, "dragend", () => this._onTabDragEnd());
     this._cleanup.push(() => this._setRowShift(0));
   }
@@ -693,8 +693,14 @@ export class VentusWindow {
       dragged?.ownerDocument == this.doc
         ? (dragged.closest?.("[dragtarget]") ?? dragged.splitview?.closest("[dragtarget]") ?? null)
         : null;
-    if (!lifted || dragged.pinned || !this._todayRow.parentNode.contains(lifted)) {
-      // A Favorite, something from another window, or nothing Firefox is moving.
+    if (
+      !lifted ||
+      dragged.pinned ||
+      event.dataTransfer.dropEffect == "copy" ||
+      !this._todayRow.parentNode.contains(lifted)
+    ) {
+      // A Favorite, something from another window, a copy being made (Ctrl or Option
+      // held: the tabs themselves stay where they are), or nothing Firefox is moving.
       this._drag = null;
       this._setRowShift(0);
       return;
@@ -717,8 +723,8 @@ export class VentusWindow {
     }
   }
 
-  _onTabDrop() {
-    const drag = this._drag;
+  _onTabDrop(event) {
+    const drag = event.dataTransfer?.dropEffect == "copy" ? null : this._drag;
     this._drag = null;
     if (!drag) {
       this._setRowShift(0);
@@ -745,16 +751,21 @@ export class VentusWindow {
       return;
     }
     this._settling = true;
+    const finish = () => {
+      if (this._settling) {
+        this._settling = false;
+        observer.disconnect();
+        settle();
+      }
+    };
     const observer = new this.win.MutationObserver(() => {
       if (!sliding.hasAttribute("tabdrop-samewindow")) {
-        observer.disconnect();
-        this.win.setTimeout(() => {
-          this._settling = false;
-          settle();
-        }, 0);
+        this.win.setTimeout(finish, 0);
       }
     });
     observer.observe(sliding, { attributes: true, attributeFilter: ["tabdrop-samewindow"] });
+    // The slide ends with a transition. Should that never be reported, settle anyway.
+    this.win.setTimeout(finish, 1000);
   }
 
   _onTabDragEnd() {
@@ -1288,9 +1299,11 @@ export class VentusWindow {
   // ---------------------------------------------------------------------------
 
   /**
-   * In an isolated Space, open new tabs in the Space's container. Tabs the session
-   * store is restoring, tabs with an explicit container and tabs tied to an opener
-   * are left as they are.
+   * In an isolated Space, open new tabs in the Space's container. Tabs with an
+   * explicit container and tabs tied to an opener are left as they are. So are tabs
+   * that Firefox makes empty in order to fill them itself (skipLoad): the tabs the
+   * session store restores, which must come back in the container they were in, and
+   * the tab that receives one dragged in from another window.
    */
   _wrapAddTab() {
     const { gBrowser } = this;
@@ -1306,7 +1319,8 @@ export class VentusWindow {
           typeof uri == "string" &&
           !options?.userContextId &&
           !options?.openWindowInfo &&
-          !options?.createLazyBrowser
+          !options?.createLazyBrowser &&
+          !options?.skipLoad
         ) {
           const userContextId = VentusSpaces.userContextIdFor(self.activeSpaceId);
           if (userContextId) {

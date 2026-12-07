@@ -16,6 +16,11 @@ Mozilla releases an update:
                                  and the browser name websites are told
   browser/app/macbuild/.../Info.plist.in
                                  use the Ventus .icns rather than Mozilla's compiled icon
+  browser/installer/windows/     the Windows installer: always asks for the folder,
+                                 reports nothing to Mozilla, is named Ventus
+  toolkit/moz.configure          Mozilla's desktop launcher is not built
+  toolkit/profile/nsToolkitProfileService.cpp
+                                 a copy of Ventus in a new folder keeps the profile in use
 
 Each edit names the exact text it expects to find. If Mozilla has changed that text the
 script stops and says which edit failed, and nothing is built from a half-edited tree.
@@ -101,7 +106,7 @@ def prefs_block(brand: dict, pin: dict) -> str:
     for number, line in enumerate(prefs.splitlines(), 1):
         if line.lstrip().startswith("#"):
             raise IntegrationError(f"prefs/ventus.js:{number}: a line may not start with '#'")
-    releases = f"https://api.github.com/repos/{brand['repository']}/releases?per_page=30"
+    releases = f"https://api.github.com/repos/{brand['repository']}/releases?per_page=100"
     block = [
         "",
         "// ---------------------------------------------------------------------------",
@@ -242,17 +247,39 @@ def add_installer(tree: pathlib.Path, brand: dict) -> None:
         'WriteRegDWORD HKCU ${MOZ_LAUNCHER_SUBKEY} "$INSTDIR\\${FileMainEXE}|Telemetry" 1\n',
         'WriteRegDWORD HKCU ${MOZ_LAUNCHER_SUBKEY} "$INSTDIR\\${FileMainEXE}|Telemetry" 0\n',
     )
-    # Nothing may be left that sends: these are the only two ways the scripts have.
-    for name in ("installer.nsi", "uninstaller.nsi", "shared.nsh", "telemetry.nsh"):
-        text = read(nsis / name)
-        for call in ("nsJSON::Set /http", "HttpPostFile::Post", "InetBgDL::", "inetc::"):
+    # Nothing may be left that sends. These are the ways an installer script has. The
+    # stub installer, which downloads Firefox, is a separate program that the 64-bit
+    # build does not make; its files are the only ones passed over.
+    shared = tree / "toolkit/mozapps/installer/windows/nsis"
+    scripts = [path for folder in (nsis, shared) for path in sorted(folder.glob("*.ns[ih]"))]
+    if len(scripts) < 10:
+        raise IntegrationError(f"{nsis}: the installer's scripts have moved. Update scripts/integrate.py.")
+    for path in scripts:
+        if "stub" in path.name:
+            continue
+        text = read(path)
+        for call in ("nsJSON::Set /http", "HttpPostFile::Post", "InetBgDL::", "inetc::", "NSISdl::"):
             if call in text:
-                raise IntegrationError(f"{nsis / name}: still contains {call}. Update scripts/integrate.py.")
+                raise IntegrationError(f"{path}: still contains {call}. Update scripts/integrate.py.")
 
     # 3. It is called Ventus while it unpacks, and in Windows' list of installed apps
     #    it is published by Ventus, not by Mozilla.
     replace_once(nsis / "shared.nsh", '"Publisher" "Mozilla" 0', '"Publisher" "${CompanyName}" 0')
     replace_once(tree / "browser/installer/windows/app.tag", 'Title="Mozilla Firefox"', f'Title="{brand["name"]}"')
+
+
+def drop_desktop_launcher(tree: pathlib.Path) -> None:
+    """
+    Windows builds of Firefox come with desktop-launcher.exe, a small program meant to
+    be put on the Desktop: it starts Firefox, and when it cannot find Firefox it
+    downloads Mozilla's installer and runs it. It looks for Firefox, not for Ventus,
+    so in a Ventus folder all it could ever do is the download. It is not built.
+    """
+    replace_once(
+        tree / "toolkit/moz.configure",
+        "    def desktop_launcher_enabled(abi):\n        return abi == \"msvc\"\n",
+        "    def desktop_launcher_enabled(abi):\n        return False  # Ventus\n",
+    )
 
 
 def keep_profile(tree: pathlib.Path) -> None:
@@ -298,12 +325,17 @@ def keep_profile(tree: pathlib.Path) -> None:
           if (!ventusDescriptor.Equals(ventusWanted)) {
             continue;
           }
+          // A profile whose folder is gone is not one to carry on with.
+          nsCOMPtr<nsIFile> ventusRoot = ventusProfile->GetRootDir();
+          bool ventusExists = false;
+          if (!ventusRoot || NS_FAILED(ventusRoot->Exists(&ventusExists)) ||
+              !ventusExists) {
+            break;
+          }
           // prefs.js is written every time a profile is used.
           PRTime ventusUsed = 1;
-          nsCOMPtr<nsIFile> ventusRoot = ventusProfile->GetRootDir();
           nsCOMPtr<nsIFile> ventusPrefs;
-          if (ventusRoot &&
-              NS_SUCCEEDED(ventusRoot->Clone(getter_AddRefs(ventusPrefs))) &&
+          if (NS_SUCCEEDED(ventusRoot->Clone(getter_AddRefs(ventusPrefs))) &&
               NS_SUCCEEDED(ventusPrefs->AppendNative("prefs.js"_ns))) {
             PRTime ventusModified = 0;
             if (NS_SUCCEEDED(
@@ -359,6 +391,7 @@ def check_python_syntax(tree: pathlib.Path) -> None:
         "browser/components/ventus/moz.build",
         "browser/app/distribution/moz.build",
         "browser/moz.configure",
+        "toolkit/moz.configure",
     ):
         try:
             compile(read(tree / relative), relative, "exec")
@@ -389,6 +422,7 @@ def integrate(tree: pathlib.Path) -> dict:
     add_policies(tree)
     add_branding(tree, brand)
     add_installer(tree, brand)
+    drop_desktop_launcher(tree)
     keep_profile(tree)
     set_vendor(tree, brand)
     use_icns(tree)

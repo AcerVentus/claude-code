@@ -1072,6 +1072,31 @@ class PersistenceTest(VentusTestCase):
         self.assert_no_ventus_errors()
 
 
+class IsolatedRestartTest(VentusTestCase):
+    def test_restored_tabs_keep_their_container_when_an_isolated_space_is_active(self):
+        # A Favorite from Home, then quit while an isolated Space is the one showing.
+        self.open_tab("docs")
+        self.js("gBrowser.pinTab(gBrowser.tabs.find(t => t.label == 'Project brief'));")
+        work = self.js(
+            "const s = VentusSpaces.create({ name: 'Work', hue: 25 }); VentusSpaces.update(s.id, { isolated: true });"
+            " V.switchSpace(s.id); return VentusSpaces.get(s.id);"
+        )
+        self.assertGreater(work["userContextId"], 0)
+        self.open_tab("mail", select=True)
+        before = {t["label"]: t["container"] for t in self.js("return tabInfo();")}
+        self.assertEqual((before["Project brief"], before["Inbox"]), (0, work["userContextId"]))
+        time.sleep(1.0)
+
+        type(self).m = self.browser.restart()
+        self.wait_ready()
+        self.wait("return gBrowser.tabs.some(t => t.label == 'Inbox') && gBrowser.tabs.some(t => t.label == 'Project brief');", "the session to be restored")
+        self.assertEqual(self.js("return V.activeSpaceId;"), work["id"])
+        after = {t["label"]: t["container"] for t in self.js("return tabInfo();")}
+        # The Favorite is not swept into the Space's container (and its sign-ins lost).
+        self.assertEqual((after["Project brief"], after["Inbox"]), (0, work["userContextId"]))
+        self.assert_no_ventus_errors()
+
+
 class UpdatesTest(VentusTestCase):
     MODULE = "const U = ChromeUtils.importESModule('chrome://ventus/content/VentusUpdates.sys.mjs');"
 
@@ -1155,6 +1180,24 @@ class UpdatesTest(VentusTestCase):
         if ending[0]:
             self.assertEqual("arm64" in ending[0], ending[2].startswith("aarch64"), ending)
 
+    def test_a_check_that_fails_is_tried_again(self):
+        # Nothing listens on this port: the request fails, as it does offline.
+        self.js(
+            self.MODULE
+            + """
+            Services.prefs.setStringPref("ventus.build.version", "153.8.0-1");
+            Services.prefs.setStringPref("ventus.update.url", "https://127.0.0.1:9/releases");
+            Services.prefs.clearUserPref("ventus.update.lastCheck");
+            window.ventusTestCheck = "running";
+            U.VentusUpdates.check().then(() => { window.ventusTestCheck = "done"; }, () => { window.ventusTestCheck = "threw"; });
+            """
+        )
+        self.wait("return window.ventusTestCheck != 'running';", "the update check to give up", timeout=60)
+        self.assertEqual(self.js("return window.ventusTestCheck;"), "done")
+        # Not recorded as checked, so the hourly timer asks again instead of waiting a day.
+        self.assertEqual(self.js("return Services.prefs.getIntPref('ventus.update.lastCheck', 0);"), 0)
+        self.js("for (const name of ['ventus.build.version', 'ventus.update.url']) Services.prefs.clearUserPref(name);")
+
     def test_update_notice(self):
         self.js("V.showUpdate({ version: '999.0.0-1', url: 'https://github.com/example/ventus/releases/tag/x' });")
         pill = self.js("const p = document.getElementById('ventus-update-pill'); return { hidden: p.hidden, label: p.getAttribute('label'), height: p.getBoundingClientRect().height };")
@@ -1177,6 +1220,8 @@ class HardeningTest(VentusTestCase):
             "toolkit.telemetry.enabled": False,
             "app.shield.optoutstudies.enabled": False,
             "browser.search.suggest.enabled": False,
+            "browser.safebrowsing.downloads.remote.enabled": False,
+            "browser.safebrowsing.downloads.remote.url": "",
             "browser.region.network.url": "",
             "network.trr.mode": 2,
             "network.captive-portal-service.enabled": False,

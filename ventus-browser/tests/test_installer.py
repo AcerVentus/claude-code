@@ -3,8 +3,8 @@
 
     python tests/test_installer.py <setup.exe> <folder of an unzipped Ventus>
 
-Runs on a GitHub Actions Windows machine only: it installs and uninstalls Ventus and
-deletes the Ventus profile of the account it runs as.
+Runs on a Windows machine that GitHub Actions provides, and nowhere else: it installs
+and uninstalls Ventus and deletes the Ventus profile of the account it runs as.
 
 What it checks, in order:
 
@@ -62,13 +62,14 @@ def same_folder(a: str, b: str) -> bool:
 # The installer's window
 # ---------------------------------------------------------------------------
 
-WM_GETTEXT, WM_GETTEXTLENGTH, BM_CLICK = 0x000D, 0x000E, 0x00F5
+WM_GETTEXT, WM_COMMAND, IDOK, SMTO_ABORTIFHUNG = 0x000D, 0x0111, 1, 0x0002
 
 
 def window_text(user32, handle: int) -> str:
-    length = user32.SendMessageW(handle, WM_GETTEXTLENGTH, 0, 0)
-    buffer = ctypes.create_unicode_buffer(length + 2)
-    user32.SendMessageW(handle, WM_GETTEXT, length + 1, buffer)
+    """A window's text, or nothing from a window that does not answer within a second."""
+    buffer = ctypes.create_unicode_buffer(1024)
+    result = ctypes.c_size_t()
+    user32.SendMessageTimeoutW(handle, WM_GETTEXT, 1023, buffer, SMTO_ABORTIFHUNG, 1000, ctypes.byref(result))
     return buffer.value
 
 
@@ -82,8 +83,10 @@ def setup_user32():
     from ctypes import wintypes
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p]
-    user32.SendMessageW.restype = ctypes.c_ssize_t
+    user32.SendMessageTimeoutW.argtypes = [
+        wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p, wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t),
+    ]
+    user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user32.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -154,7 +157,9 @@ def check_wizard(setup: pathlib.Path, installed: pathlib.Path) -> None:
         time.sleep(2)
         first = visible_controls(user32, top)
         check(folder_field(user32, top) is None, "the first page is the welcome, not yet the folder")
-        user32.PostMessageW(user32.GetDlgItem(top, 1), BM_CLICK, 0, 0)  # Next
+        # What the Next button sends its dialog. (A click posted to the button itself is
+        # lost when the dialog is not the active window.)
+        user32.PostMessageW(top, WM_COMMAND, IDOK, user32.GetDlgItem(top, IDOK) or 0)
         try:
             folder = wait_for("the page that asks for the folder", lambda: folder_field(user32, top), 30)
         except Failure:
@@ -191,7 +196,11 @@ def read_profiles() -> tuple[dict[str, str], list[str]]:
         return {}, []
     parser = configparser.RawConfigParser()
     parser.optionxform = str
-    parser.read(files[0], encoding="utf-8")
+    try:
+        parser.read(files[0], encoding="utf-8")
+    except (configparser.Error, OSError, UnicodeError):
+        # Caught while the browser was writing it. The caller looks again.
+        return {}, []
     installs = {name: parser.get(name, "Default", fallback="") for name in parser.sections() if name.startswith("Install")}
     profiles = [parser.get(name, "Path", fallback="") for name in parser.sections() if name.startswith("Profile")]
     return installs, profiles
@@ -265,20 +274,24 @@ def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__)
         return 2
-    if sys.platform != "win32" or os.environ.get("GITHUB_ACTIONS") != "true":
-        print("error: this installs and uninstalls Ventus and deletes its profile. It only runs on a GitHub Actions Windows machine.")
+    hosted = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    if sys.platform != "win32" or not hosted:
+        print("error: this installs and uninstalls Ventus and deletes its profile. It only runs on a Windows machine provided by GitHub Actions.")
         return 2
     setup = pathlib.Path(sys.argv[1]).resolve()
     unzipped = pathlib.Path(sys.argv[2]).resolve()
-    target = pathlib.Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "Ventus install test" / "Ventus"
+    # No spaces: the installer reads its options from one line of text, and a quoted
+    # option is easy to get wrong from here.
+    target = pathlib.Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "VentusInstallTest" / "Ventus"
     default = pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Ventus"
 
     try:
         check(setup.is_file() and (unzipped / PROGRAM).is_file(), "the installer and the unzipped copy are here")
-        check(not default.exists() and not target.exists(), "Ventus is not installed yet")
+        check(" " not in str(target), "the folder to install into has no spaces in its name")
+        check(not default.exists() and not target.exists() and not registered_folders(), "Ventus is not installed yet")
 
         print("1. A silent install into a chosen folder")
-        subprocess.run([str(setup), "/S", f"/InstallDirectoryPath={target}"], check=True, timeout=900)
+        subprocess.run(f'"{setup}" /S /InstallDirectoryPath={target}', check=True, timeout=900)
         wait_for("the installed program", lambda: (target / PROGRAM).is_file(), 300)
         check((target / "distribution" / "policies.json").is_file(), "the policies are installed with it")
         check((target / "uninstall" / "helper.exe").is_file(), "so is the uninstaller")
@@ -292,7 +305,7 @@ def main() -> int:
         print("3. Installing again, without saying where, updates the same folder")
         stamp = newest_change(target)
         time.sleep(2)
-        subprocess.run([str(setup), "/S"], check=True, timeout=900)
+        subprocess.run(f'"{setup}" /S', check=True, timeout=900)
         wait_for("the program to be back", lambda: (target / PROGRAM).is_file(), 300)
         check(not default.exists(), "it did not start a second copy in Program Files")
         check(newest_change(target) > stamp, "it installed into the chosen folder again")

@@ -56,6 +56,15 @@ pref("browser.startup.page", 3);
 pref("browser.sessionstore.max_tabs_undo", 100);
 
 // ---------------------------------------------------------------------------
+// Downloads are not reported to Google. For each program you download, Firefox asks
+// Google whether it is known to be harmful, sending the download's address, the page
+// it came from, the file's name, size and fingerprint. The service only answers
+// browsers Google has an agreement with, so in Ventus the question would be sent
+// and never answered. Checks against the lists kept on this computer (in a build with
+// a Safe Browsing key) and uBlock Origin's lists are not affected.
+pref("browser.safebrowsing.downloads.remote.enabled", false);
+pref("browser.safebrowsing.downloads.remote.url", "");
+
 // No telemetry, studies or remote experiments
 // ---------------------------------------------------------------------------
 
