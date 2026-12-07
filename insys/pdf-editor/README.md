@@ -1,6 +1,6 @@
 # InSys PDF Editor
 
-Version 1.1. A PDF viewer and editor for Mac and Windows, part of the InSys
+Version 1.2. A PDF viewer and editor for Mac and Windows, part of the InSys
 suite. It runs entirely on your own computer: files are never uploaded, and the
 app makes no network requests.
 
@@ -11,6 +11,14 @@ app makes no network requests.
 **View.** Continuous scrolling, zoom and fit, page thumbnails, bookmarks, text
 search, text selection and copy, light and dark themes, printing,
 password-protected files, fillable forms.
+
+**Tabs.** Every PDF you open gets a tab along the top of the window, so
+several files stay open side by side and one click switches between them. Each
+tab keeps its own place, zoom, changes and undo history, and shows a dot while
+it has changes that are not saved. Drag tabs to reorder them. Drag a tab out of
+the window (or right-click it, or use Window, Move Tab to New Window) to give
+it a window of its own; drop it on another window, or use Window, Merge All
+Windows, to bring them back together. Unsaved changes travel with the tab.
 
 **Comment.** Highlight, underline and strike out text; sticky notes with your
 name and the date. Comments are saved as real PDF comments, so other PDF apps
@@ -103,7 +111,7 @@ passwords and signatures back. `tests/desktop.test.mjs` starts the real
 desktop app, opens a file, edits it, saves through the menu and checks the
 file on disk.
 
-## Known limits in 1.1
+## Known limits in 1.2
 
 - **Edits become part of the page.** After saving, added text, shapes and
   pictures cannot be picked up and moved again (comments can). Undo works until

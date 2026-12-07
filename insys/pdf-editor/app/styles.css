@@ -70,7 +70,8 @@ body:not(.has-doc) .needs-doc { display: none; }
 .pdfViewer .textLayer { -webkit-user-select: text; user-select: text; }
 #welcome { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; }
 body.has-doc #welcome { display: none; }
-body.dragover #stage::after { content: "Drop to open"; position: absolute; inset: 12px; border: 3px dashed var(--accent); border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; z-index: 30; }
+body.dragover #stage::after, body.tabover #stage::after { content: "Drop to open"; position: absolute; inset: 12px; border: 3px dashed var(--accent); border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; z-index: 30; }
+body.tabover #stage::after { content: "Drop to add as a tab here"; }
 
 #findbar { position: absolute; top: 10px; right: 26px; z-index: 15; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px 8px; display: flex; align-items: center; gap: 6px; }
 #findInput { width: 200px; }

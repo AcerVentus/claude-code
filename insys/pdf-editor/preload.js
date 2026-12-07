@@ -13,7 +13,12 @@ contextBridge.exposeInMainWorld('insysNative', {
   closeNow: () => ipcRenderer.invoke('close-now'),
   showInFolder: (path) => ipcRenderer.invoke('show-in-folder', path),
   print: () => ipcRenderer.invoke('print'),
-  openInNewWindow: (path) => ipcRenderer.invoke('open-in-new-window', path),
+  listWindows: () => ipcRenderer.invoke('list-windows'),
+  moveDoc: (doc, target, at) => ipcRenderer.invoke('move-doc', doc, target, at),
+  claimTab: (fromWindow, docId) => ipcRenderer.invoke('claim-tab', fromWindow, docId),
+  mergeAllWindows: () => ipcRenderer.invoke('merge-all-windows'),
   onMenu: (fn) => ipcRenderer.on('menu', (_e, action) => fn(action)),
   onOpenFile: (fn) => ipcRenderer.on('open-file', (_e, file) => fn(file)),
+  onAdoptDoc: (fn) => ipcRenderer.on('adopt-doc', (_e, doc) => fn(doc)),
+  onReleaseDocs: (fn) => ipcRenderer.on('release-docs', (_e, req) => fn(req)),
 });

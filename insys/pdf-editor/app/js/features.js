@@ -17,6 +17,7 @@ export function installFeatures(app, { overlay, viewer, structural, buildOutput,
 
   // ---- pictures ---------------------------------------------------------------------
   async function makeAsset(bytes) {
+    const doc = app.doc; // the picture belongs to the document that was on screen when it was chosen
     const kind = ops.imageKind(bytes);
     if (kind !== 'png' && kind !== 'jpg') throw new Error('Only PNG and JPEG pictures can be added.');
     let bmp;
@@ -33,7 +34,7 @@ export function installFeatures(app, { overlay, viewer, structural, buildOutput,
     }
     bmp.close();
     const id = newId();
-    app.doc.assets.set(id, { id, bytes, url: URL.createObjectURL(new Blob([bytes], { type: kind === 'png' ? 'image/png' : 'image/jpeg' })), w, h: hgt });
+    doc.assets.set(id, { id, bytes, url: URL.createObjectURL(new Blob([bytes], { type: kind === 'png' ? 'image/png' : 'image/jpeg' })), w, h: hgt });
     return id;
   }
 

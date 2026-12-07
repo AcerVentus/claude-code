@@ -77,6 +77,8 @@ Every InSys app lays its window out the same way, top to bottom:
 
 ```
 +--------------------------------------------------------------------+
+| Document tabs  [ report.pdf x ][ form.pdf x ] +                    |  36px
++--------------------------------------------------------------------+
 | App bar      [icon] Name | file actions | navigation     search, menus |  44px
 +--------------------------------------------------------------------+
 | Tool strip   tools ...                      options for the current tool |  54px
@@ -89,6 +91,15 @@ Every InSys app lays its window out the same way, top to bottom:
 +--------------------------------------------------------------------+
 ```
 
+- **Document tabs.** For apps that keep several documents open in one window.
+  One tab per document in a row at the very top, shown only while something is
+  open. The tab of the document on screen is joined to the app bar and has a
+  line in the app's colour along its top. A document with unsaved changes shows
+  a dot in the app's colour where its close button is. A plus button at the end
+  opens another document. Tabs can be dragged into another order, dragged out
+  of the window to become a window of their own, and dropped on another window
+  to join it. Markup: `.ix-doctabs` holding a `.list` of `.ix-doctab` (with
+  `.active` and `.dirty`); see InSys PDF Editor (`app/js/main.js`, "tabs").
 - **App bar.** Starts with the app's small icon and its short name ("PDF
   Editor"), then what you do to the whole file (Open, Save, Print, Undo, Redo),
   then moving around in it. Search and menus sit at the right end.
