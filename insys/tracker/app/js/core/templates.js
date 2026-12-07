@@ -205,6 +205,10 @@ export function sampleWorkspace(today, userName = 'Me') {
     updateTask(d, auth, { status: statusId(soft, 'In progress'), progress: 40 });
     logTime(d, auth, { date: cal.add(today, -3), hours: 5, person: ben });
   }, chloe);
+  // one task of the running sprint is finished, so its burndown has a step in it
+  step(cal.add(today, -2), (d) => { logTime(d, find(soft, 'Sign-in and accounts'), { date: cal.add(today, -2), hours: 8, person: ben }); }, ben);
+  finish(soft, 'Sign-in and accounts', cal.add(today, -2), ben);
+  step(cal.add(today, -1), (d) => { const api = find(soft, 'Connect the interface to the API'); updateTask(d, api, { status: statusId(soft, 'In progress'), progress: 20 }); logTime(d, api, { date: cal.add(today, -1), hours: 3, person: chloe }); }, chloe);
   step(cal.add(today, -2), (d) => {
     const a = addTask(d, { projectId: soft, title: 'Search does not find words with accents', type: 'bug', priority: 'urgent', assignee: ben, due: cal.add(today, -1), labels: [addLabel(d, { name: 'backend' })], points: 2, sprint: sprints[1].id });
     addComment(d, a, 'Reported by two customers this week.');

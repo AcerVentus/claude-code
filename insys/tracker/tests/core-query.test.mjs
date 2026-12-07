@@ -192,3 +192,21 @@ test('the sample workspace is valid and has something for every view', () => {
   assert.ok(ws.projects[0].baseline);
   assert.ok(new Store(ws).index.live.length > 30);
 });
+
+test('quick add reads who, label, priority, dates and hours out of a typed name', async () => {
+  const { parseQuickAdd, parseFilterText } = await import('../app/js/core/query.js');
+  const people = [{ id: 'p1', name: 'Ana Ruiz', active: true }, { id: 'p2', name: 'Ben Okafor', active: true }, { id: 'p3', name: 'Old Hand', active: false }];
+  const opts = { people, me: 'p1', today: '2026-03-09' }; // a Monday
+  assert.deepEqual(parseQuickAdd('Write the privacy page @ben #frontend !high due:fri est:2,5', opts),
+    { title: 'Write the privacy page', labels: ['frontend'], assignee: 'p2', priority: 'high', due: '2026-03-13', estimate: 2.5 });
+  const b = parseQuickAdd('Call the venue @me due:+3 start:today #"big event"', opts);
+  assert.deepEqual([b.title, b.assignee, b.due, b.start, b.labels], ['Call the venue', 'p1', '2026-03-12', '2026-03-09', ['big event']]);
+  assert.equal(parseQuickAdd('Ship @okafor due:9mar', opts).due, '2026-03-09');
+  // marks that match nothing stay in the name
+  assert.equal(parseQuickAdd('Email support@acme about #12 and @nobody !soon due:someday', opts).title, 'Email support@acme about #12 and @nobody !soon due:someday');
+  assert.equal(parseQuickAdd('Ask @old', opts).assignee, undefined, 'someone who has left is not picked');
+  // a start after the due date is dropped rather than making a broken task
+  assert.equal(parseQuickAdd('X start:+5 due:+1', opts).start, undefined);
+  assert.deepEqual(parseQuickAdd('   ', opts), { title: '', labels: [] });
+  assert.deepEqual(parseFilterText('@ben !urgent').priority, ['urgent']);
+});

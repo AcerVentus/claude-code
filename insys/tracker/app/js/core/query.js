@@ -1,6 +1,6 @@
 // Finding tasks: the filter that every view applies, the words you can type into
 // the filter box ("assignee:me due:week #bug"), sorting and grouping.
-import { addDays, startOfWeek, endOfMonth } from './dates.js';
+import { addDays, startOfWeek, endOfMonth, parseDate } from './dates.js';
 import { PRIORITIES, TYPES, statusOf } from './model.js';
 
 export const emptyQuery = () => ({ text: '', state: 'open', projects: [], assignees: [], priorities: [], labels: [], types: [], statuses: [], due: 'any', sprint: 'any', flags: [] });
@@ -11,7 +11,7 @@ const FLAGS = ['overdue', 'blocked', 'unassigned', 'milestone', 'recurring', 'su
 
 /**
  * Turns typed filter text into its parts. Understands, with or without quotes:
- *   assignee:ana  @ana  status:"in review"  priority:high  label:bug  #bug  type:bug
+ *   assignee:ana  @ana  status:"in review"  priority:high  !high  label:bug  #bug  type:bug
  *   project:WEB  due:week  sprint:active  is:overdue  is:done  is:all  WEB-12
  * Everything else is searched for in titles, descriptions, comments and numbers.
  */
@@ -21,7 +21,7 @@ export function parseFilterText(text) {
   for (let m; (m = re.exec(String(text || '')));) {
     const key = m[1] ? m[1].toLowerCase() : m[2] === '@' ? 'assignee' : m[2] === '#' ? 'label' : null;
     const value = (m[4] ?? m[3] ?? m[5] ?? m[6] ?? '').toLowerCase();
-    if (!key) { if (/^[a-z][a-z0-9]*-\d+$/.test(value)) out.keys.push(value); else if (value) out.words.push(value); continue; }
+    if (!key) { if (/^[a-z][a-z0-9]*-\d+$/.test(value)) out.keys.push(value); else if (/^!(urgent|high|normal|low)$/.test(value)) out.priority.push(value.slice(1)); else if (value) out.words.push(value); continue; }
     const values = value.split(',').filter(Boolean);
     if (key === 'assignee' || key === 'a' || key === 'who') out.assignee.push(...values);
     else if (key === 'status' || key === 's') out.status.push(...values);
@@ -177,4 +177,42 @@ export function groupTasks(index, tasks, by, ctx) {
     }
   }
   return [...groups.values()].sort((a, b) => a.rank - b.rank || text(a.name, b.name));
+}
+
+// ---- quick add ----------------------------------------------------------------------
+/**
+ * Reads the shorthand people type into an "add a task" box:
+ *   "Write the privacy page @ben #frontend !high due:fri est:4"
+ * `@name` is a person (the start of any word of their name, or "me"), `#word` a label,
+ * `!urgent|high|normal|low` the priority, `due:` and `start:` a date as parseDate reads it
+ * ("fri", "+3", "9mar", "2027-01-05"), `est:` hours. A mark that matches nothing stays in
+ * the name, so "Email support@acme" or "Fix issue #12" are left alone when there is no such
+ * person, and a label is only made from a word that starts with a letter.
+ * Returns { title, assignee?, labels: [names], priority?, due?, start?, estimate? }.
+ */
+export function parseQuickAdd(text, { people = [], me = null, today, dayFirst = true } = {}) {
+  const out = { title: '', labels: [] };
+  const kept = [];
+  const person = (word) => {
+    const w = word.toLowerCase();
+    if (w === 'me') return me;
+    const active = people.filter((p) => p.active !== false);
+    const hit = active.find((p) => p.name.toLowerCase() === w) || active.find((p) => p.name.toLowerCase().split(/\s+/).some((part) => part.startsWith(w)));
+    return hit ? hit.id : null;
+  };
+  for (const token of String(text).trim().match(/[@#]"[^"]*"|\S+/g) || []) {
+    const mark = token[0], rest = token.slice(1).replace(/^"|"$/g, '');
+    const lower = token.toLowerCase();
+    if (mark === '@' && rest && out.assignee === undefined && person(rest)) { out.assignee = person(rest); continue; }
+    if (mark === '#' && /^[\p{L}]/u.test(rest)) { if (!out.labels.some((l) => l.toLowerCase() === rest.toLowerCase())) out.labels.push(rest); continue; }
+    if (mark === '!' && ['urgent', 'high', 'normal', 'low'].includes(rest.toLowerCase()) && !out.priority) { out.priority = rest.toLowerCase(); continue; }
+    const m = /^(due|start):(.+)$/.exec(lower);
+    if (m && today) { const d = parseDate(m[2], today, dayFirst); if (d && !out[m[1]]) { out[m[1]] = d; continue; } }
+    const e = /^est:(\d+(?:[.,]\d+)?)h?$/.exec(lower);
+    if (e && out.estimate === undefined) { out.estimate = Number(e[1].replace(',', '.')); continue; }
+    kept.push(token);
+  }
+  out.title = kept.join(' ');
+  if (out.start && out.due && out.start > out.due) delete out.start;
+  return out;
 }

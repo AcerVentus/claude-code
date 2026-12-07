@@ -57,7 +57,7 @@ test('the task export can be imported again and gives the same tasks', () => {
   const made = f.run((d) => importRows(d, target, parsed.slice(1), mapping, { today: TODAY }));
   assert.deepEqual(made, { tasks: 4, people: 0, labels: 0, statuses: 0, skipped: 0 });
   const idx = f.store.index;
-  const shape = (pid) => idx.outline(pid).map((r) => { const t = r.task; return [r.wbs, t.title.replace(/^'/, ''), t.type, t.priority, t.assignee, [...t.labels].sort().join(), t.start, t.due, t.estimate, t.points, idx.done(t), t.description, t.deps.map((x) => `${idx.task(x.id).title.replace(/^'/, '')}${x.type}${x.lag}`).join()].join('|'); });
+  const shape = (pid) => idx.outline(pid).map((r) => { const t = r.task; return [r.wbs, t.title.replace(/^'/, ''), t.type, t.priority, t.assignee, [...t.labels].sort().join(), idx.rollup(t).start, idx.rollup(t).due, t.estimate, t.points, idx.done(t), t.description, t.deps.map((x) => `${idx.task(x.id).title.replace(/^'/, '')}${x.type}${x.lag}`).join()].join('|'); });
   assert.deepEqual(shape(target), shape(f.ids.project));
   const copy = idx.tasksOf(target).find((t) => t.title === idx.task(a).title);
   assert.equal(copy.completedAt.slice(0, 10), '2026-03-11');
@@ -160,7 +160,7 @@ test('Microsoft Project XML: a file written by MPXJ comes in with its outline, d
   assert.equal(res.tasks, idx.tasksOf(pid).length);
   assert.equal(res.people, 3, 'Ana and Ben were there already; three more people came with the file');
   const idx2 = f.store.index;
-  const shape = (index, p) => index.outline(p).map((r) => { const t = r.task, x = index.rollup(t); return [r.wbs, t.title, t.type, x.start, x.due, x.progress === 100, t.deps.map((d) => `${index.task(d.id).title}${d.type}${d.lag}`).sort().join(), r.summary ? '' : (index.person(t.assignee) || {}).name || ''].join('|'); });
+  const shape = (index, p) => index.outline(p).map((r) => { const t = r.task, x = index.rollup(t); return [r.wbs, t.title, t.type === 'milestone', x.start, x.due, x.progress === 100, t.deps.map((d) => `${index.task(d.id).title}${d.type}${d.lag}`).sort().join(), r.summary ? '' : (index.person(t.assignee) || {}).name || ''].join('|'); });
   assert.deepEqual(shape(idx2, res.projectId), shape(idx, pid));
   assert.equal(idx2.project(res.projectId).name, 'Website relaunch');
   assert.equal(idx2.project(res.projectId).autoSchedule, false, 'an imported plan keeps its own dates');

@@ -91,7 +91,7 @@ export function parseDate(text, now, dayFirst = true) {
   m = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2}|\d{4}))?$/.exec(t);
   if (m) return dayFirst ? mk(m[3] ? +m[3] : year, +m[2], +m[1]) : mk(m[3] ? +m[3] : year, +m[1], +m[2]);
   const mon = (w) => MONTHS.findIndex((x) => x.toLowerCase().startsWith(w) && w.length >= 3);
-  m = /^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})\.?(?:,?\s+(\d{4}))?$/.exec(t);
+  m = /^(\d{1,2})(?:st|nd|rd|th)?\s*([a-z]{3,9})\.?(?:,?\s+(\d{4}))?$/.exec(t);
   if (m && mon(m[2]) >= 0) return mk(m[3] ? +m[3] : year, mon(m[2]) + 1, +m[1]);
   m = /^([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?$/.exec(t);
   if (m && mon(m[1]) >= 0) return mk(m[3] ? +m[3] : year, mon(m[1]) + 1, +m[2]);
