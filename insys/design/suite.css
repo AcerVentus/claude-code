@@ -21,6 +21,7 @@
   --line: #e1e0d9;
   --line-strong: #c3c2b7;
   --hover: #eeede8;
+  --press: #e2e1da;
   --good: #0ca30c;
   --warn: #fab219;
   --warn-ink: #5c4300;
@@ -40,6 +41,7 @@
   --r-sm: 6px;
   --r-md: 8px;
   --r-lg: 12px;
+  --ease: .12s cubic-bezier(.2, 0, 0, 1);   /* hover and press feedback */
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 :root[data-theme="dark"] {
@@ -54,6 +56,7 @@
   --line: #2f2f2c;
   --line-strong: #454541;
   --hover: #2c2c2a;
+  --press: #383835;
   --warn-ink: #fbc84f;
   --warn-soft: #3a2e0c;
   --crit: #f08a8a;
@@ -103,6 +106,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; min-height: 30px; white-space: nowrap;
 }
 .tb:hover, .tool:hover { background: var(--hover); }
+.tb:active, .tool:active { background: var(--press); }
 .tb:disabled, .tool:disabled { opacity: .4; cursor: default; background: transparent; }
 .tool { flex-direction: column; gap: 1px; padding: 4px 7px; font-size: 11px; min-width: 46px; }
 .tool.active, .tb.toggle.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
@@ -134,10 +138,25 @@ button.primary:hover, .card button.primary:hover, .dlg button.primary:hover { ba
 .card .hint { margin: 16px 0 0; font-size: 12px; }
 .card .logo svg, .card .logo img { width: 72px; height: 72px; }
 
+/* ---- hover and press feedback ---------------------------------------------------------
+   One rule for every clickable thing, so bars and menus feel the same in every app:
+   only colours change, they ease in and out over the same short time, and nothing
+   moves or changes size, so sweeping the mouse back and forth never flickers. */
+.tb, .tool, .tab, .menu button, .card button, .dlg button, .radio, .seg button {
+  transition: background-color var(--ease), border-color var(--ease), color var(--ease), opacity var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.tab:hover { color: var(--ink); }
+.tb svg, .tool svg, .menu button svg { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tb, .tool, .tab, .menu button, .card button, .dlg button, .radio, .seg button { transition: none; }
+}
+
 /* ---- menus, dialogs, toasts, busy ---------------------------------------------------- */
 .menu { position: fixed; z-index: 60; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 5px; min-width: 220px; max-height: 80vh; overflow: auto; }
 .menu button { display: flex; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 10px; border-radius: var(--r-sm); cursor: pointer; gap: 8px; align-items: center; }
 .menu button:hover { background: var(--hover); }
+.menu button:active { background: var(--press); }
 .menu button:disabled { opacity: .45; cursor: default; background: transparent; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .menu .label { color: var(--muted); font-size: 11px; padding: 4px 10px 2px; text-transform: uppercase; letter-spacing: .04em; }

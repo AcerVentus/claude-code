@@ -11,10 +11,10 @@ This folder is the source of that look:
 |---|---|
 | `suite.css` | Colours, sizes, the window layout and the common controls. Every app links it. |
 | `icons/build.mjs` | The icon recipe. One entry per app; run it to produce every icon file. |
-| `icons/<app>/` | The finished icons: `icon.svg`, `icon-small.svg`, and for shipping apps `icon.png`, `icon.icns` (macOS), `icon.ico` (Windows). |
+| `icons/<app>/` | The finished icons: `icon.svg`, `icon-small.svg`, `icon-windows.svg`, and for shipping apps `icon.png`, `icon.icns` (macOS), `icon.ico` (Windows). |
 | `icons/family.png` | The picture above. |
 
-InSys PDF Reader is the first app built on it. The tracker and the three
+InSys PDF Editor is the first app built on it. The tracker and the three
 "example" icons show how the recipe extends; they are proposals, not shipped.
 
 ## The icon family
@@ -28,7 +28,7 @@ Every InSys icon is built from the same four parts.
    page, a list, a grid. It is a solid shape, with details cut out in the tile's
    deep colour. No letters, no outlines.
 3. **The spark.** At most one small touch of highlighter yellow (`#ffc83d`)
-   marking the thing the app does: the highlighted line in PDF Reader, the
+   marking the thing the app does: the highlighted line in PDF Editor, the
    selected cell in a spreadsheet.
 4. **The shelf.** A short, soft white bar under the glyph. It is the same in
    every icon and is the family's signature: each app's object sits on the same
@@ -37,6 +37,13 @@ Every InSys icon is built from the same four parts.
 Sizes of 32 pixels and below use the *small* drawing: the tile fills the whole
 square and the glyph is simplified, so it stays readable in a taskbar or a tab.
 
+**Mac and Windows use different margins.** A Mac icon keeps empty space around
+the tile (the tile is 824 of 1024 pixels), because macOS expects it. Windows
+shows icons edge to edge, so the same drawing would look small beside other
+apps there. The Windows icon (`icon.ico`, drawn in `icon-windows.svg`) is the
+same drawing enlarged until the tile is 992 of 1024 pixels. `build.mjs` does
+this for every app, so never put a Mac-margin picture into an `.ico`.
+
 ### Colours
 
 Each app owns one colour pair. Pick a hue that is at least 40 degrees away from
@@ -44,7 +51,7 @@ every pair already taken.
 
 | App | Colour | Light | Deep |
 |---|---|---|---|
-| PDF Reader | Ember | `#f47a45` | `#cf3d18` |
+| PDF Editor | Ember | `#f47a45` | `#cf3d18` |
 | Tracker (the existing InSys) | Harbour | `#4a94ea` | `#1f5fb4` |
 | Writer (example) | Iris | `#7d86f5` | `#434bc6` |
 | Sheets (example) | Fern | `#3fb97a` | `#177a48` |
@@ -82,7 +89,7 @@ Every InSys app lays its window out the same way, top to bottom:
 ```
 
 - **App bar.** Starts with the app's small icon and its short name ("PDF
-  Reader"), then what you do to the whole file (Open, Save, Print, Undo, Redo),
+  Editor"), then what you do to the whole file (Open, Save, Print, Undo, Redo),
   then moving around in it. Search and menus sit at the right end.
 - **Tool strip.** Present only in apps that have tools. Tools on the left with
   a small label under each icon; the options of the tool in use on the right.
@@ -99,6 +106,11 @@ top, the main button at the bottom right in the app's colour, Cancel to its
 left. Messages that need no answer appear as a dark "toast" above the status
 bar and go away by themselves.
 
+Hover and press feedback is the same everywhere and lives in `suite.css`: only
+colours change, they ease over `--ease` (0.12 seconds), and nothing moves or
+changes size. Do not add hover effects that shift, grow or animate anything
+else; they flicker when the mouse sweeps across a bar.
+
 Light and dark themes are both required. "Match this computer" is the default.
 
 ## Using `suite.css` in an app
@@ -108,7 +120,7 @@ Light and dark themes are both required. "Match this computer" is the default.
 <link rel="stylesheet" href="styles.css">   <!-- the app's own -->
 <body class="ix-app">
   <header class="ix-top">
-    <div class="ix-bar"> <span class="ix-mark"><img src="icon-small.svg" alt=""><span>PDF Reader</span></span> ... </div>
+    <div class="ix-bar"> <span class="ix-mark"><img src="icon-small.svg" alt=""><span>PDF Editor</span></span> ... </div>
     <div class="ix-bar ix-strip"> ... </div>
   </header>
   <main class="ix-work">
@@ -137,7 +149,7 @@ Set the theme by putting `data-theme="light"` or `data-theme="dark"` on the
 Shared pieces an app gets from `suite.css`: bar buttons (`.tb`), tool buttons
 (`.tool`), separators (`.sep`), tabs (`.tabs`, `.tab`), menus (`.menu`), dialogs
 (`.backdrop`, `.dlg`, `.field`, `.radio`, `.seg`), the welcome card (`.card`),
-toasts (`.ix-toasts`, `.toast`) and the busy overlay (`.ix-busy`). PDF Reader's
+toasts (`.ix-toasts`, `.toast`) and the busy overlay (`.ix-busy`). PDF Editor's
 `app/js/ui.js` (dialogs, menus, toasts) and `app/js/icons.js` (line icons) are
 written to be copied into the next app as they are.
 
