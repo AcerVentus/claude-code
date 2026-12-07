@@ -1,0 +1,227 @@
+// Draws the "suite so far" overview: every InSys app with its icon, status, version and
+// a picture of its window, plus the plan for the single suite installer. Run:
+//
+//   node insys/design/overview/build.mjs --shots <folder> --out <folder>
+//
+// --shots  folder that holds the window pictures named in SUITE below (default: this folder)
+// --out    where suite-overview.png and suite-icon-family.png are written (default: this folder)
+//
+// Icons come from the shared recipe in ../icons/build.mjs, and versions are read from each
+// app's package.json, so the picture cannot drift from the apps. What an app's status is,
+// and the words under it, are kept in SUITE: update them when an app moves on.
+import { createRequire } from 'node:module';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { APPS, iconSvg } from '../icons/build.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+};
+const shots = arg('shots', here);
+const outDir = arg('out', here);
+const today = arg('date', new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }));
+
+/** state: built | building | logo. `shot` is a file under --shots. */
+const SUITE = [
+  {
+    id: 'pdf-editor', state: 'built', label: 'Built',
+    line: 'View, comment, edit, sign and reorganise PDFs.',
+    points: ['Tabs that detach into windows and join back', '28 included fonts plus the computer’s own', 'Forms, redaction, certificate signatures'],
+    shot: 'insys-pdf-reader/pdf-editor-1.2-tabs.png',
+  },
+  {
+    id: 'sheets', state: 'built', label: 'Built',
+    line: 'A spreadsheet that opens and saves Excel workbooks.',
+    points: ['406 Excel-compatible functions', 'Pivot tables and charts', 'Excel .xlsx and CSV files'],
+    shot: 'insys-sheets/sheet-light.png',
+  },
+  {
+    id: 'photo', state: 'built', label: 'Built',
+    line: 'A photo editor with layers.',
+    points: ['Layers, masks and 16 blend modes', 'Lasso, magic wand, curves, filters', 'Photoshop .psd, PNG, JPEG, WebP'],
+    shot: 'insys-photo/photo-window-light.png',
+  },
+  {
+    id: 'tracker', state: 'building', label: 'Being built now',
+    line: 'A new project and task tracker: tasks, boards, lists, Gantt, calendar and reports.',
+    note: 'The icon shown is the proposed one in Harbour blue. The final logo comes with the app.',
+  },
+  {
+    id: 'video', state: 'logo', label: 'Logo only',
+    line: 'A video editor for cutting and colour grading. The app is not started and waits for your go-ahead.',
+    note: 'Logo and Lagoon teal are proposed, not yet reviewed.',
+  },
+];
+const IDEAS = ['writer', 'slides']; // colours held for apps nobody has asked for yet
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const icon = (id, size) => iconSvg(APPS[id]).replace('width="1024" height="1024"', `width="${size}" height="${size}"`);
+const shortName = (id) => APPS[id].name.replace(/^InSys /, '').replace(/ \(example\)$/, '');
+function version(id) {
+  const pkg = join(here, '..', '..', id, 'package.json');
+  if (!existsSync(pkg)) return null;
+  return JSON.parse(readFileSync(pkg, 'utf8')).version.split('.').slice(0, 2).join('.');
+}
+function picture(file) {
+  const path = join(shots, file);
+  if (!existsSync(path)) throw new Error(`window picture not found: ${path}`);
+  return `data:image/png;base64,${readFileSync(path).toString('base64')}`;
+}
+
+const built = SUITE.filter((a) => a.state === 'built');
+const coming = SUITE.filter((a) => a.state !== 'built');
+const count = (state) => SUITE.filter((a) => a.state === state).length;
+const pill = (a) => `<span class="pill ${a.state}">${esc(a.label)}</span>`;
+
+const css = `
+  *{box-sizing:border-box}
+  body{margin:0;background:#f4f4f1;color:#0b0b0b;font:16px/1.45 Inter,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  main{width:1760px;padding:72px 80px 64px}
+  h1,h2,h3,p,figure,ol{margin:0}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:40px}
+  .eyebrow{font-size:14px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#6f6d68}
+  h1{font:700 68px/1.02 "Inter Display",Inter,sans-serif;letter-spacing:-.025em;margin-top:14px}
+  .lede{font-size:21px;color:#52514e;margin-top:18px;max-width:820px}
+  .tally{display:flex;gap:36px;text-align:right}
+  .tally b{display:block;font:700 44px/1 "Inter Display",Inter,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .tally span{font-size:14px;color:#6f6d68}
+  h2{font-size:14px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#6f6d68;margin:64px 0 22px;display:flex;align-items:center;gap:18px}
+  h2::after{content:"";flex:1;height:1px;background:#d6d5cd}
+
+  .family{display:grid;grid-template-columns:repeat(5,1fr);background:#fff;border:1px solid #e1e0d9;border-radius:24px;padding:36px 16px 34px;margin-top:56px}
+  .family figure{text-align:center}
+  .family svg{display:block;margin:0 auto}
+  .family b{display:block;font-size:20px;font-weight:650;margin-top:6px}
+  .family .meta{font-size:14px;color:#6f6d68;margin:3px 0 12px;font-variant-numeric:tabular-nums}
+  .family figure.soft svg{opacity:.9}
+
+  .pill{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;padding:5px 12px 5px 10px;border-radius:99px;white-space:nowrap}
+  .pill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+  .pill.built{background:#e2f3e2;color:#156a15}
+  .pill.building{background:#fdf1d2;color:#7a5800}
+  .pill.logo{background:#eceae4;color:#52514e}
+  .pill.logo::before{background:none;box-shadow:inset 0 0 0 2px currentColor}
+
+  .built-row{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+  .card{background:#fff;border:1px solid #e1e0d9;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
+  .shot{aspect-ratio:16/10;background:#e6e5e0;border-bottom:1px solid #e1e0d9;overflow:hidden}
+  .shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:left top}
+  .body{padding:22px 26px 26px}
+  .head{display:flex;align-items:center;gap:12px}
+  .head svg{flex:none;margin:-8px -4px -8px -10px}
+  .head h3{font-size:23px;font-weight:650;letter-spacing:-.01em;flex:1}
+  .ver{font-size:14px;font-weight:600;color:#52514e;font-variant-numeric:tabular-nums;border:1px solid #d6d5cd;border-radius:7px;padding:2px 8px}
+  .body p{margin-top:12px;font-size:17px;color:#0b0b0b}
+  .body ul{margin:12px 0 0;padding:0;list-style:none;color:#52514e;font-size:15px}
+  .body li{padding:5px 0 5px 20px;position:relative;border-top:1px solid #efeee9}
+  .body li::before{content:"";position:absolute;left:2px;top:13px;width:7px;height:7px;border-radius:2px;background:var(--c)}
+
+  .coming-row{display:grid;grid-template-columns:repeat(2,1fr);gap:28px}
+  .coming{background:#fff;border:1px solid #e1e0d9;border-radius:20px;padding:22px 28px 24px 18px;display:flex;gap:14px;align-items:flex-start}
+  .coming svg{flex:none;margin-top:-6px}
+  .coming h3{font-size:23px;font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;gap:12px}
+  .coming p{font-size:17px;margin-top:8px}
+  .coming small{display:block;font-size:14px;color:#6f6d68;margin-top:8px}
+  .ideas{display:flex;align-items:center;gap:10px;margin-top:20px;font-size:15px;color:#6f6d68}
+  .ideas svg{flex:none;margin:-6px -2px}
+  .ideas b{color:#52514e;font-weight:600;margin-right:14px}
+
+  .plan{background:#141413;color:#f0efec;border-radius:24px;padding:40px 44px 42px;display:grid;grid-template-columns:520px 1fr;gap:56px;align-items:center}
+  .plan .eyebrow{color:#9b9992}
+  .plan h3{font:700 36px/1.1 "Inter Display",Inter,sans-serif;letter-spacing:-.02em;margin-top:12px}
+  .plan p{color:#c3c2b7;font-size:17px;margin-top:14px}
+  .pack{margin-top:28px;background:#222221;border:1px solid #383835;border-radius:16px;padding:18px 20px 16px}
+  .pack .row{display:flex;gap:2px;margin:0 -8px}
+  .pack svg{flex:none}
+  .pack .cap{display:flex;justify-content:space-between;font-size:14px;color:#9b9992;margin-top:8px;padding-top:12px;border-top:1px solid #383835}
+  .pack .cap b{color:#f0efec;font-weight:600}
+  .plan ol{list-style:none;padding:0;counter-reset:n;display:grid;grid-template-columns:1fr 1fr;gap:26px 44px}
+  .plan li{counter-increment:n;padding-left:46px;position:relative;font-size:16px;color:#c3c2b7}
+  .plan li::before{content:counter(n);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:#ffc83d;color:#141413;font-weight:700;font-size:15px;display:grid;place-items:center}
+  .plan li b{display:block;color:#f0efec;font-size:18px;font-weight:650;margin-bottom:3px}
+  footer{margin-top:28px;font-size:14px;color:#6f6d68;display:flex;justify-content:space-between}
+`;
+
+const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
+  <header>
+    <div>
+      <div class="eyebrow">InSys Office Suite</div>
+      <h1>The suite so far</h1>
+      <p class="lede">One family of office apps for Mac and Windows, heading for a single installer.</p>
+    </div>
+    <div class="tally">
+      <div><b>${count('built')}</b><span>apps built</span></div>
+      <div><b>${count('building')}</b><span>being built</span></div>
+      <div><b>${count('logo')}</b><span>logo only</span></div>
+    </div>
+  </header>
+
+  <section class="family">
+    ${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, 232)}
+      <b>${esc(APPS[a.id].name)}</b>
+      <div class="meta">${version(a.id) ? `Version ${version(a.id)}` : 'No version yet'} · ${esc(APPS[a.id].colour)}</div>
+      ${pill(a)}</figure>`).join('')}
+  </section>
+
+  <h2>Built and running</h2>
+  <section class="built-row">
+    ${built.map((a) => `<article class="card" style="--c:${APPS[a.id].deep}">
+      <div class="shot"><img src="${picture(a.shot)}" alt=""></div>
+      <div class="body">
+        <div class="head">${icon(a.id, 56)}<h3>${esc(APPS[a.id].name)}</h3><span class="ver">${version(a.id)}</span></div>
+        <p>${esc(a.line)}</p>
+        <ul>${a.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+      </div></article>`).join('')}
+  </section>
+
+  <h2>On the way</h2>
+  <section class="coming-row">
+    ${coming.map((a) => `<article class="coming">${icon(a.id, 96)}<div>
+      <h3>${esc(APPS[a.id].name)} ${pill(a)}</h3>
+      <p>${esc(a.line)}</p><small>${esc(a.note)}</small></div></article>`).join('')}
+  </section>
+  <div class="ideas"><b>Colours held, apps not asked for yet</b>${IDEAS.map((id) => `${icon(id, 40)}<span>${esc(shortName(id))} · ${esc(APPS[id].colour)}</span>`).join('<span>&nbsp;&nbsp;</span>')}</div>
+
+  <h2>Where it is heading</h2>
+  <section class="plan">
+    <div>
+      <div class="eyebrow">Plan, not built yet</div>
+      <h3>One installer for the whole suite</h3>
+      <p>When every app is built, InSys ships as one download for Mac and one for Windows.</p>
+      <div class="pack">
+        <div class="row">${SUITE.map((a) => icon(a.id, 84)).join('')}</div>
+        <div class="cap"><b>InSys Suite</b><span>one .dmg · one .exe</span></div>
+      </div>
+    </div>
+    <ol>
+      <li><b>One package, one engine</b>All the apps share a single copy of the app engine, so the suite is one download and not five full-size ones.</li>
+      <li><b>A home window</b>InSys opens on a launcher showing the family. Each app still has its own icon in the Dock, the taskbar and the Start menu.</li>
+      <li><b>Files open in the right app</b>The installer registers each file type once: PDFs, workbooks, pictures, projects.</li>
+      <li><b>One version, one update</b>The suite carries a single version number and updates as a whole. Signing for Mac and Windows comes at this step.</li>
+    </ol>
+  </section>
+  <footer><span>${esc(today)}</span><span>Icons from insys/design/icons/build.mjs · versions from each app’s package.json</span></footer>
+</main>`;
+
+const familyHtml = `<!doctype html><meta charset="utf-8"><style>${css}
+  main{padding:48px 56px}.family{margin-top:0}</style><main>
+  <section class="family">${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, 232)}
+    <b>${esc(APPS[a.id].name)}</b>
+    <div class="meta">${version(a.id) ? `Version ${version(a.id)}` : 'No version yet'} · ${esc(APPS[a.id].colour)} ${APPS[a.id].light}</div>
+    ${pill(a)}</figure>`).join('')}</section></main>`;
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const browser = await chromium.launch();
+const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 1760, height: 1000 } });
+mkdirSync(outDir, { recursive: true });
+for (const [name, doc] of [['suite-overview.png', html], ['suite-icon-family.png', familyHtml]]) {
+  await page.setContent(doc, { waitUntil: 'load' });
+  await page.evaluate(() => document.fonts.ready);
+  writeFileSync(join(outDir, name), await page.locator('main').screenshot({ type: 'png' }));
+}
+await browser.close();
+console.log('overview written to', outDir);

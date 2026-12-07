@@ -13,6 +13,7 @@ This folder is the source of that look:
 | `icons/build.mjs` | The icon recipe. One entry per app; run it to produce every icon file. |
 | `icons/<app>/` | The finished icons: `icon.svg`, `icon-small.svg`, `icon-windows.svg`, and for shipping apps `icon.png`, `icon.icns` (macOS), `icon.ico` (Windows). |
 | `icons/family.png` | The picture above. |
+| `overview/build.mjs` | Draws the "suite so far" picture: every app's icon, status, version and window, and the plan for the single suite installer. Statuses and wording live in its `SUITE` list. Run `node insys/design/overview/build.mjs --shots <folder of window pictures> --out <folder>`. |
 
 InSys PDF Editor is the first app built on it. The tracker and the three
 "example" icons show how the recipe extends; they are proposals, not shipped.
