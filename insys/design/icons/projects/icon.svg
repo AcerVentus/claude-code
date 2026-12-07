@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="gf0628fa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0628f"/><stop offset="1" stop-color="#b61f57"/></linearGradient>
+    <linearGradient id="hf0628fa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#gf0628fa)"/>
+  <rect x="106" y="106" width="812" height="812" rx="180" fill="none" stroke="url(#hf0628fa)" stroke-width="12"/>
+  <g>
+      <path d="M352 300v98h60M442 416v98h40M532 570v54h76" fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+      <rect x="312" y="236" width="250" height="92" rx="26" fill="#fff"/>
+      <rect x="402" y="352" width="270" height="92" rx="26" fill="#fff"/>
+      <rect x="492" y="468" width="140" height="92" rx="26" fill="#fff" opacity=".6"/>
+      <path d="M664 578l46 46-46 46-46-46z" fill="#ffc83d" stroke="#ffc83d" stroke-width="12" stroke-linejoin="round"/>
+  </g>
+  <rect x="352" y="724" width="320" height="34" rx="17" fill="#fff" opacity=".62"/>
+</svg>

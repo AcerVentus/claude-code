@@ -59,6 +59,11 @@ const SUITE = [
     line: 'Presentations. Part of the family and built later on; the app is not started.',
     note: 'Logo and Saffron are proposed, not yet reviewed.',
   },
+  {
+    id: 'projects', state: 'planned', label: 'Planned',
+    line: 'Full project scheduling: Gantt charts, dependencies, critical path, resources and baselines. Built later on; the app is not started.',
+    note: 'Logo and Cerise are proposed, not yet reviewed.',
+  },
 ];
 const IDEAS = ['writer']; // colours held for apps nobody has asked for yet
 
@@ -99,7 +104,7 @@ const css = `
   .family{display:grid;grid-template-columns:repeat(${SUITE.length},1fr);background:#fff;border:1px solid #e1e0d9;border-radius:24px;padding:36px 16px 34px;margin-top:56px}
   .family figure{text-align:center}
   .family svg{display:block;margin:0 auto}
-  .family b{display:block;font-size:20px;font-weight:650;margin-top:6px}
+  .family b{display:block;font-size:${SUITE.length > 6 ? 19 : 20}px;font-weight:650;margin-top:6px}
   .family .meta{font-size:14px;color:#6f6d68;margin:3px 0 12px;font-variant-numeric:tabular-nums}
   .family figure.soft svg{opacity:.9}
 
@@ -124,7 +129,7 @@ const css = `
   .body li{padding:5px 0 5px 20px;position:relative;border-top:1px solid #efeee9}
   .body li::before{content:"";position:absolute;left:2px;top:13px;width:7px;height:7px;border-radius:2px;background:var(--c)}
 
-  .coming-row{display:grid;grid-template-columns:repeat(${coming.length},1fr);gap:28px}
+  .coming-row{display:grid;grid-template-columns:repeat(${coming.length > 3 ? 2 : coming.length},1fr);gap:28px}
   .coming{background:#fff;border:1px solid #e1e0d9;border-radius:20px;padding:22px 26px 24px 16px;display:flex;gap:10px;align-items:flex-start}
   .coming svg{flex:none;margin-top:-6px}
   .coming h3{font-size:23px;font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
@@ -165,7 +170,7 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
   </header>
 
   <section class="family">
-    ${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, SUITE.length > 5 ? 208 : 232)}
+    ${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, SUITE.length > 6 ? 196 : SUITE.length > 5 ? 208 : 232)}
       <b>${esc(APPS[a.id].name)}</b>
       <div class="meta">${version(a.id) ? `Version ${version(a.id)}` : 'No version yet'} · ${esc(APPS[a.id].colour)}</div>
       ${pill(a)}</figure>`).join('')}
@@ -213,7 +218,7 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
 
 const familyHtml = `<!doctype html><meta charset="utf-8"><style>${css}
   main{padding:48px 56px}.family{margin-top:0}</style><main>
-  <section class="family">${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, SUITE.length > 5 ? 208 : 232)}
+  <section class="family">${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, SUITE.length > 6 ? 196 : SUITE.length > 5 ? 208 : 232)}
     <b>${esc(APPS[a.id].name)}</b>
     <div class="meta">${version(a.id) ? `Version ${version(a.id)}` : 'No version yet'} · ${esc(APPS[a.id].colour)} ${APPS[a.id].light}</div>
     ${pill(a)}</figure>`).join('')}</section></main>`;

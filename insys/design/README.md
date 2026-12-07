@@ -62,6 +62,7 @@ the eye than teal does and carries a white glyph poorly.)
 | InSys Photo | Orchid | `#d768dc` | `#8f239c` |
 | InSys Video (logo only, app not built) | Lagoon | `#2ec4c6` | `#0b7a82` |
 | InSys Slides (planned, app not built) | Saffron | `#f3ac3a` | `#c9730b` |
+| InSys Projects (planned, app not built) | Cerise | `#f0628f` | `#b61f57` |
 
 ### Adding an icon for a new app
 

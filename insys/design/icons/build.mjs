@@ -106,6 +106,20 @@ export const APPS = {
       <rect x="536" y="322" width="56" height="184" rx="10" fill="${c}" opacity=".55"/>
       <path d="M512 562v52M440 656l72-42 72 42" fill="none" stroke="#fff" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>`,
   },
+  projects: {
+    name: 'InSys Projects', colour: 'Cerise', light: '#f0628f', deep: '#b61f57', status: 'proposed logo, app planned and not built yet',
+    glyph: () => `
+      <path d="M352 300v98h60M442 416v98h40M532 570v54h76" fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+      <rect x="312" y="236" width="250" height="92" rx="26" fill="#fff"/>
+      <rect x="402" y="352" width="270" height="92" rx="26" fill="#fff"/>
+      <rect x="492" y="468" width="140" height="92" rx="26" fill="#fff" opacity=".6"/>
+      <path d="M664 578l46 46-46 46-46-46z" fill="#ffc83d" stroke="#ffc83d" stroke-width="12" stroke-linejoin="round"/>`,
+    small: () => `
+      <rect x="150" y="170" width="460" height="170" rx="52" fill="#fff"/>
+      <rect x="350" y="427" width="524" height="170" rx="52" fill="#fff"/>
+      <rect x="150" y="684" width="360" height="170" rx="52" fill="#fff" opacity=".6"/>
+      <path d="M720 664l105 105-105 105-105-105z" fill="#ffc83d" stroke="#ffc83d" stroke-width="28" stroke-linejoin="round"/>`,
+  },
 };
 
 /**
