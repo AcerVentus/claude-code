@@ -24,7 +24,7 @@ const shots = arg('shots', here);
 const outDir = arg('out', here);
 const today = arg('date', new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }));
 
-/** state: built | building | logo. `shot` is a file under --shots. */
+/** state: built | building | logo | planned. `shot` is a file under --shots. */
 const SUITE = [
   {
     id: 'pdf-editor', state: 'built', label: 'Built',
@@ -54,8 +54,13 @@ const SUITE = [
     line: 'A video editor for cutting and colour grading. The app is not started and waits for your go-ahead.',
     note: 'Logo and Lagoon teal are proposed, not yet reviewed.',
   },
+  {
+    id: 'slides', state: 'planned', label: 'Planned',
+    line: 'Presentations. Part of the family and built later on; the app is not started.',
+    note: 'Logo and Saffron are proposed, not yet reviewed.',
+  },
 ];
-const IDEAS = ['writer', 'slides']; // colours held for apps nobody has asked for yet
+const IDEAS = ['writer']; // colours held for apps nobody has asked for yet
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const icon = (id, size) => iconSvg(APPS[id]).replace('width="1024" height="1024"', `width="${size}" height="${size}"`);
@@ -91,7 +96,7 @@ const css = `
   h2{font-size:14px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#6f6d68;margin:64px 0 22px;display:flex;align-items:center;gap:18px}
   h2::after{content:"";flex:1;height:1px;background:#d6d5cd}
 
-  .family{display:grid;grid-template-columns:repeat(5,1fr);background:#fff;border:1px solid #e1e0d9;border-radius:24px;padding:36px 16px 34px;margin-top:56px}
+  .family{display:grid;grid-template-columns:repeat(${SUITE.length},1fr);background:#fff;border:1px solid #e1e0d9;border-radius:24px;padding:36px 16px 34px;margin-top:56px}
   .family figure{text-align:center}
   .family svg{display:block;margin:0 auto}
   .family b{display:block;font-size:20px;font-weight:650;margin-top:6px}
@@ -102,8 +107,8 @@ const css = `
   .pill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
   .pill.built{background:#e2f3e2;color:#156a15}
   .pill.building{background:#fdf1d2;color:#7a5800}
-  .pill.logo{background:#eceae4;color:#52514e}
-  .pill.logo::before{background:none;box-shadow:inset 0 0 0 2px currentColor}
+  .pill.logo,.pill.planned{background:#eceae4;color:#52514e}
+  .pill.logo::before,.pill.planned::before{background:none;box-shadow:inset 0 0 0 2px currentColor}
 
   .built-row{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
   .card{background:#fff;border:1px solid #e1e0d9;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
@@ -119,10 +124,10 @@ const css = `
   .body li{padding:5px 0 5px 20px;position:relative;border-top:1px solid #efeee9}
   .body li::before{content:"";position:absolute;left:2px;top:13px;width:7px;height:7px;border-radius:2px;background:var(--c)}
 
-  .coming-row{display:grid;grid-template-columns:repeat(2,1fr);gap:28px}
-  .coming{background:#fff;border:1px solid #e1e0d9;border-radius:20px;padding:22px 28px 24px 18px;display:flex;gap:14px;align-items:flex-start}
+  .coming-row{display:grid;grid-template-columns:repeat(${coming.length},1fr);gap:28px}
+  .coming{background:#fff;border:1px solid #e1e0d9;border-radius:20px;padding:22px 26px 24px 16px;display:flex;gap:10px;align-items:flex-start}
   .coming svg{flex:none;margin-top:-6px}
-  .coming h3{font-size:23px;font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;gap:12px}
+  .coming h3{font-size:23px;font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
   .coming p{font-size:17px;margin-top:8px}
   .coming small{display:block;font-size:14px;color:#6f6d68;margin-top:8px}
   .ideas{display:flex;align-items:center;gap:10px;margin-top:20px;font-size:15px;color:#6f6d68}
@@ -155,12 +160,12 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
     <div class="tally">
       <div><b>${count('built')}</b><span>apps built</span></div>
       <div><b>${count('building')}</b><span>being built</span></div>
-      <div><b>${count('logo')}</b><span>logo only</span></div>
+      <div><b>${count('logo') + count('planned')}</b><span>still to start</span></div>
     </div>
   </header>
 
   <section class="family">
-    ${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, 232)}
+    ${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, SUITE.length > 5 ? 208 : 232)}
       <b>${esc(APPS[a.id].name)}</b>
       <div class="meta">${version(a.id) ? `Version ${version(a.id)}` : 'No version yet'} · ${esc(APPS[a.id].colour)}</div>
       ${pill(a)}</figure>`).join('')}
@@ -179,11 +184,11 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
 
   <h2>On the way</h2>
   <section class="coming-row">
-    ${coming.map((a) => `<article class="coming">${icon(a.id, 96)}<div>
+    ${coming.map((a) => `<article class="coming">${icon(a.id, 84)}<div>
       <h3>${esc(APPS[a.id].name)} ${pill(a)}</h3>
       <p>${esc(a.line)}</p><small>${esc(a.note)}</small></div></article>`).join('')}
   </section>
-  <div class="ideas"><b>Colours held, apps not asked for yet</b>${IDEAS.map((id) => `${icon(id, 40)}<span>${esc(shortName(id))} · ${esc(APPS[id].colour)}</span>`).join('<span>&nbsp;&nbsp;</span>')}</div>
+  <div class="ideas"><b>Colour held, app not asked for yet</b>${IDEAS.map((id) => `${icon(id, 40)}<span>${esc(shortName(id))} · ${esc(APPS[id].colour)}</span>`).join('<span>&nbsp;&nbsp;</span>')}</div>
 
   <h2>Where it is heading</h2>
   <section class="plan">
@@ -192,12 +197,12 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
       <h3>One installer for the whole suite</h3>
       <p>When every app is built, InSys ships as one download for Mac and one for Windows.</p>
       <div class="pack">
-        <div class="row">${SUITE.map((a) => icon(a.id, 84)).join('')}</div>
+        <div class="row">${SUITE.map((a) => icon(a.id, Math.min(84, Math.floor(490 / SUITE.length)))).join('')}</div>
         <div class="cap"><b>InSys Suite</b><span>one .dmg · one .exe</span></div>
       </div>
     </div>
     <ol>
-      <li><b>One package, one engine</b>All the apps share a single copy of the app engine, so the suite is one download and not five full-size ones.</li>
+      <li><b>One package, one engine</b>All the apps share a single copy of the app engine, so the suite is one download and not ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][SUITE.length] || SUITE.length} full-size ones.</li>
       <li><b>A home window</b>InSys opens on a launcher showing the family. Each app still has its own icon in the Dock, the taskbar and the Start menu.</li>
       <li><b>Files open in the right app</b>The installer registers each file type once: PDFs, workbooks, pictures, projects.</li>
       <li><b>One version, one update</b>The suite carries a single version number and updates as a whole. Signing for Mac and Windows comes at this step.</li>
@@ -208,7 +213,7 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
 
 const familyHtml = `<!doctype html><meta charset="utf-8"><style>${css}
   main{padding:48px 56px}.family{margin-top:0}</style><main>
-  <section class="family">${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, 232)}
+  <section class="family">${SUITE.map((a) => `<figure class="${a.state === 'built' ? '' : 'soft'}">${icon(a.id, SUITE.length > 5 ? 208 : 232)}
     <b>${esc(APPS[a.id].name)}</b>
     <div class="meta">${version(a.id) ? `Version ${version(a.id)}` : 'No version yet'} · ${esc(APPS[a.id].colour)} ${APPS[a.id].light}</div>
     ${pill(a)}</figure>`).join('')}</section></main>`;

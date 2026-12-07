@@ -97,7 +97,7 @@ export const APPS = {
       <rect x="544" y="650" width="64" height="200" rx="32" fill="#ffc83d"/>`,
   },
   slides: {
-    name: 'Slides (example)', colour: 'Saffron', light: '#f3ac3a', deep: '#c9730b', status: 'example of a future app',
+    name: 'InSys Slides', colour: 'Saffron', light: '#f3ac3a', deep: '#c9730b', status: 'proposed logo, app planned and not built yet',
     glyph: (c) => `
       <rect x="312" y="262" width="400" height="300" rx="32" fill="#fff"/>
       <rect x="376" y="430" width="56" height="76" rx="10" fill="${c}"/>
