@@ -45,14 +45,21 @@ export const APPS = {
       <circle cx="384" cy="600" r="22" fill="#ffc83d"/>`,
   },
   writer: {
-    name: 'Writer (example)', colour: 'Iris', light: '#7d86f5', deep: '#434bc6', status: 'example of a future app',
+    name: 'InSys Writer', colour: 'Iris', light: '#9180f5', deep: '#5540c6', status: 'proposed logo, app planned and not built yet',
     glyph: (c) => `
       <rect x="312" y="232" width="400" height="440" rx="32" fill="#fff"/>
-      <rect x="364" y="300" width="296" height="30" rx="15" fill="${c}"/>
-      <rect x="364" y="372" width="296" height="30" rx="15" fill="${c}" opacity=".55"/>
-      <rect x="364" y="444" width="296" height="30" rx="15" fill="${c}" opacity=".55"/>
-      <rect x="364" y="516" width="150" height="30" rx="15" fill="${c}" opacity=".55"/>
-      <rect x="536" y="500" width="14" height="62" rx="7" fill="#ffc83d"/>`,
+      <rect x="364" y="290" width="190" height="42" rx="21" fill="${c}"/>
+      <rect x="364" y="374" width="296" height="28" rx="14" fill="${c}" opacity=".5"/>
+      <rect x="364" y="438" width="296" height="28" rx="14" fill="${c}" opacity=".5"/>
+      <rect x="364" y="502" width="296" height="28" rx="14" fill="${c}" opacity=".5"/>
+      <rect x="364" y="566" width="132" height="28" rx="14" fill="${c}" opacity=".5"/>
+      <rect x="514" y="546" width="20" height="68" rx="10" fill="#ffc83d"/>`,
+    small: (c) => `
+      <rect x="212" y="150" width="600" height="660" rx="56" fill="#fff"/>
+      <rect x="296" y="250" width="290" height="84" rx="42" fill="${c}"/>
+      <rect x="296" y="420" width="432" height="60" rx="30" fill="${c}" opacity=".5"/>
+      <rect x="296" y="560" width="210" height="60" rx="30" fill="${c}" opacity=".5"/>
+      <rect x="548" y="520" width="52" height="140" rx="26" fill="#ffc83d"/>`,
   },
   sheets: {
     name: 'InSys Sheets', colour: 'Fern', light: '#3fb97a', deep: '#177a48', status: 'shipping',

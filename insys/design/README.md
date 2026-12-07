@@ -15,8 +15,9 @@ This folder is the source of that look:
 | `icons/family.png` | The picture above. |
 | `overview/build.mjs` | Draws the "suite so far" picture: every app's icon, status, version and window, and the plan for the single suite installer. Statuses and wording live in its `SUITE` list. Run `node insys/design/overview/build.mjs --shots <folder of window pictures> --out <folder>`. |
 
-InSys PDF Editor is the first app built on it. The tracker and the three
-"example" icons show how the recipe extends; they are proposals, not shipped.
+InSys PDF Editor is the first app built on it. Icons whose app is not built yet
+(their `status` in `build.mjs` is not `shipping`) are proposals: only their SVG
+drawings are written.
 
 ## The icon family
 
@@ -51,13 +52,15 @@ Each app owns one colour pair. Pick a hue as far as possible from every pair
 already taken, and at least 30 degrees away. (The rule was 40 degrees while the
 wheel had six colours. Lagoon, the seventh, sits about 30 degrees from Fern and
 from Harbour: the only gap of 40 left was lime, which looks closer to Fern to
-the eye than teal does and carries a white glyph poorly.)
+the eye than teal does and carries a white glyph poorly. Iris was first drawn
+at hue 236, only 24 degrees from Harbour; when Writer became a real app it was
+moved to hue 249, which is 37 degrees from Harbour and 48 from Orchid.)
 
 | App | Colour | Light | Deep |
 |---|---|---|---|
 | PDF Editor | Ember | `#f47a45` | `#cf3d18` |
 | Tracker (the existing InSys) | Harbour | `#4a94ea` | `#1f5fb4` |
-| Writer (example) | Iris | `#7d86f5` | `#434bc6` |
+| InSys Writer (planned, app not built) | Iris | `#9180f5` | `#5540c6` |
 | InSys Sheets | Fern | `#3fb97a` | `#177a48` |
 | InSys Photo | Orchid | `#d768dc` | `#8f239c` |
 | InSys Video (logo only, app not built) | Lagoon | `#2ec4c6` | `#0b7a82` |
