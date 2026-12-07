@@ -33,7 +33,7 @@ export const APPS = {
       <rect x="340" y="590" width="220" height="64" rx="32" fill="${c}"/>`,
   },
   tracker: {
-    name: 'InSys Tracker', colour: 'Harbour', light: '#4a94ea', deep: '#1f5fb4', status: 'proposed restyle of the existing InSys icon',
+    name: 'InSys Tracker', colour: 'Iris', light: '#9180f5', deep: '#5540c6', status: 'proposed logo, app being built',
     glyph: (c) => `
       <rect x="312" y="252" width="400" height="104" rx="26" fill="#fff"/>
       <rect x="312" y="400" width="400" height="104" rx="26" fill="#fff"/>
@@ -45,7 +45,7 @@ export const APPS = {
       <circle cx="384" cy="600" r="22" fill="#ffc83d"/>`,
   },
   writer: {
-    name: 'InSys Writer', colour: 'Iris', light: '#9180f5', deep: '#5540c6', status: 'proposed logo, app planned and not built yet',
+    name: 'InSys Writer', colour: 'Harbour', light: '#4a94ea', deep: '#1f5fb4', status: 'proposed logo, app planned and not built yet',
     glyph: (c) => `
       <rect x="312" y="232" width="400" height="440" rx="32" fill="#fff"/>
       <rect x="364" y="290" width="190" height="42" rx="21" fill="${c}"/>

@@ -47,12 +47,12 @@ const SUITE = [
   {
     id: 'tracker', state: 'building', label: 'Being built now',
     line: 'A new project and task tracker: lists, boards, a Gantt timeline, calendar, sprints, workload and reports.',
-    note: 'The icon shown is the proposed one in Harbour blue. The final logo comes with the app.',
+    note: 'The icon shown is the proposed one in Iris violet. The final logo comes with the app.',
   },
   {
     id: 'writer', state: 'planned', label: 'Planned',
     line: 'A word processor for letters, reports and long documents. Built later on; the app is not started.',
-    note: 'Logo and Iris are proposed, not yet reviewed.',
+    note: 'Logo is proposed, not yet reviewed.',
   },
   {
     id: 'slides', state: 'planned', label: 'Planned',
