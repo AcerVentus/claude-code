@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { exportDocx } from '../app/js/core/docx-export.js';
 import { importDocx } from '../app/js/core/docx-import.js';
 import { emptyDoc, para, text, plainText } from '../app/js/core/model.js';
@@ -23,7 +24,7 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'insys-writer-desktop-')));
 const home = path.join(tmp, 'home');           // the app keeps its settings and recovery copies under here
 const profile = path.join(tmp, 'profile');
-let app, page, proc;
+let app, page, proc, mainPid;
 // On Linux the app needs a display; run under xvfb-run on a machine without one.
 const skip = process.platform === 'linux' && !process.env.DISPLAY ? 'no display (use: xvfb-run -a npm test)' : false;
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -36,6 +37,9 @@ async function start(...files) {
     ? { executablePath: exe, args: ['--no-sandbox', `--user-data-dir=${profile}`, ...files], env }
     : { executablePath: require('electron'), args: [root, '--no-sandbox', `--user-data-dir=${profile}`, ...files], cwd: root, env });
   proc = app.process();
+  // On Windows the test tool starts the app through a command shell, so the process it
+  // hands back is the shell. This is the app's own main process.
+  mainPid = await app.evaluate(() => process.pid);
   page = await app.firstWindow();
   page.setDefaultTimeout(20000);
   await page.waitForSelector('body[data-ready="1"]');
@@ -82,10 +86,19 @@ before(async () => {
 async function stop() {
   if (!app) return;
   await Promise.race([app.close().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
-  try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+  killAll();
   app = null;
 }
-after(async () => { await stop(); fs.rmSync(tmp, { recursive: true, force: true }); });
+/** Make sure nothing of the app is left running: the process the test tool started and everything under it. */
+function killAll() {
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+  else try { proc.kill('SIGKILL'); } catch { /* already gone */ }
+}
+after(async () => {
+  await stop();
+  // Windows lets go of an app's files a moment after the app has gone
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+});
 
 test('the desktop app starts on its first screen, sandboxed, and reports its version', opts, async () => {
   assert.equal(await page.isVisible('#welcome'), true);
@@ -248,11 +261,11 @@ test('after a crash, a document with unsaved changes is brought back', opts, asy
   assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.docx')).length, 1);
   assert.deepEqual(onDisk(letter), ['Dear Sam,', 'Thank you for the book. PS: see you soon.'], 'the file itself is untouched');
   // the app dies without a chance to ask anything
-  proc.kill('SIGKILL');
+  process.kill(mainPid, 'SIGKILL');
   await new Promise((r) => setTimeout(r, 1500));
   // The system can take a moment to let go of the killed app (it allows one copy
   // of the app at a time), so a start that fails is tried once more.
-  try { await start(); } catch { await new Promise((r) => setTimeout(r, 3000)); await start(); }
+  try { await start(); } catch { killAll(); await new Promise((r) => setTimeout(r, 3000)); await start(); }
   await page.waitForFunction(() => window.insys.app.docs.length === 1);
   await settle();
   assert.deepEqual(await texts(), ['Dear Sam,', 'Thank you for the book. PS: see you soon. Not saved yet.']);

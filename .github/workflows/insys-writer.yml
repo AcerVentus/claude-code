@@ -105,6 +105,7 @@ jobs:
       # Starts the real app on this operating system, writes and saves Word
       # files, exports a PDF, and brings a document back after a crash.
       - name: Test the desktop app on ${{ matrix.name }}
+        timeout-minutes: 10
         run: node --test tests/desktop.test.mjs
 
       # The Mac build is signed "ad hoc" (no certificate, no secrets). The
@@ -134,6 +135,7 @@ jobs:
       # packed for the installer. Runs after the upload so that the installer
       # can still be downloaded and tried when this step finds a problem.
       - name: Test the packaged app on ${{ matrix.name }}
+        timeout-minutes: 10
         run: node --test tests/desktop.test.mjs
         env:
           INSYS_APP_EXE: ${{ github.workspace }}/insys/writer/${{ matrix.packaged }}
