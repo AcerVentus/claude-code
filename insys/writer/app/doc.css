@@ -1,0 +1,173 @@
+/*
+ * How a document is drawn: the pages on screen, lists, tables, pictures, review marks,
+ * and the same document on paper and in a PDF. The colours of the text come from the
+ * document itself (js/core/css.js builds that part); the page stays white in both
+ * the light and the dark theme, as paper does.
+ */
+
+/* ---- the page ------------------------------------------------------------------- */
+.pmdoc { --gap: 18px; --doc-accent: #1f5fb4; position: relative; color: #000; color-scheme: light; text-align: left; --lr: 1.15; --lm: 1; }
+.pmdoc.pages { zoom: var(--zoom, 1); padding: 20px 28px 48px; width: max-content; min-width: 100%; box-sizing: border-box; }
+.pmdoc .ProseMirror { outline: none; white-space: pre-wrap; overflow-wrap: break-word; font-variant-ligatures: none; font-kerning: normal; }
+:where(.pmdoc) p { margin: 0; padding: 0; orphans: 2; widows: 2; }
+.pmdoc p { white-space: pre-wrap; overflow-wrap: break-word; }
+.pmdoc .sec { position: relative; width: var(--pw); margin: 0 auto var(--gap); }
+.pmdoc .sec:last-child { margin-bottom: 0; }
+.pmdoc .sheets { position: absolute; inset: 0; z-index: 0; pointer-events: none; user-select: none; }
+.pmdoc .sheet { position: absolute; left: 0; top: calc(var(--i) * (var(--ph) + var(--gap))); width: var(--pw); height: var(--ph); background: #fff; box-shadow: 0 0 0 1px rgba(11, 11, 11, .08), 0 2px 10px rgba(11, 11, 11, .14); overflow: hidden; }
+.pmdoc .flow {
+  position: relative; z-index: 1; box-sizing: border-box; min-height: var(--ph);
+  padding: var(--mt) var(--mr) var(--mb) var(--ml);
+  columns: var(--cols, 1); column-gap: var(--colgap, 48px); column-fill: auto;
+  column-height: calc(var(--ph) - var(--mt) - var(--mb)); column-wrap: wrap;
+  row-gap: calc(var(--mb) + var(--gap) + var(--mt));
+}
+.pmdoc .sec.colsep .flow { column-rule: 0.75pt solid #000; }
+
+/* headers and footers, drawn on each sheet */
+.pmdoc .hf { position: absolute; left: var(--ml); right: var(--mr); }
+.pmdoc .hdr { top: var(--hd); }
+.pmdoc .ftr { bottom: var(--fd); }
+.pmdoc .hf.editing { visibility: hidden; }
+.pmdoc .pgborder { position: absolute; inset: 24pt; pointer-events: none; }
+.pmdoc .watermark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap; font-family: Arimo, Arial, sans-serif; font-weight: bold; opacity: .5; line-height: 1; }
+.pmdoc .watermark.diag { transform: translate(-50%, -50%) rotate(-45deg); }
+
+/* breaks */
+.pmdoc .pb { height: 0; position: relative; break-after: var(--page-break, column); user-select: none; }
+.pmdoc .pb span { position: absolute; left: 0; right: 0; top: 2px; height: 14px; font: 10px/14px var(--font, sans-serif); color: #7b8794; text-align: center; letter-spacing: .04em; background: linear-gradient(#b6bfca, #b6bfca) no-repeat center / 100% 1px; cursor: default; }
+.pmdoc .pb span::first-line { background: #fff; }
+.pmdoc .pb.ProseMirror-selectednode span { color: var(--doc-accent); background-image: linear-gradient(var(--doc-accent), var(--doc-accent)); outline: none; }
+
+/* ---- lists ------------------------------------------------------------------------ */
+.pmdoc p.li { margin-left: var(--li); text-indent: calc(-1 * var(--lh)); }
+.pmdoc p.li::before { content: attr(data-marker); display: inline-block; min-width: var(--lh); text-indent: 0; white-space: pre; font-style: normal; text-decoration: none; text-transform: none; font-weight: var(--mw, inherit); color: var(--mc, inherit); }
+.pmdoc p.li.suff-space::before { min-width: 0; margin-right: .35em; }
+.pmdoc .ProseMirror p.li-check::before { cursor: pointer; }
+
+/* ---- tables ------------------------------------------------------------------------ */
+.pmdoc table { border-collapse: collapse; table-layout: fixed; margin: 0; text-indent: 0; max-width: none; }
+.pmdoc table:not([style*="width"]) { width: 100%; }
+.pmdoc td { vertical-align: top; box-sizing: border-box; position: relative; min-width: 12px; }
+.pmdoc td > p:last-child { margin-bottom: 0; }
+.pmdoc .selectedCell::after { content: ''; position: absolute; inset: 0; background: rgba(31, 95, 180, .18); pointer-events: none; z-index: 2; }
+.pmdoc .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: -1px; width: 3px; background: var(--doc-accent); pointer-events: none; z-index: 3; }
+.pmdoc .ProseMirror.resize-cursor { cursor: col-resize; }
+.pmdoc table.ProseMirror-selectednode { outline: 2px solid var(--doc-accent); outline-offset: 1px; }
+
+/* ---- pictures ------------------------------------------------------------------------ */
+.pmdoc .imgbox { display: inline-block; position: relative; line-height: 0; text-indent: 0; vertical-align: baseline; max-width: 100%; }
+.pmdoc .img { max-width: none; vertical-align: baseline; }
+.pmdoc .wrap-left { float: left; margin: 2pt 10pt 4pt 0; }
+.pmdoc .wrap-right { float: right; margin: 2pt 0 4pt 10pt; }
+.pmdoc .imgbox.sel, .pmdoc img.ProseMirror-selectednode { outline: 1.5px solid var(--doc-accent); }
+.pmdoc .imgh { position: absolute; width: 9px; height: 9px; background: #fff; border: 1.5px solid var(--doc-accent); border-radius: 50%; box-sizing: border-box; z-index: 4; }
+.pmdoc .imgh-nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.pmdoc .imgh-ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.pmdoc .imgh-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.pmdoc .imgh-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+
+/* ---- pieces of text ------------------------------------------------------------------ */
+.pmdoc .tab { white-space: pre; text-indent: 0; }
+.pmdoc .tab[data-w] { overflow: hidden; height: 1em; vertical-align: baseline; }
+.pmdoc .tab.ld-dot { border-bottom: 1.3px dotted currentColor; }
+.pmdoc .tab.ld-hyphen { border-bottom: 1.3px dashed currentColor; }
+.pmdoc .tab.ld-underscore, .pmdoc .tab.ld-heavy { border-bottom: 1.3px solid currentColor; }
+/* the window's own style sheet has a .field for dialogs: a field in a document is part of a line of text */
+.pmdoc .field { display: inline; margin: 0; gap: 0; position: static; border-radius: 2px; }
+.pmdoc .field > span { font-size: inherit; color: inherit; }
+.pmdoc .ProseMirror .field:hover, .pmdoc .field.ProseMirror-selectednode { background: #d9dde3; outline: none; }
+.pmdoc sup.note { vertical-align: super; font-size: .65em; line-height: 0; cursor: pointer; }
+.pmdoc sup.note::after { content: attr(data-n); }
+.pmdoc sup.note.ProseMirror-selectednode { background: #d9dde3; outline: none; }
+.pmdoc a.bookmark { display: none; }
+.pmdoc .hid { display: none; }
+.pmdoc a { cursor: text; }
+.pmdoc mark { color: inherit; }
+.pmdoc ins, .pmdoc del { text-decoration: none; }
+
+/* a list of contents */
+.pmdoc .toc { border-radius: 3px; text-indent: 0; }
+.pmdoc .toc.ProseMirror-selectednode { outline: 1.5px solid var(--doc-accent); outline-offset: 4px; }
+.pmdoc .toc-line { display: flex; align-items: baseline; text-indent: 0; }
+.pmdoc .toc-text { flex: 0 1 auto; min-width: 0; }
+.pmdoc .toc-dots { flex: 1 1 12px; min-width: 12px; margin: 0 4px; border-bottom: 1.3px dotted currentColor; position: relative; top: -3px; }
+.pmdoc .toc-page { flex: none; font-variant-numeric: tabular-nums; }
+.pmdoc .toc-empty { color: #7b8794; font-style: italic; }
+
+/* notes, listed after the text */
+.pmdoc .notes { margin-top: 18pt; text-indent: 0; user-select: none; }
+.pmdoc .notes-rule { width: 144pt; border-top: 0.75pt solid #000; margin-bottom: 4pt; }
+.pmdoc .notes-group + .notes-group { margin-top: 12pt; }
+.pmdoc .note-item { display: flex; gap: 3pt; cursor: pointer; border-radius: 3px; }
+.pmdoc .ProseMirror .note-item:hover { background: #eef2f7; }
+.pmdoc .note-num { font-size: .75em; line-height: 1.6; min-width: 9pt; }
+.pmdoc .note-body { flex: 1; min-width: 0; }
+
+/* ---- review ------------------------------------------------------------------------- */
+.pmdoc ins.trk { color: #18794e; text-decoration: underline; text-decoration-color: #18794e; }
+.pmdoc del.trk { color: #c22f2f; text-decoration: line-through; text-decoration-color: #c22f2f; }
+.pmdoc p:has(.trk), .pmdoc p[data-track] { position: relative; }
+.pmdoc p:has(.trk)::after, .pmdoc p[data-track]::after { content: ''; position: absolute; left: calc(-14px - var(--li, 0pt)); top: 0; bottom: 0; width: 2px; background: #c22f2f; }
+.pmdoc.view-final del.trk, .pmdoc.view-original ins.trk { display: none; }
+.pmdoc.view-final ins.trk, .pmdoc.view-original del.trk { color: inherit; text-decoration: inherit; }
+.pmdoc.view-final p::after, .pmdoc.view-original p::after { display: none; }
+.pmdoc.view-final p[data-track="del"], .pmdoc.view-final p[data-track="del"] + p,
+.pmdoc.view-original p[data-track="ins"], .pmdoc.view-original p[data-track="ins"] + p { display: inline; }
+.pmdoc .cmt { background: rgba(255, 205, 40, .34); border-bottom: 1.5px solid rgba(214, 158, 0, .8); }
+.pmdoc .cmt.active { background: rgba(255, 170, 20, .55); }
+.pmdoc.no-comments .cmt { background: none; border-bottom: 0; }
+.pmdoc .find-hit { background: #ffe680; color: #000; }
+.pmdoc .find-current { background: #ff9a3c; }
+
+/* formatting marks */
+.pmdoc.show-marks .ProseMirror p:not(:has(.trk)):not([data-track])::after { content: '¶'; color: #6d8fc4; font-weight: normal; font-style: normal; text-decoration: none; }
+.pmdoc.show-marks .ProseMirror .tab { background: linear-gradient(#6d8fc4, #6d8fc4) no-repeat left 55% / 100% 1px; background-clip: content-box; }
+.pmdoc.show-marks .hid { display: inline; text-decoration: underline dotted; color: #5b6b7d; }
+.pmdoc.show-marks a.bookmark { display: inline; }
+.pmdoc.show-marks a.bookmark::before { content: '⌈'; color: #6d8fc4; }
+
+/* ProseMirror's own cursors */
+.pmdoc .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
+.pmdoc .ProseMirror-gapcursor::after { content: ''; display: block; position: absolute; top: -2px; width: 20px; border-top: 1.5px solid #000; animation: pm-blink 1.1s steps(2, start) infinite; }
+.pmdoc .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+@keyframes pm-blink { to { visibility: hidden; } }
+.pmdoc .ProseMirror-hideselection *::selection { background: transparent; }
+.pmdoc .ProseMirror-hideselection { caret-color: transparent; }
+.pmdoc ::selection { background: rgba(31, 95, 180, .28); }
+
+/* ---- web layout (no pages) ------------------------------------------------------------- */
+.pmdoc.web { zoom: var(--zoom, 1); padding: 20px 28px 48px; }
+.pmdoc.web .sec { width: auto; max-width: 880px; margin: 0 auto; background: #fff; }
+.pmdoc.web .sec:first-child { border-radius: 4px 4px 0 0; }
+.pmdoc.web .flow { columns: auto; column-height: auto; column-wrap: nowrap; row-gap: 0; min-height: 0; padding: 12px 56px; }
+.pmdoc.web .sec:first-child .flow { padding-top: 48px; }
+.pmdoc.web .sec:last-child .flow { padding-bottom: 64px; min-height: 60vh; }
+.pmdoc.web .sheets { display: none; }
+
+/* ---- the small editor for a header, a footer or a note ---------------------------------- */
+.pmdoc.mini { zoom: var(--zoom, 1); }
+.pmdoc.mini .sec { width: auto; margin: 0; }
+.pmdoc.mini .flow { columns: auto; column-height: auto; column-wrap: nowrap; row-gap: 0; min-height: 0; padding: 0; }
+.pmdoc.mini .sheets { display: none; }
+
+/* ---- paper and PDF ------------------------------------------------------------------------ */
+@media print {
+  .pmdoc { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pmdoc.pages { zoom: 1; padding: 0; width: auto; min-width: 0; --gap: 0px; }
+  .pmdoc.pages .sec { margin: 0; break-before: page; }
+  .pmdoc.pages .sec:first-child { break-before: auto; }
+  .pmdoc.pages .flow { column-wrap: nowrap; column-height: auto; row-gap: 0; min-height: 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .pmdoc.pages .sec:not(.multi) .flow { columns: auto; --page-break: page; }
+  .pmdoc.pages .sheet { box-shadow: none; height: calc(var(--ph) - 1px); }
+  .pmdoc.pages .sheet:not([style*="background"]) { background: transparent; }
+  .pmdoc .pb span, .pmdoc .imgh, .pmdoc .column-resize-handle, .pmdoc .ProseMirror-gapcursor, .pmdoc .selectedCell::after { display: none !important; }
+  .pmdoc .cmt, .pmdoc .cmt.active { background: none; border-bottom: 0; }
+  .pmdoc .find-hit { background: none; }
+  .pmdoc .imgbox.sel, .pmdoc .ProseMirror-selectednode { outline: none !important; }
+  .pmdoc .hf.editing { visibility: visible; }
+  .pmdoc.show-marks .ProseMirror p::after { content: none !important; }
+  .pmdoc.web .sec { max-width: none; }
+  .pmdoc.web .flow { padding: 0; min-height: 0 !important; }
+  .pmdoc.web { padding: 0; zoom: 1; }
+}

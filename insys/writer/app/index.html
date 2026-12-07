@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InSys Writer</title>
+<link rel="icon" type="image/svg+xml" href="vendor/suite/icon-small.svg">
+<link rel="stylesheet" href="vendor/prosemirror.css">
+<link rel="stylesheet" href="vendor/suite/suite.css">
+<link rel="stylesheet" href="doc.css">
+<link rel="stylesheet" href="styles.css">
+<style id="printcss"></style>
+</head>
+<body class="ix-app no-doc">
+<div class="ix-doctabs" id="doctabs" hidden>
+  <div class="list" role="tablist" aria-label="Open documents"></div>
+  <button class="tb" id="tabNew" data-icon="plus" title="New document" aria-label="New document"></button>
+</div>
+<header id="topbar" class="ix-top">
+  <div class="ix-bar" id="mainbar">
+    <span class="ix-mark" title="InSys Writer"><img src="vendor/suite/icon-small.svg" alt=""><span>Writer</span></span>
+    <span class="sep"></span>
+    <button class="tb toggle" id="btnSide" data-icon="sidebar" title="Show or hide the side panel" aria-label="Side panel"></button>
+    <button class="tb" id="btnFile" title="New, open, save, export and print"><span>File</span><span class="car"></span></button>
+    <span class="sep"></span>
+    <button class="tb" id="btnUndo" data-icon="undo" title="Undo" aria-label="Undo" disabled></button>
+    <button class="tb" id="btnRedo" data-icon="redo" title="Redo" aria-label="Redo" disabled></button>
+    <button class="tb" id="btnSave" data-icon="save" title="Save" aria-label="Save" disabled></button>
+    <span class="sep"></span>
+    <div class="rtabs" id="rtabs" role="tablist" aria-label="Tools"></div>
+    <span class="grow"></span>
+    <button class="tb" id="btnFind" data-icon="search" title="Find" aria-label="Find"></button>
+    <button class="tb" id="btnReplace" data-icon="replace" title="Find and replace" aria-label="Find and replace"></button>
+    <span class="sep"></span>
+    <button class="tb" id="btnPrint" data-icon="print" title="Print" aria-label="Print"></button>
+    <button class="tb" id="btnPdf" data-icon="pdf" title="Export a PDF" aria-label="Export a PDF"></button>
+  </div>
+  <div class="ribbonwrap">
+    <div class="ix-bar ix-strip" id="ribbon" role="toolbar" aria-label="Tools"></div>
+    <button class="ribarrow" id="ribL" data-icon="prev" title="More tools" aria-label="Earlier tools" hidden></button>
+    <button class="ribarrow" id="ribR" data-icon="next" title="More tools" aria-label="More tools" hidden></button>
+  </div>
+</header>
+<div class="ix-work">
+  <aside class="ix-side" id="side" hidden aria-label="Side panel">
+    <div class="tabs" id="sideTabs" role="tablist"></div>
+    <div class="sidebody" id="sideBody"></div>
+  </aside>
+  <main class="ix-stage" id="stage">
+    <div id="findbar" role="search" hidden>
+      <div class="findrow">
+        <button class="tb mini toggle" id="findMore" data-icon="replace" title="Show or hide Replace" aria-label="Show or hide Replace"></button>
+        <input type="text" id="findText" placeholder="Find in the document" aria-label="Find" spellcheck="false" autocomplete="off">
+        <span id="findCount" aria-live="polite"></span>
+        <button class="tb mini toggle" id="findCase" title="Match capital and small letters" aria-label="Match case" aria-pressed="false">Aa</button>
+        <button class="tb mini toggle" id="findWord" title="Whole words only" aria-label="Whole words only" aria-pressed="false"><u>ab</u></button>
+        <button class="tb mini toggle" id="findRegex" title="Use a pattern (regular expression)" aria-label="Use a pattern" aria-pressed="false">.*</button>
+        <button class="tb mini" id="findPrev" data-icon="up" title="Previous (Shift+Enter)" aria-label="Previous"></button>
+        <button class="tb mini" id="findNext" data-icon="down" title="Next (Enter)" aria-label="Next"></button>
+        <button class="tb mini" id="findClose" data-icon="close" title="Close (Esc)" aria-label="Close find"></button>
+      </div>
+      <div class="findrow" id="replaceRow" hidden>
+        <span class="pad"></span>
+        <input type="text" id="replaceText" placeholder="Replace with" aria-label="Replace with" spellcheck="false" autocomplete="off">
+        <button class="tb" id="replaceOne">Replace</button>
+        <button class="tb" id="replaceAll">Replace all</button>
+      </div>
+    </div>
+    <div id="docs"></div>
+    <div id="welcome">
+      <div class="welcome">
+        <div class="hello">
+          <img src="vendor/suite/icon.svg" alt="" width="64" height="64">
+          <div>
+            <h1>InSys Writer</h1>
+            <p>Letters, reports and everything in between. Opens and saves Word documents.</p>
+          </div>
+        </div>
+        <div class="starts">
+          <button class="primary" id="wNew">Blank document</button>
+          <button id="wOpen">Open…</button>
+        </div>
+        <h2>Start from a template</h2>
+        <div class="tplgrid" id="wTemplates"></div>
+        <div id="wRecentBox" hidden>
+          <h2>Recent documents</h2>
+          <div id="wRecent" class="recent"></div>
+        </div>
+        <p class="hint">You can also drop a document anywhere in this window.</p>
+      </div>
+    </div>
+  </main>
+</div>
+<footer class="ix-status off" id="status">
+  <button class="st" id="stPage" title="Go to a page"></button>
+  <button class="st" id="stWords" title="Word count"></button>
+  <button class="st" id="stLang" title="Language of the document"></button>
+  <button class="st" id="stTrack" title="Turn tracking of changes on or off"></button>
+  <button class="st on" id="stLock" title="The document is locked. Click to unlock." hidden>Locked</button>
+  <span class="grow"></span>
+  <button class="st ico" id="stPages" data-icon="pagesview" title="Pages" aria-label="Pages"></button>
+  <button class="st ico" id="stWeb" data-icon="webview" title="Web layout" aria-label="Web layout"></button>
+  <button class="st ico" id="stFocus" data-icon="focus" title="Focus: hide the tools" aria-label="Focus"></button>
+  <button class="st ico" id="zoomOut" data-icon="minus" title="Zoom out" aria-label="Zoom out"></button>
+  <input type="range" id="zoomSlider" min="25" max="300" step="5" value="100" aria-label="Zoom">
+  <button class="st ico" id="zoomIn" data-icon="plus" title="Zoom in" aria-label="Zoom in"></button>
+  <button class="st" id="stZoom" title="Zoom"></button>
+</footer>
+<button id="focusExit" hidden title="Show the tools again (Esc)">Show tools</button>
+<div id="busy" class="ix-busy" hidden><div class="spinner"></div><div id="busyText">Working…</div></div>
+<div id="toasts" class="ix-toasts" aria-live="polite"></div>
+<div id="menus"></div>
+<div id="dialogs"></div>
+<input type="file" id="filePicker" hidden>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
