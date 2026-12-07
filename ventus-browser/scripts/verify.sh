@@ -31,7 +31,12 @@ echo "::group::Interface tests"
 python3 scripts/upstream.py fetch-binary --dest "$work/firefox"
 rm -rf "$work/overlay"
 python3 scripts/dev-overlay.py "$work/firefox/firefox" "$work/overlay"
-VENTUS_BINARY="$work/overlay/firefox" python3 -m unittest -v tests/test_ui.py
+# The tests that drag tabs need a screen. On a machine without one, borrow xvfb's.
+screen=()
+if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v xvfb-run >/dev/null; then
+  screen=(xvfb-run --auto-servernum --server-args="-screen 0 1600x1000x24")
+fi
+VENTUS_BINARY="$work/overlay/firefox" "${screen[@]}" python3 -m unittest -v tests/test_ui.py
 echo "::endgroup::"
 
 echo "::group::Firefox source"

@@ -44,6 +44,10 @@ pref("sidebar.visibility", "always-show");
 pref("browser.tabs.inTitlebar", 1);
 pref("browser.toolbars.bookmarks.visibility", "never");
 pref("browser.tabs.splitView.enabled", true);
+// Dragging a tab moves it. Firefox also turns two tabs into a group when one is held
+// over the other for a moment, which gets in the way of putting tabs in order in a
+// narrow list. Groups are still made from a tab's menu.
+pref("browser.tabs.dragDrop.createGroup.enabled", false);
 // Closing the last tab of a Space leaves an empty tab, not a closed window.
 pref("browser.tabs.closeWindowWithLastTab", false);
 // Come back to the same Spaces and tabs after a restart.

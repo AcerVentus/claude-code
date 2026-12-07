@@ -44,6 +44,9 @@ const ARCHIVE_CHOICES = [
 
 const IS_MAC = Services.appinfo.OS == "Darwin";
 
+// What Firefox puts in a drag for the tab (or tab group label) being dragged.
+const TAB_DROP_TYPE = "application/x-moz-tabbrowser-tab";
+
 const SIDEBAR_MAIN_CSS = `
   /* Ventus: Firefox's row of sidebar tools is replaced by the Library menu. */
   .buttons-wrapper,
@@ -94,6 +97,7 @@ export class VentusWindow {
     this._initCommandBar();
     this._initShortcuts();
     this._initTabs();
+    this._initTabDragging();
 
     this._observe(VentusSpaces.TOPIC_CHANGED, () => this._onSpacesChanged());
     this._observePref(PREF_COLLAPSED, () => this._applyCollapsed());
@@ -242,6 +246,8 @@ export class VentusWindow {
   }
 
   _buildHotzone() {
+    // The strip above the page, to move the window by. See ventus.css.
+    this._html("div", { id: "ventus-titlebar" }, this.doc.body);
     const hotzone = this._html("div", { id: "ventus-hotzone" }, this.doc.body);
     this._listen(hotzone, "mouseenter", () => this._setPeek(true));
     this._listen(this.win, "mousemove", event => this._onMouseMove(event));
@@ -331,6 +337,7 @@ export class VentusWindow {
     const { win, root } = this;
     const container = this.$("sidebar-container");
     const toolbox = this.$("navigator-toolbox");
+    let lastWidth = 0;
     const update = () => {
       if (this._destroyed) {
         return;
@@ -339,6 +346,13 @@ export class VentusWindow {
         const width = container.getBoundingClientRect().width;
         if (width > 0) {
           root.style.setProperty("--ventus-sidebar-width", `${width}px`);
+          // Firefox works out which toolbar buttons fit, and moves the rest into the
+          // "more tools" menu, when the window changes size. Here the toolbar is as
+          // wide as the sidebar, so it has to do the same when the sidebar does.
+          if (lastWidth && Math.abs(width - lastWidth) >= 1) {
+            win.dispatchEvent(new win.Event("resize"));
+          }
+          lastWidth = width;
         }
       }
       if (toolbox) {
@@ -587,6 +601,194 @@ export class VentusWindow {
     // Never leave a new tab among the pinned ones, where the divider would be wrong.
     if (onTop ? tab._tPos != start : tab._tPos < start) {
       this.gBrowser.moveTabTo(tab, { tabIndex: start });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Dragging tabs
+  // ---------------------------------------------------------------------------
+  //
+  // Firefox moves the tabs about while one is dragged, and its code for that takes
+  // the row with the New Tab button to be the last thing in the list. In Ventus the
+  // row sits between the tabs pinned in the Space and today's tabs. Left alone, a
+  // dragged tab is held above the row and a tab below it cannot be moved at all.
+  //
+  // Three things make the two agree:
+  //   - Firefox asks the row where it is to know how far down a tab may go. The row
+  //     answers with the end of the list.
+  //   - When a tab is lifted out of the list Firefox moves the row down to keep the
+  //     tabs after it in place. ventus.css undoes that when the lifted tab was below
+  //     the row to begin with.
+  //   - The row steps aside when a tab is dragged across it, and where the tab is
+  //     let go decides whether it is pinned in the Space: above the row it is, below
+  //     it is not.
+
+  _initTabDragging() {
+    const container = this.gBrowser.tabContainer;
+    const row = this.$("tabbrowser-arrowscrollbox-periphery");
+    if (!container || !row) {
+      return;
+    }
+    this._todayRow = row;
+    this._rowShift = 0;
+    this._drag = null;
+
+    let own = row;
+    let native = null;
+    while (own && !native) {
+      own = Object.getPrototypeOf(own);
+      native = own && Object.getOwnPropertyDescriptor(own, "screenY")?.get;
+    }
+    if (native) {
+      Object.defineProperty(row, "screenY", {
+        configurable: true,
+        get: () => Math.round(native.call(row) - this._rowShift + this._heightBelowRow()),
+      });
+      this._cleanup.push(() => delete row.screenY);
+    }
+
+    // Added after Firefox's own listeners on the same element, so these run once
+    // Firefox has dealt with the event.
+    this._listen(container, "dragover", event => this._onTabDragOver(event));
+    this._listen(container, "drop", () => this._onTabDrop());
+    this._listen(container, "dragend", () => this._onTabDragEnd());
+    this._cleanup.push(() => this._setRowShift(0));
+  }
+
+  /** The height of the row and of everything listed after it. */
+  _heightBelowRow() {
+    const utils = this.win.windowUtils;
+    let height = utils.getBoundsWithoutFlushing(this._todayRow).height;
+    for (const item of this._todayRow.parentNode.children) {
+      if (item == this._todayRow || item.hasAttribute("ventus-pinned")) {
+        continue;
+      }
+      // A tab group has no box of its own: its label and tabs are laid out in the list.
+      for (const box of item.localName == "tab-group" ? item.children : [item]) {
+        height += utils.getBoundsWithoutFlushing(box).height;
+      }
+    }
+    return height;
+  }
+
+  _setRowShift(shift) {
+    if (!this._todayRow || this._rowShift == shift) {
+      return;
+    }
+    this._rowShift = shift;
+    this._todayRow.style.translate = shift ? `0 ${shift}px` : "";
+  }
+
+  _onTabDragOver(event) {
+    let dragged = null;
+    try {
+      dragged = event.dataTransfer.mozGetDataAt(TAB_DROP_TYPE, 0);
+    } catch (error) {
+      // Not a tab.
+    }
+    const container = this.gBrowser.tabContainer;
+    // What Firefox lifted out of the list: the tab, or the box around a tab group's
+    // label or a split view.
+    const lifted =
+      dragged?.ownerDocument == this.doc
+        ? (dragged.closest?.("[dragtarget]") ?? dragged.splitview?.closest("[dragtarget]") ?? null)
+        : null;
+    if (!lifted || dragged.pinned || !this._todayRow.parentNode.contains(lifted)) {
+      // A Favorite, something from another window, or nothing Firefox is moving.
+      this._drag = null;
+      this._setRowShift(0);
+      return;
+    }
+    if (this._drag?.dragged != dragged) {
+      this._drag = { dragged, fromPinned: lifted.hasAttribute("ventus-pinned"), pinned: false, tabs: [] };
+    }
+    const drag = this._drag;
+    const rowBox = this._todayRow.getBoundingClientRect();
+    const rowMiddle = rowBox.top + rowBox.height / 2 - this._rowShift;
+    const box = lifted.getBoundingClientRect();
+    const above = box.top + box.height / 2 < rowMiddle;
+    // Only single tabs can be pinned in a Space, not groups or split views.
+    drag.tabs = [...container.querySelectorAll("#tabbrowser-arrowscrollbox > .tabbrowser-tab[dragtarget]")];
+    drag.pinned = above && drag.tabs.includes(lifted);
+    if (drag.fromPinned) {
+      this._setRowShift(above ? 0 : -box.height);
+    } else {
+      this._setRowShift(above ? box.height : 0);
+    }
+  }
+
+  _onTabDrop() {
+    const drag = this._drag;
+    this._drag = null;
+    if (!drag) {
+      this._setRowShift(0);
+      return;
+    }
+    const settle = () => {
+      if (this._destroyed) {
+        return;
+      }
+      this._setRowShift(0);
+      for (const tab of drag.tabs) {
+        if (tab.isConnected && !tab.closing && !tab.pinned) {
+          const pinned = drag.pinned && !tab.group && !tab.splitview;
+          tab.toggleAttribute("ventus-pinned", pinned);
+          this._setTabValue(tab, TAB_PINNED, pinned ? "1" : "");
+        }
+      }
+      this._tidyPinnedOrder();
+    };
+    // Firefox moves the tab at once, unless it first slides it back inside the list.
+    const sliding = drag.tabs.find(tab => tab.hasAttribute("tabdrop-samewindow"));
+    if (!sliding) {
+      settle();
+      return;
+    }
+    this._settling = true;
+    const observer = new this.win.MutationObserver(() => {
+      if (!sliding.hasAttribute("tabdrop-samewindow")) {
+        observer.disconnect();
+        this.win.setTimeout(() => {
+          this._settling = false;
+          settle();
+        }, 0);
+      }
+    });
+    observer.observe(sliding, { attributes: true, attributeFilter: ["tabdrop-samewindow"] });
+  }
+
+  _onTabDragEnd() {
+    // Let go outside the list, or cancelled.
+    if (!this._settling) {
+      this._drag = null;
+      this._setRowShift(0);
+    }
+  }
+
+  /**
+   * Put the tabs pinned in a Space back in front of the others in the tab order,
+   * keeping each kind in the order it has, so that the order on screen and the order
+   * of the tabs agree. A tab in a group or a split view cannot be pinned in a Space.
+   */
+  _tidyPinnedOrder() {
+    const { gBrowser } = this;
+    let boundary = -1;
+    for (const tab of [...gBrowser.tabs]) {
+      if (tab.pinned) {
+        continue;
+      }
+      if (tab.hasAttribute("ventus-pinned") && (tab.group || tab.splitview)) {
+        tab.removeAttribute("ventus-pinned");
+        this._setTabValue(tab, TAB_PINNED, "");
+      }
+      if (!tab.hasAttribute("ventus-pinned")) {
+        if (boundary < 0) {
+          boundary = tab._tPos;
+        }
+      } else if (boundary >= 0) {
+        gBrowser.moveTabTo(tab, { tabIndex: boundary, forceUngrouped: true });
+        boundary++;
+      }
     }
   }
 
@@ -955,6 +1157,18 @@ export class VentusWindow {
     item("Downloads", () => win.BrowserCommands.downloadsUI());
     item("Reopen Closed Tab", () => win.SessionWindowUI.undoCloseTab(win));
     this._xul("menuseparator", {}, popup);
+    // Firefox's Reader View: the page's text without the clutter around it.
+    const reader = item("Reader View", () => this.toggleReaderView());
+    reader.id = "ventus-reader-item";
+    this._listen(popup, "popupshowing", event => {
+      if (event.target != popup) {
+        return;
+      }
+      const { open, available } = this.readerView;
+      reader.setAttribute("label", open ? "Close Reader View" : "Reader View");
+      reader.toggleAttribute("disabled", !available);
+    });
+    this._xul("menuseparator", {}, popup);
 
     const archiveMenu = this._xul("menu", { label: "Archive Tabs After" }, popup);
     const archivePopup = this._xul("menupopup", {}, archiveMenu);
@@ -994,6 +1208,19 @@ export class VentusWindow {
     this._xul("menuseparator", {}, popup);
     item("Extensions and Themes", () => win.BrowserAddonUI.openAddonsMgr());
     item("Settings", () => win.openPreferences());
+  }
+
+  /** Whether the selected tab shows Reader View, and whether it could. */
+  get readerView() {
+    const browser = this.gBrowser.selectedBrowser;
+    const open = browser.currentURI?.spec.startsWith("about:reader") ?? false;
+    return { open, available: open || !!browser.isArticle };
+  }
+
+  toggleReaderView() {
+    if (this.readerView.available) {
+      this.$("View:ReaderView")?.doCommand();
+    }
   }
 
   _buildTabContextMenu() {

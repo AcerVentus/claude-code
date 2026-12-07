@@ -144,6 +144,9 @@
   --ventus-field-height: 34px;
   /* Room kept free at the end of the address field's row. */
   --ventus-field-inset-end: var(--ventus-gap);
+  /* Firefox gives the first and last button of a toolbar extra room at the window's
+   * edge. In the sidebar the row needs that room for buttons. */
+  --toolbar-padding-inline: var(--toolbarbutton-outer-padding, 2px);
 }
 
 :root[ventus] #nav-bar-customization-target {
@@ -269,6 +272,14 @@
   background: transparent !important;
   border: 0 !important;
   -moz-window-dragging: drag;
+}
+
+/* The narrowest the sidebar can be dragged. The toolbar's row still fits then: the
+ * sidebar button, back, forward, reload, extensions, the "more tools" button that
+ * takes whatever else was added to the toolbar, and the menu (on macOS the window
+ * buttons take the place of the last two, which sit a row lower). */
+:root[ventus] sidebar-main {
+  min-width: 244px;
 }
 
 :root[ventus] sidebar-main {
@@ -417,7 +428,10 @@
   align-items: stretch;
 }
 
-:root[ventus] #tabbrowser-arrowscrollbox > :is(.tabbrowser-tab:not([ventus-pinned]), tab-group, tab-split-view-wrapper) {
+/* A tab group has no box of its own: its label and its tabs are laid out as items of
+ * the list, so they are the ones to place. */
+:root[ventus] #tabbrowser-arrowscrollbox > :is(.tabbrowser-tab:not([ventus-pinned]), tab-split-view-wrapper),
+:root[ventus] #tabbrowser-arrowscrollbox > tab-group > * {
   order: 2;
 }
 
@@ -438,6 +452,27 @@
 
 :root[ventus] .tabbrowser-tab .tab-label {
   color: inherit;
+}
+
+/* While a tab is dragged Firefox moves this row down by the height of the tab it
+ * lifted out of the list, to keep what follows the tab in place. That is right when
+ * the tab came from above the row (a tab pinned in the Space) and wrong when it came
+ * from below, where the row does not follow it. See "Dragging tabs" in VentusWindow. */
+:root[ventus] #tabbrowser-arrowscrollbox:not(:has(> .tabbrowser-tab[ventus-pinned][dragtarget])) > #tabbrowser-arrowscrollbox-periphery {
+  top: 0 !important;
+  margin-block-start: 0 !important;
+}
+
+/* The row steps aside, at the pace of the tabs around it, when a tab is dragged
+ * across it. */
+:root[ventus] #tabbrowser-tabs[movingtab] #tabbrowser-arrowscrollbox-periphery {
+  transition: translate 200ms var(--animation-easing-function, ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[ventus] #tabbrowser-arrowscrollbox-periphery {
+    transition: none !important;
+  }
 }
 
 #ventus-today-divider {
@@ -477,6 +512,17 @@
 #ventus-clear-button:hover {
   background-color: var(--ventus-hover);
   color: var(--ventus-fg);
+}
+
+/* When the list is long enough to scroll, Firefox takes New Tab out of it and shows a
+ * second button under the list. Here New Tab is a row near the top, between the
+ * pinned tabs and today's: it stays where it is. */
+:root[ventus] #tabbrowser-arrowscrollbox > #tabbrowser-arrowscrollbox-periphery > #tabs-newtab-button {
+  display: flex !important;
+}
+
+:root[ventus] #vertical-tabs-newtab-button {
+  display: none !important;
 }
 
 :root[ventus] #tabs-newtab-button {
@@ -631,6 +677,27 @@
 }
 
 /* ------------------------------------------------------------------------- *
+ * Title bar: the strip above the page, to move the window by
+ * ------------------------------------------------------------------------- */
+
+/* With the toolbar in the sidebar, nothing above the page belongs to Firefox's title
+ * bar any more, and the window could only be picked up by the gaps between the
+ * sidebar's buttons. This strip runs from the sidebar to the window buttons: drag it
+ * to move the window, double-click it to maximise, as with any title bar. */
+#ventus-titlebar {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: var(--ventus-page-start) var(--ventus-window-controls-width);
+  height: var(--ventus-top-gap);
+  z-index: 1;
+  -moz-window-dragging: drag;
+}
+
+:root[ventus][inDOMFullscreen] #ventus-titlebar {
+  display: none;
+}
+
+/* ------------------------------------------------------------------------- *
  * Collapsed sidebar: hidden until the pointer reaches the window edge
  * ------------------------------------------------------------------------- */
 
@@ -639,7 +706,8 @@
   position: fixed;
   inset-block: 0;
   inset-inline-start: 0;
-  width: 6px;
+  /* The whole gap beside the page. */
+  width: var(--ventus-gap);
   z-index: 7;
 }
 
@@ -723,8 +791,10 @@
   box-shadow: none !important;
 }
 
-/* In the pill there is only room for the site's identity and its address. */
-:root[ventus] #urlbar:not([breakout-extend], [ventus-new-tab]) :is(#page-action-buttons, .searchmode-switcher, #urlbar-search-mode-indicator, #urlbar-revert-button-container) {
+/* In the pill there is only room for the site's identity, its address and, on a page
+ * with an article to read, the button for Reader View. */
+:root[ventus] #urlbar:not([breakout-extend], [ventus-new-tab]) :is(.searchmode-switcher, #urlbar-search-mode-indicator, #urlbar-revert-button-container),
+:root[ventus] #urlbar:not([breakout-extend], [ventus-new-tab]) #page-action-buttons > :not(#reader-mode-button) {
   display: none !important;
 }
 

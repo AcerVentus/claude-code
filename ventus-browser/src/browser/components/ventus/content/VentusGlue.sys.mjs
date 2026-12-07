@@ -187,7 +187,9 @@ export const VentusGlue = {
       defaultArea: CustomizableUI.AREA_NAVBAR,
       label: "Sidebar",
       tooltiptext: "Show or hide the sidebar",
-      onCommand: event => this.forWindow(event.target.ownerGlobal)?.toggleSidebar(),
+      // The window is taken from the button's document: the shorthand for it on the
+      // button itself has changed name between Firefox versions.
+      onCommand: event => this.forWindow(event.target.ownerDocument.defaultView)?.toggleSidebar(),
     });
     if (Services.prefs.getIntPref(PREF_TOOLBAR_VERSION, 0) >= TOOLBAR_VERSION) {
       return;

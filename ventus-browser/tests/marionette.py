@@ -127,8 +127,10 @@ class Browser:
         width: int = 1440,
         height: int = 900,
         port: int = 2828,
+        headless: bool = True,
     ):
         self.binary = str(binary)
+        self.headless = headless
         self.prefs = prefs or {}
         self.width = width
         self.height = height
@@ -159,12 +161,11 @@ class Browser:
         (self.profile / "user.js").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
         env = dict(os.environ)
-        env.update(
-            MOZ_HEADLESS="1",
-            MOZ_HEADLESS_WIDTH=str(self.width),
-            MOZ_HEADLESS_HEIGHT=str(self.height),
-            MOZ_CRASHREPORTER_DISABLE="1",
-        )
+        env["MOZ_CRASHREPORTER_DISABLE"] = "1"
+        if self.headless:
+            env.update(MOZ_HEADLESS="1", MOZ_HEADLESS_WIDTH=str(self.width), MOZ_HEADLESS_HEIGHT=str(self.height))
+        else:
+            env.pop("MOZ_HEADLESS", None)
         self.log = open(self.profile / "browser.log", "ab")
         arguments = [
             self.binary,
@@ -174,6 +175,8 @@ class Browser:
             "--profile",
             str(self.profile),
         ]
+        if not self.headless:
+            arguments += ["--width", str(self.width), "--height", str(self.height)]
         if sys.platform == "win32":
             # Firefox on Windows starts through a launcher process that exits at
             # once. This keeps it around, so that stop() waits for the real browser.

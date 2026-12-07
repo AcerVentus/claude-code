@@ -7,6 +7,10 @@ The binary is either a real Ventus build or a stock Firefox with the development
 overlay applied (scripts/dev-overlay.py). The browser runs headless with a throwaway
 profile; each test class gets a fresh one. Set VENTUS_SCREENSHOTS to a directory to
 keep pictures of the interface.
+
+The tests that drag tabs need a browser window on a screen, because a browser without
+one has nothing to drag with. On Linux without a display they are skipped; run the
+file under xvfb-run to include them.
 """
 
 from __future__ import annotations
@@ -55,7 +59,14 @@ PAGES = {
     "shop": ("Order history", "#be4bdb"),
     "bank": ("Accounts", "#1c7c54"),
     "wiki": ("Reading list", "#6b7280"),
+    # A page with enough running text for Firefox to offer Reader View.
+    "article": ("On winds", "#3b5bdb"),
 }
+
+ARTICLE = "".join(
+    f"<p>{text} " + " ".join(["The wind crossed the bay before noon and turned the boats on their moorings."] * 6) + "</p>"
+    for text in ("First.", "Second.", "Third.", "Fourth.", "Fifth.", "Sixth.")
+)
 
 
 class DemoSite(http.server.BaseHTTPRequestHandler):
@@ -75,7 +86,8 @@ class DemoSite(http.server.BaseHTTPRequestHandler):
                 f'<!doctype html><meta charset="utf-8"><title>{title}</title><link rel="icon" href="/{name}.svg">'
                 f'<body style="font:16px system-ui;margin:0;background:#fff;color:#222"><div style="height:140px;background:{color}"></div>'
                 f'<main style="max-width:720px;margin:40px auto;padding:0 24px"><h1>{title}</h1>'
-                "<p>A page served locally for the Ventus interface tests.</p></main>"
+                + (f"<article>{ARTICLE}</article>" if name == "article" else "<p>A page served locally for the Ventus interface tests.</p>")
+                + "</main>"
             )
             kind = "text/html"
         data = body.encode()
@@ -91,6 +103,9 @@ class VentusTestCase(unittest.TestCase):
     """Starts one browser for the class."""
 
     prefs: dict = {}
+    # A browser without a window on screen has no drag service. Classes that drag set
+    # this to False and need a display.
+    headless = True
 
     @classmethod
     def setUpClass(cls):
@@ -105,7 +120,7 @@ class VentusTestCase(unittest.TestCase):
             "browser.startup.homepage": "about:blank",
         }
         prefs.update(cls.prefs)
-        cls.browser = Browser(BINARY, prefs=prefs)
+        cls.browser = Browser(BINARY, prefs=prefs, headless=cls.headless)
         try:
             cls.m = cls.browser.start()
             cls.wait_ready()
@@ -336,6 +351,97 @@ class LayoutTest(VentusTestCase):
             row += [b["unified-extensions-button"], b["PanelUI-button"]]
         for left, right in zip(row, row[1:]):
             self.assertLessEqual(left["right"], right["x"] + 1, g)
+
+    def test_toolbar_buttons_never_overlap(self):
+        """Whatever the sidebar's width and however many buttons the toolbar has."""
+        extra = ["home-button", "print-button", "history-panelmenu"]
+        measure = """
+            const bar = document.getElementById("nav-bar");
+            const shown = [...bar.querySelectorAll("toolbarbutton, toolbaritem")].filter(e => {
+              const r = e.getBoundingClientRect();
+              return e.id && r.width > 0 && r.height > 0 && !e.closest("#urlbar-container, .titlebar-buttonbox-container") &&
+                     !e.querySelector("toolbarbutton") && getComputedStyle(e).visibility == "visible";
+            });
+            return {
+              sidebar: rect(document.getElementById("sidebar-container")),
+              overflowing: bar.hasAttribute("overflowing"),
+              buttons: shown.map(e => ({ id: e.id, ...rect(e) })),
+            };
+        """
+        resize = "document.querySelector('sidebar-main').style.width = arguments[0] ? arguments[0] + 'px' : '';"
+        try:
+            self.js("for (const id of arguments[0]) CustomizableUI.addWidgetToArea(id, 'nav-bar');", extra)
+            for width in (0, 120, 420, 120):
+                self.js(resize, width)
+                # Firefox moves buttons in and out of the "more tools" menu a moment
+                # after the width changes.
+                time.sleep(1.0)
+                g = self.js(measure)
+                if width == 120:
+                    self.assertGreaterEqual(g["sidebar"]["w"], 240, "the sidebar can be made narrower than its toolbar")
+                    self.assertTrue(g["overflowing"], g)
+                if width == 420:
+                    self.assertFalse(g["overflowing"], g)
+                    self.assertTrue(set(extra) <= {b["id"] for b in g["buttons"]}, g)
+                for b in g["buttons"]:
+                    self.assertGreaterEqual(b["x"], g["sidebar"]["x"], (width, b, g))
+                    self.assertLessEqual(b["right"], g["sidebar"]["right"], (width, b, g))
+                buttons = g["buttons"]
+                for i, a in enumerate(buttons):
+                    for b in buttons[i + 1 :]:
+                        apart = a["right"] <= b["x"] + 1 or b["right"] <= a["x"] + 1 or a["bottom"] <= b["y"] + 1 or b["bottom"] <= a["y"] + 1
+                        self.assertTrue(apart, f"at sidebar width {g['sidebar']['w']}, {a['id']} and {b['id']} overlap: {a} {b}")
+        finally:
+            self.js(resize, 0)
+            self.js("for (const id of arguments[0]) CustomizableUI.removeWidgetFromArea(id);", extra)
+            time.sleep(0.5)
+
+    def test_strip_above_the_page_is_in_place(self):
+        g = self.js(
+            """
+            const strip = document.getElementById("ventus-titlebar");
+            return {
+              strip: rect(strip),
+              sidebar: rect(document.getElementById("sidebar-container")),
+              page: rect(document.getElementById("tabbrowser-tabbox")),
+              buttons: rect(document.querySelector("#nav-bar > .titlebar-buttonbox-container")),
+              titlebar: document.documentElement.hasAttribute("customtitlebar"),
+              mac: AppConstants.platform == "macosx",
+              window: window.innerWidth,
+            };
+            """
+        )
+        # Whether Windows treats it as a title bar is tested in WindowDragTest: the
+        # style that says so cannot be read back from here.
+        self.assertEqual(g["strip"]["y"], 0, g)
+        # From the sidebar to the window's edge (or its buttons), down to the page.
+        self.assertAlmostEqual(g["strip"]["x"], g["sidebar"]["right"], delta=10, msg=str(g))
+        self.assertAlmostEqual(g["strip"]["bottom"], g["page"]["y"], delta=1, msg=str(g))
+        self.assertGreater(g["strip"]["w"], g["page"]["w"] - 160, g)
+        if g["titlebar"] and not g["mac"]:
+            # Windows and Linux: as tall as a title bar, and clear of the window buttons.
+            self.assertGreaterEqual(g["strip"]["h"], 30, g)
+            self.assertLessEqual(g["strip"]["right"], g["buttons"]["x"] + 1, g)
+
+    def test_new_tab_row_stays_put_when_the_list_scrolls(self):
+        before = self.js("return gBrowser.tabs.length;")
+        try:
+            self.js("for (let i = 0; i < 40; i++) gBrowser.addTrustedTab('about:blank', { skipAnimation: true });")
+            self.wait("return gBrowser.tabContainer.hasAttribute('overflow');", "the tab list to need scrolling")
+            g = self.js(
+                """
+                return {
+                  inList: rect(document.getElementById("tabs-newtab-button")),
+                  below: rect(document.getElementById("vertical-tabs-newtab-button")),
+                  divider: rect(document.getElementById("ventus-today-divider")),
+                };
+                """
+            )
+            self.assertGreater(g["inList"]["h"], 20, g)
+            self.assertGreaterEqual(g["inList"]["y"], g["divider"]["bottom"] - 1, g)
+            self.assertEqual(g["below"]["h"], 0, g)
+        finally:
+            self.js("for (const t of gBrowser.tabs.slice(arguments[0])) gBrowser.removeTab(t, { animate: false });", before)
 
     def test_space_header_and_new_tab_row(self):
         self.assertEqual(self.js("return V.spaceHeader.querySelector('.ventus-space-name').value;"), "Home")
@@ -611,6 +717,35 @@ class SidebarTest(VentusTestCase):
         self.wait("return !document.documentElement.hasAttribute('ventus-sidebar');")
         self.wait("return document.getElementById('tabbrowser-tabbox').getBoundingClientRect().x > 200;", "the page to move over")
 
+    def click(self, element_id: str):
+        """A real click: mouse events at the element, not a call into Ventus."""
+        self.js(
+            """
+            const box = document.getElementById(arguments[0]).getBoundingClientRect();
+            for (const type of ["mousemove", "mousedown", "mouseup"]) {
+              window.synthesizeMouseEvent(type, box.left + box.width / 2, box.top + box.height / 2, { button: 0, clickCount: 1 }, {});
+            }
+            """,
+            element_id,
+        )
+
+    def test_3b_the_button_hides_it_and_brings_it_back(self):
+        collapsed = "return document.documentElement.getAttribute('ventus-sidebar') == 'collapsed';"
+        self.assertFalse(self.js(collapsed))
+        self.click("ventus-sidebar-button")
+        self.wait(collapsed, "the sidebar button to hide the sidebar")
+        self.wait("return rect(document.getElementById('sidebar-container')).right <= 0;", "the sidebar to slide away")
+        # The button went with it. The pointer at the window's edge brings the sidebar
+        # out over the page, button included.
+        self.js("window.synthesizeMouseEvent('mousemove', 3, 300, {}, {});")
+        self.wait("return document.documentElement.hasAttribute('ventus-peek');", "the sidebar to slide out at the window's edge")
+        self.wait("return rect(document.getElementById('ventus-sidebar-button')).x >= 0;", "the sidebar button to be back in reach")
+        self.click("ventus-sidebar-button")
+        self.wait("return !document.documentElement.hasAttribute('ventus-sidebar');", "the sidebar button to bring the sidebar back")
+        g = self.js("return { sidebar: rect(document.getElementById('sidebar-container')), page: rect(document.getElementById('tabbrowser-tabbox')) };")
+        self.assertEqual(g["sidebar"]["x"], 0, g)
+        self.assertGreaterEqual(g["page"]["x"], g["sidebar"]["right"], g)
+
     def test_4_space_editor(self):
         self.js("V.openSpaceEditor(V.activeSpaceId, V.spaceHeader);")
         self.wait("return V.spacePanel.state == 'open';", "the Space editor")
@@ -627,6 +762,290 @@ class SidebarTest(VentusTestCase):
 
     def test_zz_no_errors(self):
         self.assert_no_ventus_errors()
+
+
+class ReaderViewTest(VentusTestCase):
+    def test_1_button_shows_in_the_address_pill_on_an_article(self):
+        self.open_tab("mail", select=True)
+        self.assertFalse(self.js("return V.readerView.available;"))
+        self.assertEqual(self.js("return rect(document.getElementById('reader-mode-button')).w;"), 0)
+        self.open_tab("article", select=True)
+        self.wait("return V.readerView.available;", "Firefox to find the article readable")
+        g = self.js("return { button: rect(document.getElementById('reader-mode-button')), field: rect(gURLBar), sidebar: rect(document.getElementById('sidebar-container')) };")
+        self.assertGreater(g["button"]["w"], 16, g)
+        self.assertGreaterEqual(g["button"]["x"], g["field"]["x"], g)
+        self.assertLessEqual(g["button"]["right"], g["sidebar"]["right"], g)
+        # Nothing else of Firefox's page buttons fits in the pill.
+        others = self.js(
+            "return [...document.getElementById('page-action-buttons').children].filter(e => e.id != 'reader-mode-button' && e.getBoundingClientRect().width > 0).map(e => e.id || e.localName);"
+        )
+        self.assertEqual(others, [])
+
+    def test_2_opens_and_closes(self):
+        address = self.js("return gBrowser.selectedBrowser.currentURI.spec;")
+        self.js("V.toggleReaderView();")
+        self.wait("return gBrowser.selectedBrowser.currentURI.spec.startsWith('about:reader?');", "Reader View to open")
+        self.assertEqual(self.js("return V.readerView;"), {"open": True, "available": True})
+        self.wait("return document.getElementById('reader-mode-button').hasAttribute('readeractive');", "the button to show Reader View is on")
+        self.js("V.toggleReaderView();")
+        self.wait(f"return gBrowser.selectedBrowser.currentURI.spec == {json.dumps(address)};", "the page to come back")
+
+    def test_3_library_menu_offers_it(self):
+        self.wait("return V.readerView.available;", "Firefox to find the article readable")
+        state = """
+            const popup = document.getElementById("ventus-library-menu");
+            popup.dispatchEvent(new Event("popupshowing"));
+            const item = document.getElementById("ventus-reader-item");
+            return { label: item.getAttribute("label"), disabled: item.hasAttribute("disabled") };
+        """
+        self.assertEqual(self.js(state), {"label": "Reader View", "disabled": False})
+        self.js("gBrowser.selectedTab = gBrowser.tabs.find(t => t.label == 'Inbox');")
+        self.assertEqual(self.js(state), {"label": "Reader View", "disabled": True})
+
+    def test_zz_no_errors(self):
+        self.assert_no_ventus_errors()
+
+
+# Drags the tab with the given label up or down until the pointer is at the given
+# height, the way Firefox's own tests do: a drag session made for tests, real mouse
+# events to start the drag, then the drag events a moving pointer produces. Returns
+# where everything in the list is just before the tab is let go, and after.
+DRAG_TAB = r"""
+const [label, targetY] = arguments;
+const done = arguments[arguments.length - 1];
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const box = element => { const r = element.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
+const layout = () => ({
+  tabs: gBrowser.visibleTabs.filter(t => !t.pinned).map(t => ({
+    label: t.label, box: box(t), pinned: t.hasAttribute("ventus-pinned"), dragged: t.hasAttribute("dragtarget"),
+  })),
+  row: box(document.getElementById("tabbrowser-arrowscrollbox-periphery")),
+});
+(async () => {
+  const tab = gBrowser.tabs.find(t => t.label == label);
+  const service = Cc["@mozilla.org/widget/dragservice;1"].getService(Ci.nsIDragService);
+  const utils = window.windowUtils;
+  const start = tab.getBoundingClientRect();
+  const x = start.left + start.width / 2;
+  const y = start.top + start.height / 2;
+  let during;
+  service.startDragSessionForTests(window, Ci.nsIDragService.DRAGDROP_ACTION_MOVE);
+  utils.disableNonTestMouseEvents(true);
+  try {
+    window.synthesizeMouseEvent("mousedown", x, y, { button: 0, clickCount: 1 }, {});
+    await pause(30);
+    const step = targetY > y ? 6 : -6;
+    window.synthesizeMouseEvent("mousemove", x, y + step, { button: 0, buttons: 1 }, {});
+    window.synthesizeMouseEvent("mousemove", x, y + 2 * step, { button: 0, buttons: 1 }, {});
+    await pause(30);
+    const session = service.getCurrentSession(window);
+    if (!session?.dataTransfer) {
+      throw new Error("the drag did not start");
+    }
+    const send = (type, clientY) => {
+      const event = document.createEvent("DragEvent");
+      const data = session.dataTransfer.mozCloneForEvent(type);
+      data.dropEffect = "move";
+      event.initDragEvent(type, true, true, window, 0, Math.round(window.mozInnerScreenX + x), Math.round(window.mozInnerScreenY + clientY),
+                          Math.round(x), Math.round(clientY), false, false, false, false, 0, null, data);
+      utils.dispatchDOMEventViaPresShellForTesting(document.elementFromPoint(x, clientY) || gBrowser.tabContainer, event);
+    };
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      send("dragover", y + ((targetY - y) * i) / steps);
+      await pause(30);
+    }
+    // Hold it there for longer than Firefox waits before it would make a tab group
+    // of the dragged tab and the one under it.
+    for (let i = 0; i < 5; i++) {
+      await pause(100);
+      send("dragover", targetY);
+    }
+    during = layout();
+    send("drop", targetY);
+    session.endDragSession(true, 0);
+  } finally {
+    utils.disableNonTestMouseEvents(false);
+    try { service.getCurrentSession(window)?.endDragSession(false, 0); } catch (error) {}
+  }
+  await pause(400);
+  return { during, after: layout() };
+})().then(value => done({ value }), error => done({ error: String(error) }));
+"""
+
+HAS_SCREEN = sys.platform in ("win32", "darwin") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+@unittest.skipUnless(HAS_SCREEN, "dragging needs a browser window on a screen: run under xvfb-run")
+class TabDragTest(VentusTestCase):
+    """Putting tabs in order by dragging them, across the row that divides the list."""
+
+    headless = False
+
+    def layout(self) -> dict:
+        tabs = self.js(
+            """
+            const box = e => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
+            return {
+              tabs: gBrowser.visibleTabs.filter(t => !t.pinned).map(t => ({ label: t.label, box: box(t), pinned: t.hasAttribute("ventus-pinned") })),
+              row: box(document.getElementById("tabbrowser-arrowscrollbox-periphery")),
+            };
+            """
+        )
+        return tabs
+
+    def drag(self, label: str, onto: str, offset: float = 0) -> dict:
+        """Drag a tab until the pointer is at the middle of another tab (or of the row), plus offset."""
+        before = self.layout()
+        boxes = {t["label"]: t["box"] for t in before["tabs"]}
+        boxes["row"] = before["row"]
+        target = sum(boxes[onto]) / 2 + offset
+        result = self.m.execute_async(PRELUDE + DRAG_TAB, [label, target])
+        if "error" in result:
+            self.fail(f"dragging {label!r}: {result['error']}")
+        return result["value"]
+
+    def order(self, layout: dict | None = None) -> list[str]:
+        """The list as it shows, from the top: tabs by label, with the row between them."""
+        layout = layout or self.layout()
+        items = [(t["box"][0], ("pinned:" if t["pinned"] else "") + t["label"]) for t in layout["tabs"]]
+        items.append((layout["row"][0], "row"))
+        return [name for _, name in sorted(items)]
+
+    def assert_nothing_overlaps(self, layout: dict, context: str):
+        """Everything that is not being dragged keeps a place of its own."""
+        items = [(t["box"], t["label"]) for t in layout["tabs"] if not t["dragged"]] + [(layout["row"], "row")]
+        items.sort()
+        for (a, a_name), (b, b_name) in zip(items, items[1:]):
+            self.assertLessEqual(a[1], b[0] + 1, f"{context}: {a_name} {a} runs into {b_name} {b}")
+
+    def test_1_setup(self):
+        for name in ("mail", "calendar", "music", "docs", "news"):
+            self.open_tab(name)
+        self.js("gBrowser.removeTab(gBrowser.tabs.find(t => !t.linkedBrowser.currentURI.spec.startsWith('http')), { animate: false });")
+        self.js("for (const l of ['Inbox', 'Calendar']) V.setPinnedInSpace(gBrowser.tabs.find(t => t.label == l), true);")
+        self.assertEqual(self.order(), ["pinned:Inbox", "pinned:Calendar", "row", "Morning headlines", "Project brief", "Focus playlist"])
+
+    def test_2_todays_tabs_can_be_put_in_order(self):
+        # This is the one that did not work at all: the row between the pinned tabs and
+        # today's held every tab below it in place.
+        moved = self.drag("Morning headlines", onto="Focus playlist", offset=8)
+        self.assert_nothing_overlaps(moved["during"], "dragging the first of today's tabs to the end")
+        dragged = next(t for t in moved["during"]["tabs"] if t["dragged"])
+        self.assertGreater(dragged["box"][0], moved["during"]["row"][1], "the dragged tab was pulled above the New Tab row")
+        self.assertEqual(self.order(moved["after"]), ["pinned:Inbox", "pinned:Calendar", "row", "Project brief", "Focus playlist", "Morning headlines"])
+        moved = self.drag("Morning headlines", onto="Project brief", offset=-8)
+        self.assert_nothing_overlaps(moved["during"], "dragging the last of today's tabs to the top")
+        self.assertEqual(self.order(moved["after"]), ["pinned:Inbox", "pinned:Calendar", "row", "Morning headlines", "Project brief", "Focus playlist"])
+
+    def test_3_pinned_tabs_can_be_put_in_order(self):
+        moved = self.drag("Inbox", onto="Calendar", offset=8)
+        self.assert_nothing_overlaps(moved["during"], "dragging a pinned tab below the next one")
+        self.assertEqual(self.order(moved["after"])[:3], ["pinned:Calendar", "pinned:Inbox", "row"])
+
+    def test_4_dropping_on_a_tab_does_not_group_them(self):
+        before = self.order()
+        self.drag("Project brief", onto="Focus playlist", offset=-4)
+        self.assertEqual(self.js("return gBrowser.tabGroups.length;"), 0)
+        self.assertEqual(sorted(self.order()), sorted(before))
+
+    def test_5_dragging_above_the_row_pins_in_the_space(self):
+        moved = self.drag("Focus playlist", onto="Inbox", offset=-8)
+        # The row makes room: it moves down with the tabs the dragged one passed.
+        self.assert_nothing_overlaps(moved["during"], "dragging one of today's tabs up among the pinned ones")
+        self.assertEqual(self.order(moved["after"]), ["pinned:Calendar", "pinned:Focus playlist", "pinned:Inbox", "row", "Morning headlines", "Project brief"])
+        self.assertEqual(self.labels(spacePinned=True), ["Calendar", "Focus playlist", "Inbox"])
+        # Just across the row is enough.
+        moved = self.drag("Morning headlines", onto="row", offset=-10)
+        self.assert_nothing_overlaps(moved["during"], "dragging one of today's tabs just above the row")
+        self.assertEqual(self.order(moved["after"]), ["pinned:Calendar", "pinned:Focus playlist", "pinned:Inbox", "pinned:Morning headlines", "row", "Project brief"])
+
+    def test_6_dragging_below_the_row_unpins(self):
+        moved = self.drag("Calendar", onto="Project brief", offset=8)
+        self.assert_nothing_overlaps(moved["during"], "dragging a pinned tab down among today's")
+        self.assertEqual(self.order(moved["after"]), ["pinned:Focus playlist", "pinned:Inbox", "pinned:Morning headlines", "row", "Project brief", "Calendar"])
+        self.assertEqual(self.labels(spacePinned=False), ["Project brief", "Calendar"])
+        # The tab order agrees with the order on screen.
+        self.assertEqual(self.labels(), ["Focus playlist", "Inbox", "Morning headlines", "Project brief", "Calendar"])
+
+    def test_7_a_drag_leaves_nothing_behind(self):
+        leftovers = self.js(
+            """
+            const row = document.getElementById("tabbrowser-arrowscrollbox-periphery");
+            return {
+              row: row.getAttribute("style") || "",
+              tabs: gBrowser.tabs.filter(t => t.hasAttribute("dragtarget") || t.style.transform || t.style.top).map(t => t.label),
+              moving: gBrowser.tabContainer.hasAttribute("movingtab"),
+            };
+            """
+        )
+        self.assertEqual(leftovers, {"row": "", "tabs": [], "moving": False})
+
+    def test_zz_no_errors(self):
+        self.assert_no_ventus_errors()
+
+
+@unittest.skipUnless(sys.platform == "win32", "asks Windows itself what each part of the window is")
+class WindowDragTest(VentusTestCase):
+    """Windows moves a window by the parts that answer "title bar" when it asks."""
+
+    headless = False
+
+    HTCLIENT, HTCAPTION = 1, 2
+
+    def hit_test(self, x: float, y: float) -> int:
+        """What Windows is told is at this point of the browser window (in CSS pixels)."""
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        g = self.js("return { pid: Services.appinfo.processID, x: window.mozInnerScreenX, y: window.mozInnerScreenY, scale: window.devicePixelRatio };")
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(handle, _):
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            name = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(handle, name, 64)
+            if pid.value == g["pid"] and name.value == "MozillaWindowClass" and user32.IsWindowVisible(handle):
+                found.append(handle)
+            return True
+
+        user32.EnumWindows(each, 0)
+        self.assertTrue(found, "no browser window found on the desktop")
+        screen_x = round((g["x"] + x) * g["scale"])
+        screen_y = round((g["y"] + y) * g["scale"])
+        point = (screen_y & 0xFFFF) << 16 | (screen_x & 0xFFFF)
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        return user32.SendMessageW(found[0], 0x0084, 0, point)  # WM_NCHITTEST
+
+    def test_the_strip_above_the_page_moves_the_window(self):
+        self.open_tab("mail", select=True)
+        g = self.js(
+            """
+            return {
+              strip: rect(document.getElementById("ventus-titlebar")),
+              page: rect(document.getElementById("tabbrowser-tabbox")),
+              tab: rect(gBrowser.selectedTab),
+              button: rect(document.getElementById("back-button")),
+              sidebar: rect(document.getElementById("sidebar-container")),
+              field: rect(gURLBar),
+            };
+            """
+        )
+        middle = lambda r: (r["x"] + r["w"] / 2, r["y"] + r["h"] / 2)  # noqa: E731
+        self.assertGreaterEqual(g["strip"]["h"], 30, g)
+        # Along the whole strip: by the sidebar, in the middle, near the window buttons.
+        for share in (0.05, 0.5, 0.95):
+            x = g["strip"]["x"] + g["strip"]["w"] * share
+            self.assertEqual(self.hit_test(x, g["strip"]["y"] + g["strip"]["h"] / 2), self.HTCAPTION, f"the strip above the page at {share:.0%} of its width does not move the window")
+        # The empty part of the sidebar under the tabs moves it too.
+        self.assertEqual(self.hit_test(g["sidebar"]["x"] + g["sidebar"]["w"] / 2, g["sidebar"]["bottom"] - 120), self.HTCAPTION)
+        # And what is there to be clicked is not taken for a title bar.
+        for name in ("page", "tab", "button", "field"):
+            self.assertEqual(self.hit_test(*middle(g[name])), self.HTCLIENT, f"the {name} is taken for a title bar")
 
 
 class PersistenceTest(VentusTestCase):
