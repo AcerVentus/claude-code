@@ -137,11 +137,13 @@ result="$out/ventus-$ventus_version-$target.$extension"
 cp "$package" "$result"
 if [[ $target == windows-* ]]; then
   # For Windows the packaging step also makes the installer, from the same files.
-  installer="${package%.zip}.installer.exe"
-  installer="$work/obj/dist/install/sea/${installer##*/}"
-  if [[ ! -f "$installer" ]]; then
-    echo "error: the build made no installer at $installer" >&2
-    ls -laR "$work/obj/dist/install" >&2 || true
+  # It lands beside the zip, or in a folder below it, depending on the Firefox version.
+  name="${package##*/}"
+  name="${name%.zip}.installer.exe"
+  installer="$(find "$work/obj/dist" -maxdepth 3 -name "$name" -type f -print -quit)"
+  if [[ -z "$installer" ]]; then
+    echo "error: the build made no installer named $name under $work/obj/dist" >&2
+    find "$work/obj/dist" -maxdepth 3 -name '*.exe' -not -path '*/bin/*' >&2 || true
     exit 1
   fi
   cp "$installer" "$out/ventus-$ventus_version-$target-setup.exe"
