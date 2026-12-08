@@ -9,7 +9,7 @@ import { Overlay, selectionRects, bbox, translate, rotateWithPage, newId } from 
 import { installFeatures } from './features.js';
 import { initFonts, loadSystemFonts, onFontsChanged, fontName, fontKnown, cssFamily } from './fonts.js';
 import { openFontPicker } from './fontpicker.js';
-import { menuOpenFor } from './ui.js';
+import { menuOpenFor, installTips } from './ui.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('../vendor/pdfjs/pdf_viewer.mjs');
@@ -58,7 +58,7 @@ const app = {
   // `docs` is every open document, one per tab; `doc` is the one on screen. `sel` and `selPages`
   // belong to the document on screen and are put away with it when another tab is shown.
   doc: null, docs: [], tool: 'select', sel: null, selPages: new Set(), viewer, eventBus, store, toolProps,
-  actions: {}, version: '1.2.0', platform: 'web', windowId: 0,
+  actions: {}, version: '1.3.0', platform: 'web', windowId: 0,
 };
 window.insysApp = app;
 
@@ -768,6 +768,33 @@ function setTool(tool) {
   if (MARK_TOOLS.has(tool) && selectionRects(overlay)) applyMarkup(tool);
 }
 app.setTool = setTool;
+
+// ---- the tool column at the left ---------------------------------------------------------------------
+/** The tools show only their icons; each says its name and what it does beside the column when pointed at. */
+function wireRail() {
+  const rail = $('toolbar');
+  for (const b of rail.querySelectorAll('.tool')) {
+    const name = b.querySelector('span').textContent;
+    b.dataset.name = name;
+    b.dataset.tip = b.title;
+    b.setAttribute('aria-label', b.title && b.title.toLowerCase() !== name.toLowerCase() ? `${name}: ${b.title}` : name);
+    b.removeAttribute('title'); // the name shown beside the column replaces the slow system tooltip
+  }
+  installTips(rail);
+  const watch = new ResizeObserver(fitRail);
+  watch.observe($('workspace'));
+  watch.observe(rail); // it appears when the first document opens
+}
+/** One column of tools when the window is tall enough for it, two or three side by side when it is not. */
+function fitRail() {
+  const rail = $('toolbar');
+  if (!rail.offsetParent) return;
+  for (let cols = 1; cols <= 4; cols++) {
+    rail.style.setProperty('--rail-cols', cols);
+    rail.classList.toggle('wide', cols > 1);
+    if (rail.scrollHeight <= rail.clientHeight + 1) break;
+  }
+}
 
 function select(id, pageIndex) {
   app.sel = id ? { id, pageIndex } : null;
@@ -1543,6 +1570,7 @@ window.addEventListener('beforeunload', (e) => { if (!native && app.docs.some((d
 // ---- start ---------------------------------------------------------------------------------------------------
 installFeatures(app, { overlay, viewer, structural, buildOutput, commit, stem, lockedNotice, openFile, setTool, refresh });
 applyIcons();
+wireRail();
 wireProps();
 wireTabs();
 // Fonts arrive after the window is up (the included ones are files, the computer's own come from a query):

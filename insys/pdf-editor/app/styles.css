@@ -10,9 +10,12 @@ body:not(.has-doc) .needs-doc { display: none; }
 .pagebox { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 #pageNumber { width: 46px; text-align: right; }
 #pageCount { color: var(--muted); min-width: 34px; }
-/* The options stay pinned at the right end; on a narrow window the tools scroll underneath them. */
-#props { display: flex; align-items: center; gap: 6px; flex: none; position: sticky; right: -8px; z-index: 2; background: var(--surface); padding: 0 8px 0 10px; margin-right: -8px; align-self: stretch; }
-#props:has(.prop:not([hidden])) { box-shadow: -10px 0 10px -10px rgba(0, 0, 0, .18); }
+/* The options for the tool in use float at the foot of the stage (suite: .ix-float) and are not shown
+   at all while the tool has nothing to set, as when reading with Select or Hand. */
+#props:not(:has(.prop:not([hidden]))) { display: none; }
+body:not(.has-doc) #props { display: none; }
+/* room under the last page, so that it can always be scrolled clear of the options */
+body.has-doc .ix-toasts { bottom: calc(var(--status-h) + 78px); }
 .prop { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
 .prop select { color: var(--ink); }
 .swatches { gap: 3px; }
@@ -65,7 +68,7 @@ body:not(.has-doc) .needs-doc { display: none; }
 #viewerContainer { position: absolute; inset: 0; overflow: auto; outline: none; }
 #viewerContainer.hand { cursor: grab; }
 #viewerContainer.hand.grabbing { cursor: grabbing; }
-.pdfViewer { padding: 6px 0 20px; }
+.pdfViewer { padding: 6px 0 76px; }
 .pdfViewer .page { box-shadow: var(--shadow); border: 0 !important; margin: 14px auto !important; }
 .pdfViewer .textLayer { -webkit-user-select: text; user-select: text; }
 #welcome { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; }

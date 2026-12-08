@@ -79,16 +79,20 @@ Every InSys app lays its window out the same way, top to bottom:
 | Document tabs  [ report.pdf x ][ form.pdf x ] +                    |  36px
 +--------------------------------------------------------------------+
 | App bar      [icon] Name | file actions | navigation     search, menus |  44px
-+--------------------------------------------------------------------+
-| Tool strip   tools ...                      options for the current tool |  54px
-+----------------+---------------------------------------------------+
-| Side panel     |  Stage                                            |
-| tabs on top,   |  the document, or the app's main content,         |
-| 232px wide     |  on the "sunken" background                       |
-+----------------+---------------------------------------------------+
++----+----------------+----------------------------------------------+
+| T  | Side panel     |  Stage                                       |
+| o  | tabs on top,   |  the document, or the app's main content,    |
+| o  | 232px wide     |  on the "sunken" background                  |
+| l  |                |                                              |
+| s  |                |        ( options for the tool in use )       |
++----+----------------+----------------------------------------------+
 | Status bar   what to do next                       facts about the file |  26px
 +--------------------------------------------------------------------+
 ```
+
+The document is what the window is for, so nothing but the tabs and the app bar
+sits above it. (Manu, 2026-12-08: a tool ribbon across the top "cuts a good
+part of the document"; tools go at the left.)
 
 - **Document tabs.** For apps that keep several documents open in one window.
   One tab per document in a row at the very top, shown only while something is
@@ -102,9 +106,20 @@ Every InSys app lays its window out the same way, top to bottom:
 - **App bar.** Starts with the app's small icon and its short name ("PDF
   Editor"), then what you do to the whole file (Open, Save, Print, Undo, Redo),
   then moving around in it. Search and menus sit at the right end.
-- **Tool strip.** Present only in apps that have tools. Tools on the left with
-  a small label under each icon; the options of the tool in use on the right.
-  The tool in use is tinted with the app's colour.
+- **Tool rail.** Present only in apps that have tools. A slim column of icons
+  at the left edge (`.ix-rail`, 45px wide), from the app bar down to the status
+  bar. A button shows its name and one line on what it does beside the rail as
+  soon as it is pointed at (`.ix-tip`), so no labels are needed. A thin line
+  starts each group of tools. The tool in use is tinted with the app's colour.
+  When the window is too short for one column the tools stand two abreast.
+  Do not put tools in a row across the top: it takes height from the document.
+  (`.ix-strip`, the old row, is still in the stylesheet for apps not yet moved.)
+- **Tool options.** What can be set for the tool in use, or for the selected
+  item, floats in a small bar at the foot of the stage (`.ix-float`). It lies
+  over the stage rather than taking a row, so the document does not move when
+  it comes and goes, and it is hidden while there is nothing to set. Leave room
+  under the last page so the page can be scrolled clear of it. Menus opened
+  from it open upwards.
 - **Side panel.** Navigation within the file, as tabs. It can be hidden.
 - **Stage.** The one place where the work happens. With nothing open it shows
   a centred card: the large icon, the app's name, one line on what it does, and
