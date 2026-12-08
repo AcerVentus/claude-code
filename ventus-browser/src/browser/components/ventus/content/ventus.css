@@ -269,6 +269,10 @@
 :root[ventus] #sidebar-container {
   flex-direction: column;
   box-sizing: border-box;
+  /* The usual width, until the sidebar is resized (Firefox then sets the width on the
+   * element). Left to its content it differs by a few pixels between systems, and
+   * falls just short of what one row of buttons takes. */
+  width: 250px;
   padding-block-start: var(--ventus-toolbox-height);
   background: transparent !important;
   border: 0 !important;
@@ -408,8 +412,11 @@
     height: 28px;
   }
 
-  :root[ventus][ventus-two-rows][customtitlebar] #nav-bar-customization-target > #ventus-sidebar-button {
-    margin-inline-start: 68px;
+  /* Room for them before the sidebar button. A pseudo-element, not a margin, for the
+   * same reason as the break between the rows. */
+  :root[ventus][ventus-two-rows][customtitlebar] #nav-bar-customization-target::before {
+    content: "";
+    flex: 0 0 68px;
   }
 
   :root[ventus][ventus-two-rows] #nav-bar-customization-target > #unified-extensions-button {
