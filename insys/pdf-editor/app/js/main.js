@@ -58,7 +58,7 @@ const app = {
   // `docs` is every open document, one per tab; `doc` is the one on screen. `sel` and `selPages`
   // belong to the document on screen and are put away with it when another tab is shown.
   doc: null, docs: [], tool: 'select', sel: null, selPages: new Set(), viewer, eventBus, store, toolProps,
-  actions: {}, version: '1.3.0', platform: 'web', windowId: 0,
+  actions: {}, version: '1.3.1', platform: 'web', windowId: 0,
 };
 window.insysApp = app;
 
@@ -1413,10 +1413,14 @@ app.updateStatus = updateStatus;
 function applyTheme(theme) {
   if (theme) store.set('theme', theme);
   const t = store.get('theme', 'system');
+  // The desktop window is told the theme too, so the system's own parts of it match what is shown.
+  if (native && native.setTheme) native.setTheme(t).catch(() => {});
   const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
+// a theme chosen in another window of the app applies here as well
+window.addEventListener('storage', (e) => { if (e.key === 'insys.pdf.theme') applyTheme(); });
 
 // ---- actions --------------------------------------------------------------------------------------------
 async function openDialog() {

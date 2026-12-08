@@ -1,6 +1,6 @@
 # InSys PDF Editor
 
-Version 1.3. A PDF viewer and editor for Mac and Windows, part of the InSys
+Version 1.3.1. A PDF viewer and editor for Mac and Windows, part of the InSys
 suite. It runs entirely on your own computer: files are never uploaded, and the
 app makes no network requests.
 
@@ -16,6 +16,11 @@ password-protected files, fillable forms.
 name themselves when pointed at; the options for the tool in use float at the
 foot of the page and are hidden while you read. Above the document there are
 only the tabs and one bar.
+
+**Pointers you can see.** Over the page the app draws its own pointers (the
+text bar, the hands, the crosshair, move and resize): dark with a white edge,
+so they show on white paper, on dark pages and on pictures alike, whatever
+theme the computer is in.
 
 **Tabs.** Every PDF you open gets a tab along the top of the window, so
 several files stay open side by side and one click switches between them. Each
@@ -116,7 +121,7 @@ passwords and signatures back. `tests/desktop.test.mjs` starts the real
 desktop app, opens a file, edits it, saves through the menu and checks the
 file on disk.
 
-## Known limits in 1.3
+## Known limits in 1.3.1
 
 - **Edits become part of the page.** After saving, added text, shapes and
   pictures cannot be picked up and moved again (comments can). Undo works until

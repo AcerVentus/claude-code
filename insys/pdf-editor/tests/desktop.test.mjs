@@ -47,7 +47,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the PDF named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.doc && window.insysApp.viewer.pagesCount === 5);
-  assert.equal(await state(() => window.insysApp.version), '1.3.0');
+  assert.equal(await state(() => window.insysApp.version), '1.3.1');
   assert.equal(await state(() => window.insysApp.doc.path), docPath);
   assert.notEqual(await state(() => window.insysApp.platform), 'web');
   await page.waitForFunction(() => document.querySelectorAll('.page canvas').length > 0);
@@ -130,6 +130,31 @@ test('fonts installed on this computer can be typed with and are saved inside th
   assert.ok(fonts.some((f) => want.test(f.name) && f.embedded && !/bold/i.test(f.name)), `${family} is inside the file, got ${JSON.stringify(fonts)}`);
   assert.ok(fonts.some((f) => want.test(f.name) && f.embedded && /bold/i.test(f.name)), `${family} Bold is inside the file, got ${JSON.stringify(fonts)}`);
   await page.evaluate(() => window.insysApp.setFont('sans'));
+});
+
+test('the theme chosen in the app is also the theme of the window itself', { skip }, async () => {
+  // On a Mac the system colours its text pointer by the window's theme, so the two must agree.
+  const source = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  const usesDark = () => app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+  // Under Linux with no desktop session the page is not told about the change; Mac and Windows tell it.
+  const follows = process.platform !== 'linux';
+  await page.evaluate(() => window.insysApp.run('theme-dark'));
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await page.waitForTimeout(200);
+  assert.equal(await source(), 'dark');
+  assert.equal(await usesDark(), true);
+  if (follows) await page.waitForFunction(() => matchMedia('(prefers-color-scheme: dark)').matches, null, { timeout: 5000 });
+  await page.evaluate(() => window.insysApp.run('theme-light'));
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.waitForTimeout(200);
+  assert.equal(await source(), 'light');
+  assert.equal(await usesDark(), false);
+  if (follows) await page.waitForFunction(() => !matchMedia('(prefers-color-scheme: dark)').matches, null, { timeout: 5000 });
+  // and over the page the pointers are the app's own whatever the theme
+  assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('.pdfViewer .textLayer span')).cursor), /^url\(.*\) 12 12, text$/);
+  await page.evaluate(() => window.insysApp.run('theme-system'));
+  await page.waitForTimeout(200);
+  assert.equal(await source(), 'system');
 });
 
 test('the page cannot write to a file that was not chosen in a dialog', { skip }, async () => {

@@ -399,6 +399,9 @@ function registerIpc() {
     }
   });
 
+  // The theme chosen in the app also sets how the system treats its windows (title bar, menus, and on
+  // a Mac the colour of the text pointer), so that a light window is never given dark-window pointers.
+  ipcMain.handle('set-theme', (_e, theme) => { if (['system', 'light', 'dark'].includes(theme)) nativeTheme.themeSource = theme; });
   ipcMain.handle('close-now', (e) => {
     const win = winOf(e);
     if (win) { stateOf(e.sender).closing = true; win.close(); }

@@ -197,11 +197,64 @@ test('undo and redo icons are mirror images of one clean arrow', async () => {
   undo.forEach((u, i) => { const r = redo[i]; assert.ok(Math.abs((24 - (u[0] + u[2])) - r[0]) < 0.2 && u[1] === r[1] && Math.abs(u[2] - r[2]) < 0.2, `part ${i} mirrors: ${u} vs ${r}`); });
 });
 
-test('the drawing pointer is one that stays visible on dark areas', async () => {
+test("over the page every pointer is the app's own: drawing, the text bar and the hands", async () => {
   if (!(await app(() => !!window.insysApp.doc))) await open(s.page, fixture('basic.pdf'), 'basic.pdf');
+  await s.page.waitForSelector('.pdfViewer .textLayer span');
+  const cursorOf = (sel) => s.page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).cursor, sel);
   await s.page.click('#toolbar [data-tool="rect"]');
   await s.page.waitForSelector('.objLayer');
-  const cursor = await s.page.evaluate(() => getComputedStyle(document.querySelector('.objLayer')).cursor);
-  assert.match(cursor, /^url\(.*\) 12 12, crosshair$/, cursor);
+  assert.match(await cursorOf('.objLayer'), /^url\(.*\) 12 12, crosshair$/);
+  // the text bar over text on the page, with the Select tool and with Highlight
   await s.page.click('#toolbar [data-tool="select"]');
+  assert.match(await cursorOf('.pdfViewer .textLayer span'), /^url\(.*\) 12 12, text$/);
+  await s.page.click('#toolbar [data-tool="highlight"]');
+  assert.match(await cursorOf('.pdfViewer .textLayer span'), /^url\(.*\) 12 12, text$/);
+  await s.page.click('#toolbar [data-tool="text"]');
+  assert.match(await cursorOf('.objLayer'), /^url\(.*\) 12 12, text$/);
+  // the hand, open and closed, over the page and over the text on it
+  await s.page.click('#toolbar [data-tool="hand"]');
+  assert.match(await cursorOf('#viewerContainer'), /^url\(.*\) 12 12, grab$/);
+  assert.match(await cursorOf('.pdfViewer .textLayer span'), /^url\(.*\) 12 12, grab$/);
+  const pageBox = await s.page.locator('.pdfViewer .page').first().boundingBox();
+  await s.page.mouse.move(pageBox.x + 200, pageBox.y + 200);
+  await s.page.mouse.down();
+  assert.match(await cursorOf('.pdfViewer .textLayer span'), /^url\(.*\) 12 12, grabbing$/);
+  await s.page.mouse.up();
+  await s.page.click('#toolbar [data-tool="select"]');
+  // the page thumbnails are white paper too
+  assert.match(await cursorOf('#thumbs .thumb'), /^url\(.*\) 9 3, pointer$/);
+  // nothing over the page asks the system for its own text bar or hand
+  const plain = await s.page.evaluate(() => [...document.querySelectorAll('#viewerContainer, #viewerContainer *')]
+    .map((el) => getComputedStyle(el).cursor).filter((c) => /^(text|grab|grabbing|pointer|move|crosshair)$/.test(c)));
+  assert.deepEqual(plain, []);
+});
+
+test("each of the app's pointers can be seen on white paper, on black and on grey", async () => {
+  const seen = await s.page.evaluate(async () => {
+    const out = {};
+    for (const name of ['cross', 'move', 'nwse', 'nesw', 'ibeam', 'grab', 'grabbing', 'hand']) {
+      const value = getComputedStyle(document.documentElement).getPropertyValue(`--${name}`);
+      const url = /url\("(.*?)"\)/.exec(value)[1];
+      const img = new Image();
+      await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error(`${name} did not load`)); img.src = url; });
+      const count = (bg, test) => {
+        // drawn four times the size, so that what is counted is the shape and not the soft edge of a thin line
+        const c = document.createElement('canvas'); c.width = img.width * 4; c.height = img.height * 4;
+        const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) if (test((d[i] + d[i + 1] + d[i + 2]) / 3)) n++;
+        return n;
+      };
+      // pixels that stand out clearly from the background
+      out[name] = { size: [img.width, img.height], onWhite: count('#ffffff', (v) => v < 70), onBlack: count('#000000', (v) => v > 185), darkOnGrey: count('#808080', (v) => v < 40), lightOnGrey: count('#808080', (v) => v > 215) };
+    }
+    return out;
+  });
+  for (const [name, c] of Object.entries(seen)) {
+    assert.deepEqual(c.size, [24, 24], name);
+    assert.ok(c.onWhite >= 200, `${name} shows on white paper: ${c.onWhite} dark pixels`);
+    assert.ok(c.onBlack >= 200, `${name} shows on black: ${c.onBlack} light pixels`);
+    assert.ok(c.darkOnGrey >= 200 && c.lightOnGrey >= 200, `${name} has a dark body and a light edge: ${JSON.stringify(c)}`);
+  }
 });
