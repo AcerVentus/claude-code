@@ -371,15 +371,18 @@ class LayoutTest(VentusTestCase):
         resize = "document.querySelector('sidebar-main').style.width = arguments[0] ? arguments[0] + 'px' : '';"
         try:
             self.js("for (const id of arguments[0]) CustomizableUI.addWidgetToArea(id, 'nav-bar');", extra)
-            for width in (0, 120, 420, 120):
+            least = self.js("return V.sidebarWidthLimits.least;")
+            for width in (0, 120, 200, 236, 420, 120):
                 self.js(resize, width)
                 # Firefox moves buttons in and out of the "more tools" menu a moment
                 # after the width changes.
                 time.sleep(1.0)
                 g = self.js(measure)
                 if width == 120:
-                    self.assertGreaterEqual(g["sidebar"]["w"], 240, "the sidebar can be made narrower than its toolbar")
+                    self.assertGreaterEqual(g["sidebar"]["w"], least, "the sidebar can be made narrower than its toolbar")
                     self.assertTrue(g["overflowing"], g)
+                    # The buttons that are always there stay, in two rows.
+                    self.assertTrue({"ventus-sidebar-button", "back-button", "forward-button", "reload-button", "unified-extensions-button", "PanelUI-menu-button", "nav-bar-overflow-button"} <= {b["id"] for b in g["buttons"]}, g)
                 if width == 420:
                     self.assertFalse(g["overflowing"], g)
                     self.assertTrue(set(extra) <= {b["id"] for b in g["buttons"]}, g)
@@ -764,6 +767,235 @@ class SidebarTest(VentusTestCase):
         self.assert_no_ventus_errors()
 
 
+class SidebarResizeTest(VentusTestCase):
+    """Dragging the edge of the sidebar: narrower, wider, and all the way shut."""
+
+    BUTTONS = ["ventus-sidebar-button", "back-button", "forward-button", "stop-reload-button", "unified-extensions-button", "PanelUI-button"]
+
+    def mouse(self, kind: str, x: float, y: float = 400):
+        self.js("window.synthesizeMouseEvent(arguments[0], arguments[1], arguments[2], { button: 0, clickCount: 1 }, {});", kind, x, y)
+
+    def grab(self) -> float:
+        """Press the mouse button on the handle. Returns where the pointer is."""
+        box = self.js("return rect(document.getElementById('ventus-resizer'));")
+        self.assertGreater(box["w"], 6, "the handle is too thin to get hold of")
+        x = box["x"] + box["w"] / 2
+        self.mouse("mousemove", x)
+        self.mouse("mousedown", x)
+        self.assertTrue(self.js("return document.documentElement.hasAttribute('ventus-resizing');"), "pressing the handle did not start a resize")
+        return x
+
+    def drag_to(self, width: float, release: bool = True) -> None:
+        """Drag the handle until the sidebar's edge is `width` from the window's edge."""
+        start = self.js("return rect(document.getElementById('sidebar-container')).right;")
+        x = self.grab()
+        offset = x - start
+        # In steps, as a hand does it.
+        for step in range(1, 9):
+            self.mouse("mousemove", start + (width - start) * step / 8 + offset)
+        if release:
+            self.mouse("mouseup", width + offset)
+
+    def geometry(self) -> dict:
+        return self.js(
+            """
+            const g = { buttons: {}, limits: V.sidebarWidthLimits };
+            for (const id of arguments[0]) { g.buttons[id] = rect(document.getElementById(id)); }
+            g.sidebar = rect(document.getElementById('sidebar-container'));
+            g.toolbar = rect(document.getElementById('navigator-toolbox'));
+            g.field = rect(document.getElementById('urlbar-container'));
+            g.page = rect(document.getElementById('tabbrowser-tabbox'));
+            g.lights = rect(document.querySelector('#nav-bar > .titlebar-buttonbox-container'));
+            g.lightsShown = AppConstants.platform == 'macosx' && g.lights.w > 0;
+            g.tab = rect(gBrowser.selectedTab);
+            g.twoRows = document.documentElement.hasAttribute('ventus-two-rows');
+            g.collapsed = document.documentElement.getAttribute('ventus-sidebar') == 'collapsed';
+            g.saved = SidebarController.getUIState().expandedLauncherWidth;
+            return g;
+            """,
+            self.BUTTONS,
+        )
+
+    def assert_toolbar_fits(self, g: dict, context: str):
+        """Every button in reach, inside the sidebar, and none on top of another."""
+        boxes = dict(g["buttons"])
+        if g["lightsShown"]:
+            boxes["window buttons"] = g["lights"]
+        boxes["address field"] = g["field"]
+        for name, b in boxes.items():
+            self.assertGreater(b["w"], 20, f"{context}: {name} is gone ({b})")
+            self.assertGreaterEqual(b["x"], g["sidebar"]["x"] - 0.5, f"{context}: {name} sticks out of the sidebar ({b})")
+            self.assertLessEqual(b["right"], g["sidebar"]["right"] + 0.5, f"{context}: {name} sticks out of the sidebar ({b})")
+            self.assertLessEqual(b["bottom"], g["toolbar"]["bottom"] + 0.5, f"{context}: {name} hangs below the toolbar ({b})")
+        names = sorted(boxes)
+        for i, a in enumerate(names):
+            for b in names[i + 1 :]:
+                p, q = boxes[a], boxes[b]
+                apart = p["right"] <= q["x"] + 0.5 or q["right"] <= p["x"] + 0.5 or p["bottom"] <= q["y"] + 0.5 or q["bottom"] <= p["y"] + 0.5
+                self.assertTrue(apart, f"{context}: {a} {p} is on top of {b} {q}")
+        self.assertGreaterEqual(g["tab"]["y"], g["toolbar"]["bottom"] - 0.5, f"{context}: the toolbar covers the tabs")
+
+    def test_1_the_handle_sits_between_the_sidebar_and_the_page(self):
+        self.open_tab("docs", select=True)
+        g = self.js("return { handle: rect(document.getElementById('ventus-resizer')), sidebar: rect(document.getElementById('sidebar-container')), page: rect(document.getElementById('tabbrowser-tabbox')), cursor: getComputedStyle(document.getElementById('ventus-resizer')).cursor };")
+        self.assertLessEqual(g["handle"]["x"], g["sidebar"]["right"], g)
+        self.assertLessEqual(g["handle"]["right"], g["page"]["x"] + 0.5, "the handle lies over the page")
+        self.assertEqual(g["cursor"], "ew-resize")
+        self.assertGreater(g["handle"]["h"], 500)
+
+    def test_2_dragging_it_makes_the_sidebar_narrower(self):
+        before = self.geometry()
+        self.assertFalse(before["twoRows"])
+        self.drag_to(200)
+        g = self.geometry()
+        self.assertAlmostEqual(g["sidebar"]["w"], 200, delta=2)
+        self.assertAlmostEqual(g["toolbar"]["w"], g["sidebar"]["w"], delta=1, msg="the toolbar did not follow the sidebar")
+        self.assertLess(g["page"]["x"], before["page"]["x"] - 40, "the page did not get the room")
+        self.assertAlmostEqual(g["saved"], g["sidebar"]["w"], delta=1, msg="the width was not handed to Firefox to keep")
+        self.assertFalse(self.js("return document.documentElement.hasAttribute('ventus-resizing');"))
+        # Too narrow for one row of buttons: they are all still there, in two.
+        self.assertTrue(g["twoRows"])
+        self.assert_toolbar_fits(g, "at 200 pixels")
+        self.assertGreater(g["buttons"]["back-button"]["y"], g["buttons"]["ventus-sidebar-button"]["y"] + 10, "back did not move to a second row")
+        self.assertAlmostEqual(g["buttons"]["PanelUI-button"]["y"], g["buttons"]["ventus-sidebar-button"]["y"], delta=3, msg="the menu left the first row")
+        self.shot("sidebar-narrow")
+
+    def test_3_it_stops_at_the_narrowest_that_still_works(self):
+        least = self.geometry()["limits"]["least"]
+        self.drag_to(least - 20)
+        g = self.geometry()
+        self.assertFalse(g["collapsed"], "a little under the minimum already put the sidebar away")
+        self.assertAlmostEqual(g["sidebar"]["w"], least, delta=1)
+        self.assert_toolbar_fits(g, "at its narrowest")
+        self.shot("sidebar-narrowest")
+
+    def test_4_nothing_overlaps_at_any_width(self):
+        limits = self.geometry()["limits"]
+        for width in range(int(limits["most"]), int(limits["least"]) - 1, -7):
+            self.js("V._showSidebarWidth(arguments[0]);", width)
+            g = self.geometry()
+            self.assertAlmostEqual(g["sidebar"]["w"], width, delta=1)
+            self.assert_toolbar_fits(g, f"at {width} pixels")
+        self.js("V.setSidebarWidth(arguments[0]);", limits["least"])
+
+    def test_5_dragging_it_wider_brings_back_the_single_row(self):
+        self.drag_to(320)
+        g = self.geometry()
+        self.assertAlmostEqual(g["sidebar"]["w"], 320, delta=2)
+        self.assertFalse(g["twoRows"])
+        self.assert_toolbar_fits(g, "at 320 pixels")
+        self.assertAlmostEqual(g["buttons"]["back-button"]["y"], g["buttons"]["ventus-sidebar-button"]["y"], delta=3)
+
+    def test_6_dragged_to_the_edge_it_snaps_shut(self):
+        limits = self.geometry()["limits"]
+        self.drag_to(limits["snap"] - 30, release=False)
+        # Already while the button is down.
+        self.assertTrue(self.geometry()["collapsed"], "the sidebar did not close when dragged to the window's edge")
+        self.wait("return rect(document.getElementById('tabbrowser-tabbox')).x < 20;", "the page to take the sidebar's room")
+        # Dragged back out in the same go, it is back.
+        self.mouse("mousemove", 260)
+        g = self.geometry()
+        self.assertFalse(g["collapsed"], "dragging back out did not bring the sidebar back")
+        self.assertGreater(g["sidebar"]["w"], limits["least"] - 1)
+        # And to the edge again, and let go.
+        for x in (150, 80, 30):
+            self.mouse("mousemove", x)
+        self.mouse("mouseup", 30)
+        self.assertTrue(self.geometry()["collapsed"])
+        self.assertTrue(self.js("return V.sidebarCollapsed;"), "the sidebar is only shown as closed, not closed")
+        self.assertFalse(self.js("return document.documentElement.hasAttribute('ventus-resizing');"))
+        self.assertFalse(self.js("const b = document.getElementById('ventus-resizer'); return b.getBoundingClientRect().width > 0;"), "the handle is still there with the sidebar put away")
+        # It comes back as wide as it was before that drag.
+        self.js("V.toggleSidebar();")
+        self.wait("return !document.documentElement.hasAttribute('ventus-sidebar');")
+        self.assertAlmostEqual(self.geometry()["sidebar"]["w"], 320, delta=2)
+
+    def test_7_escape_gives_up_a_drag(self):
+        self.drag_to(210, release=False)
+        self.assertAlmostEqual(self.geometry()["sidebar"]["w"], 210, delta=2)
+        self.js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));")
+        g = self.geometry()
+        self.assertAlmostEqual(g["sidebar"]["w"], 320, delta=2)
+        self.assertFalse(self.js("return document.documentElement.hasAttribute('ventus-resizing');"))
+        self.mouse("mouseup", 210)
+        self.assertAlmostEqual(self.geometry()["sidebar"]["w"], 320, delta=2)
+
+    def test_8_a_double_click_gives_the_usual_width(self):
+        self.js("document.getElementById('ventus-resizer').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, button: 0 }));")
+        g = self.geometry()
+        self.assertAlmostEqual(g["sidebar"]["w"], 250, delta=1)
+        self.assertFalse(g["twoRows"])
+
+    def test_zz_no_errors(self):
+        self.assert_no_ventus_errors()
+
+
+class SidebarPerWindowTest(VentusTestCase):
+    """Each window has its own sidebar: open in one, put away in another."""
+
+    OTHERS = "const others = [...Services.wm.getEnumerator('navigator:browser')].filter(w => w != window);"
+    STATE = OTHERS + """
+        const describe = w => ({
+          collapsed: w.document.documentElement.getAttribute('ventus-sidebar') == 'collapsed',
+          width: Math.round(w.document.getElementById('sidebar-container').getBoundingClientRect().width),
+          page: Math.round(w.document.getElementById('tabbrowser-tabbox').getBoundingClientRect().x),
+        });
+        return [window, ...others].map(describe);
+    """
+
+    def states(self) -> list:
+        return self.js(self.STATE)
+
+    def test_1_a_tab_pulled_out_gets_a_window_with_its_own_sidebar(self):
+        self.open_tab("docs")
+        self.open_tab("mail", select=True)
+        self.js("gBrowser.replaceTabWithWindow(gBrowser.tabs.find(t => t.label == 'Project brief'));")
+        self.wait_for_new_windows(1)
+        self.wait(self.OTHERS + "return !!VentusGlue.forWindow(others[0])?.activeSpaceId;", "the new window's sidebar")
+        first, second = self.states()
+        self.assertFalse(first["collapsed"])
+        self.assertFalse(second["collapsed"], "the new window did not start like the one it came from")
+
+        # Put it away in the new window only.
+        self.js(self.OTHERS + "VentusGlue.forWindow(others[0]).toggleSidebar();")
+        first, second = self.states()
+        self.assertTrue(second["collapsed"])
+        self.assertFalse(first["collapsed"], "putting the sidebar away in one window put it away in the other")
+        self.assertGreater(first["page"], 200)
+        self.assertLess(second["page"], 20)
+
+        # And the other way round.
+        self.js("V.toggleSidebar();")
+        self.js(self.OTHERS + "VentusGlue.forWindow(others[0]).toggleSidebar();")
+        first, second = self.states()
+        self.assertTrue(first["collapsed"])
+        self.assertFalse(second["collapsed"], "the windows' sidebars are still tied together")
+        self.js("V.toggleSidebar();")
+
+    def test_2_each_window_has_its_own_width(self):
+        self.js(self.OTHERS + "VentusGlue.forWindow(others[0]).setSidebarWidth(190);")
+        self.wait(self.OTHERS + "return Math.round(others[0].document.getElementById('sidebar-container').getBoundingClientRect().width) == 190;", "the second window's sidebar to be resized")
+        first, second = self.states()
+        self.assertEqual(second["width"], 190)
+        self.assertEqual(first["width"], 250, "resizing one window's sidebar resized the other's")
+        self.assertTrue(self.js(self.OTHERS + "return others[0].document.documentElement.hasAttribute('ventus-two-rows') && !document.documentElement.hasAttribute('ventus-two-rows');"))
+
+    def test_3_a_new_window_starts_like_the_one_it_was_opened_from(self):
+        # From the second window, with its sidebar put away. The last choice made
+        # anywhere is the first window's, to show its sidebar, and is not what counts.
+        self.js(self.OTHERS + "VentusGlue.forWindow(others[0]).toggleSidebar(); V.toggleSidebar(); V.toggleSidebar(); others[0].OpenBrowserWindow();")
+        self.wait_for_new_windows(2)
+        self.wait(self.OTHERS + "return others.length == 2 && others.every(w => !!VentusGlue.forWindow(w)?.activeSpaceId);", "the third window's sidebar")
+        states = self.states()
+        self.assertFalse(states[0]["collapsed"])
+        self.assertEqual(sorted(s["collapsed"] for s in states[1:]), [True, True], f"the window opened from one with the sidebar put away did not start that way: {states}")
+        self.close_new_windows()
+        self.assertFalse(self.states()[0]["collapsed"])
+
+    def test_zz_no_errors(self):
+        self.assert_no_ventus_errors()
+
+
 class ReaderViewTest(VentusTestCase):
     def test_1_button_shows_in_the_address_pill_on_an_article(self):
         self.open_tab("mail", select=True)
@@ -1054,7 +1286,7 @@ class PersistenceTest(VentusTestCase):
         self.js("V.setPinnedInSpace(gBrowser.tabs.find(t => t.label == 'Project brief'), true);")
         work = self.js("const s = VentusSpaces.create({ name: 'Work', hue: 25 }); V.switchSpace(s.id); return s.id;")
         self.open_tab("mail", select=True)
-        self.js("Services.prefs.setBoolPref('ventus.sidebar.collapsed', true);")
+        self.js("V.setSidebarWidth(204); V.toggleSidebar();")
         time.sleep(1.0)
 
         type(self).m = self.browser.restart()
@@ -1069,6 +1301,34 @@ class PersistenceTest(VentusTestCase):
         self.assertTrue(tabs["Project brief"]["spacePinned"])
         self.assertTrue(tabs["Project brief"]["hidden"])
         self.assertEqual(self.js("return document.documentElement.getAttribute('ventus-sidebar');"), "collapsed")
+        # Brought back, the sidebar is as wide as it was left.
+        self.js("V.toggleSidebar();")
+        self.wait("return Math.round(rect(document.getElementById('sidebar-container')).w) == 204;", "the sidebar to come back at the width it had")
+        self.assertTrue(self.js("return document.documentElement.hasAttribute('ventus-two-rows');"))
+        self.assert_no_ventus_errors()
+
+
+class TwoWindowRestartTest(VentusTestCase):
+    def test_each_window_comes_back_with_its_own_sidebar(self):
+        self.open_tab("docs", select=True)
+        self.js("V.setSidebarWidth(204); OpenBrowserWindow();")
+        self.wait_for_new_windows(1)
+        others = SidebarPerWindowTest.OTHERS
+        self.wait(others + "return !!VentusGlue.forWindow(others[0])?.activeSpaceId;", "the second window's sidebar")
+        self.js(others + "const v = VentusGlue.forWindow(others[0]); v.setSidebarWidth(300); v.toggleSidebar();")
+        time.sleep(1.0)
+
+        type(self).m = self.browser.restart()
+        self.wait_ready()
+        self.wait("return [...Services.wm.getEnumerator('navigator:browser')].length == 2;", "both windows to be restored")
+        self.wait("return [...Services.wm.getEnumerator('navigator:browser')].every(w => !!VentusGlue.forWindow(w)?.activeSpaceId && w.gBrowserInit?.delayedStartupFinished);", "both windows' sidebars")
+        describe = """
+            return [...Services.wm.getEnumerator('navigator:browser')].map(w => ({
+              collapsed: w.document.documentElement.getAttribute('ventus-sidebar') == 'collapsed',
+              width: Math.round(VentusGlue.forWindow(w).sidebarWidth),
+            })).sort((a, b) => a.collapsed - b.collapsed);
+        """
+        self.wait("const s = (() => {" + describe + "})(); return s[1].collapsed && !s[0].collapsed && s[0].width == 204 && s[1].width == 300;", "one window with the sidebar open at 204 and one with it put away at 300")
         self.assert_no_ventus_errors()
 
 

@@ -38,7 +38,14 @@ rounded card.
 - **Command bar.** New Tab does not open a blank tab. It opens the address field in
   the middle of the window; the tab is created when you choose something.
 - **Hide the sidebar.** Collapse it for a full-window page; move the pointer to the
-  left edge and it slides out over the page.
+  left edge and it slides out over the page. Each window has its own sidebar: it can
+  be open in one and hidden in another. A new window, or a tab dragged out into one,
+  starts like the window it came from, and a restored window comes back as it was.
+- **Resize the sidebar.** Drag its edge beside the page. Made narrow, the buttons at
+  the top move into two rows so that none is lost; dragged almost to the window's
+  edge, the sidebar snaps shut (drag back out before letting go to keep it). Escape
+  gives up a drag, and a double-click on the edge gives the usual width. The width
+  is kept per window as well.
 - **Split view.** Firefox's own: select two tabs, right-click, *Add Split View*.
 - **Reader View.** On an article, a page icon appears at the end of the address field:
   it shows the article alone, without the page around it. Also in the Library menu.

@@ -14,6 +14,7 @@
  * VentusWindow keeps these custom properties up to date on :root:
  *   --ventus-hue              the active Space's colour, as an OKLCH hue angle
  *   --ventus-sidebar-width    the sidebar's current width
+ *   --ventus-sidebar-min      the narrowest it can be dragged
  *   --ventus-toolbox-height   the height of the toolbar laid over the sidebar
  */
 
@@ -274,12 +275,10 @@
   -moz-window-dragging: drag;
 }
 
-/* The narrowest the sidebar can be dragged. The toolbar's row still fits then: the
- * sidebar button, back, forward, reload, extensions, the "more tools" button that
- * takes whatever else was added to the toolbar, and the menu (on macOS the window
- * buttons take the place of the last two, which sit a row lower). */
+/* The narrowest the sidebar can be dragged. VentusWindow sets it, and puts the
+ * toolbar's buttons in two rows (see "Two rows of buttons") when one no longer fits. */
 :root[ventus] sidebar-main {
-  min-width: 244px;
+  min-width: var(--ventus-sidebar-min, 160px);
 }
 
 :root[ventus] sidebar-main {
@@ -295,8 +294,129 @@
   margin: 0;
   border: 0;
   background: transparent;
-  /* Keep the splitter draggable without it eating into the page card. */
   appearance: none;
+  /* It keeps the gap beside the page. Resizing is done by #ventus-resizer, over it. */
+  pointer-events: none;
+}
+
+/* --- The handle to resize the sidebar by ----------------------------------- */
+
+/* It covers the gap between the sidebar and the page, and a little of the sidebar's
+ * edge. Dragged, it resizes the sidebar; dragged close to the window's edge, it puts
+ * the sidebar away. See "Resizing the sidebar" in VentusWindow. */
+#ventus-resizer {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: calc(var(--ventus-sidebar-width) - 3px);
+  width: calc(var(--ventus-gap) + 3px);
+  z-index: 5;
+  cursor: ew-resize;
+  -moz-window-dragging: no-drag;
+}
+
+/* A line down the middle of the gap, while the pointer is on the handle. */
+#ventus-resizer::after {
+  content: "";
+  position: absolute;
+  inset-block: calc(var(--ventus-top-gap) + var(--ventus-radius)) calc(var(--ventus-gap) + var(--ventus-radius));
+  inset-inline-start: calc(3px + var(--ventus-gap) / 2 - 1px);
+  width: 2px;
+  border-radius: 1px;
+  background-color: var(--ventus-accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+#ventus-resizer:hover::after,
+:root[ventus-resizing] #ventus-resizer::after {
+  opacity: 0.7;
+}
+
+/* Nothing to resize while the sidebar is put away or the page has the whole window.
+ * (Not during a drag: the drag itself can put the sidebar away, and the handle has to
+ * stay to see the drag end.) */
+:root[ventus]:is([ventus-sidebar="collapsed"], [inFullscreen], [inDOMFullscreen], [customizing]):not([ventus-resizing]) #ventus-resizer {
+  display: none;
+}
+
+:root[ventus][ventus-resizing] #ventus-resizer::after {
+  transition: none;
+}
+
+:root[ventus][ventus-resize-closing] #ventus-resizer::after {
+  opacity: 0;
+}
+
+/* --- Two rows of buttons ---------------------------------------------------- */
+
+/* A sidebar dragged narrow has no room for every button in one row. Then the sidebar
+ * button and the menu keep the first row, and back, forward, reload and extensions
+ * move to a second, so that nothing is lost. VentusWindow sets the attribute. */
+:root[ventus][ventus-two-rows] #nav-bar-customization-target {
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+
+/* The break between the rows. A pseudo-element, so that Firefox, which adds up the
+ * widths of the toolbar's children to see whether they fit, does not count it. */
+:root[ventus][ventus-two-rows] #nav-bar-customization-target::after {
+  content: "";
+  flex: 0 0 100%;
+  order: 1;
+  height: 0;
+}
+
+:root[ventus][ventus-two-rows] #nav-bar-customization-target > :not(#ventus-sidebar-button) {
+  order: 2;
+}
+
+:root[ventus][ventus-two-rows] #nav-bar-customization-target > #back-button {
+  margin-inline-start: 0;
+}
+
+/* The menu, and the "more tools" button when there is one, at the end of the first
+ * row. They are positioned so that the second row can use the sidebar's whole width. */
+:root[ventus][ventus-two-rows] #nav-bar > :is(#PanelUI-button, #nav-bar-overflow-button) {
+  position: absolute;
+  inset-block: 6px auto;
+  inset-inline-end: var(--ventus-gap);
+  height: 28px;
+}
+
+:root[ventus][ventus-two-rows] #nav-bar > #PanelUI-button {
+  display: flex;
+  align-items: center;
+}
+
+:root[ventus][ventus-two-rows] #nav-bar > #nav-bar-overflow-button {
+  inset-inline-end: calc(var(--ventus-gap) + 32px);
+}
+
+@media (-moz-platform: macos) {
+  /* The window buttons share the first row with the sidebar button and the menu;
+   * extensions joins the second row, and the address field gets its row back. */
+  :root[ventus][ventus-two-rows] #nav-bar {
+    --ventus-field-inset-end: var(--ventus-gap);
+  }
+
+  :root[ventus][ventus-two-rows][customtitlebar] #nav-bar > .titlebar-buttonbox-container {
+    position: absolute;
+    inset-block-start: 6px;
+    inset-inline-start: calc(var(--ventus-gap) - 2px);
+    margin-inline-start: 0;
+    /* No taller than the row, or it would reach into the second. */
+    height: 28px;
+  }
+
+  :root[ventus][ventus-two-rows][customtitlebar] #nav-bar-customization-target > #ventus-sidebar-button {
+    margin-inline-start: 68px;
+  }
+
+  :root[ventus][ventus-two-rows] #nav-bar-customization-target > #unified-extensions-button {
+    position: static;
+    height: auto;
+    display: flex;
+  }
 }
 
 :root[ventus] #vertical-tabs {

@@ -14,6 +14,8 @@
 // ---------------------------------------------------------------------------
 
 pref("ventus.enabled", true);
+// Each window shows or hides its own sidebar. This is the last choice made in any of
+// them, for the first window of a run that has no session to come back to.
 pref("ventus.sidebar.collapsed", false);
 pref("ventus.spaces.list", "[]");
 pref("ventus.spaces.lastActive", "");

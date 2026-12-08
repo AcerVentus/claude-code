@@ -4,7 +4,8 @@
 
 /**
  * Everything Ventus adds to one browser window: the sidebar furniture, Spaces, tabs
- * pinned in a Space, the collapsible sidebar, the command bar and the shortcuts.
+ * pinned in a Space, the sidebar that each window can resize and put away for itself,
+ * the command bar and the shortcuts.
  *
  * Firefox's own objects are reached through the window (win.gBrowser, win.gURLBar,
  * win.SessionStore, ...) rather than imported, so that this file does not depend on
@@ -25,6 +26,7 @@ import { VentusSpaces } from "chrome://ventus/content/VentusSpaces.sys.mjs";
 const TAB_SPACE = "ventus.space";
 const TAB_PINNED = "ventus.pinned";
 const WINDOW_SPACE = "ventus.activeSpace";
+const WINDOW_SIDEBAR = "ventus.sidebar";
 const HIDDEN_BY = "ventus";
 
 const PREF_COLLAPSED = "ventus.sidebar.collapsed";
@@ -43,6 +45,16 @@ const ARCHIVE_CHOICES = [
 ];
 
 const IS_MAC = Services.appinfo.OS == "Darwin";
+
+// The sidebar's width, in CSS pixels. Narrower than SIDEBAR_ONE_ROW, the toolbar's
+// buttons take two rows. SIDEBAR_MIN is the least that still holds both rows (on
+// macOS the window buttons share the first). Dragged SIDEBAR_SNAP narrower than that,
+// the sidebar closes.
+const SIDEBAR_DEFAULT = 250;
+const SIDEBAR_ONE_ROW = 244;
+const SIDEBAR_MIN = IS_MAC ? 180 : 160;
+const SIDEBAR_SNAP = 56;
+const SIDEBAR_MAX = 600;
 
 // What Firefox puts in a drag for the tab (or tab group label) being dragged.
 const TAB_DROP_TYPE = "application/x-moz-tabbrowser-tab";
@@ -71,6 +83,8 @@ export class VentusWindow {
     this._newTabMode = false;
     this._peekTimer = null;
     this._destroyed = false;
+    this.sidebarCollapsed = false;
+    this._resize = null;
   }
 
   // ---------------------------------------------------------------------------
@@ -86,6 +100,7 @@ export class VentusWindow {
     this._buildTodayDivider();
     this._buildSwitcher();
     this._buildHotzone();
+    this._buildResizer();
     this._buildSpacePanel();
     this._buildLibraryMenu();
     this._buildTabContextMenu();
@@ -100,8 +115,12 @@ export class VentusWindow {
     this._initTabDragging();
 
     this._observe(VentusSpaces.TOPIC_CHANGED, () => this._onSpacesChanged());
-    this._observePref(PREF_COLLAPSED, () => this._applyCollapsed());
+    this.sidebarCollapsed = this._initialSidebarCollapsed();
     this._applyCollapsed();
+    // Each window keeps its own answer with its session, whether or not it was ever
+    // asked. Firefox starts tracking the window's session around now.
+    this._rememberSidebar();
+    win.delayedStartupPromise?.then(() => !this._destroyed && this._savedSidebarCollapsed() === null && this._rememberSidebar());
   }
 
   destroy() {
@@ -337,23 +356,15 @@ export class VentusWindow {
     const { win, root } = this;
     const container = this.$("sidebar-container");
     const toolbox = this.$("navigator-toolbox");
-    let lastWidth = 0;
+    root.style.setProperty("--ventus-sidebar-min", `${SIDEBAR_MIN}px`);
     const update = () => {
       if (this._destroyed) {
         return;
       }
-      if (container && !this.sidebarFloats) {
-        const width = container.getBoundingClientRect().width;
-        if (width > 0) {
-          root.style.setProperty("--ventus-sidebar-width", `${width}px`);
-          // Firefox works out which toolbar buttons fit, and moves the rest into the
-          // "more tools" menu, when the window changes size. Here the toolbar is as
-          // wide as the sidebar, so it has to do the same when the sidebar does.
-          if (lastWidth && Math.abs(width - lastWidth) >= 1) {
-            win.dispatchEvent(new win.Event("resize"));
-          }
-          lastWidth = width;
-        }
+      if (container) {
+        // Put away, the sidebar is as wide as this says, so there is nothing to measure
+        // but the width Firefox restored for it.
+        this._publishSidebarWidth(this.sidebarFloats ? parseFloat(container.style.width) : container.getBoundingClientRect().width);
       }
       if (toolbox) {
         const height = toolbox.getBoundingClientRect().height;
@@ -373,6 +384,172 @@ export class VentusWindow {
     update();
   }
 
+  /** Tell the stylesheet, and Firefox's toolbar, how wide the sidebar is. */
+  _publishSidebarWidth(width) {
+    const { win, root } = this;
+    if (!(width > 0)) {
+      return;
+    }
+    root.style.setProperty("--ventus-sidebar-width", `${width}px`);
+    // Too narrow for every button in one row: they take two.
+    const twoRows = width < SIDEBAR_ONE_ROW;
+    if (twoRows != root.hasAttribute("ventus-two-rows")) {
+      root.toggleAttribute("ventus-two-rows", twoRows);
+      if (this._resize && !win.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        // Mid-drag, the buttons that changed rows fade in where they now are.
+        for (const button of this.doc.querySelectorAll("#nav-bar-customization-target > toolbarbutton:not(#ventus-sidebar-button), #nav-bar > #PanelUI-button")) {
+          button.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+        }
+      }
+    }
+    // Firefox works out which toolbar buttons fit, and moves the rest into the
+    // "more tools" menu, when the window changes size. Here the toolbar is as
+    // wide as the sidebar, so it has to do the same when the sidebar does.
+    if (this._lastSidebarWidth && Math.abs(width - this._lastSidebarWidth) >= 1) {
+      win.dispatchEvent(new win.Event("resize"));
+    }
+    this._lastSidebarWidth = width;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Resizing the sidebar
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The handle between the sidebar and the page. Firefox has a splitter there, but it
+   * stops at a minimum width and knows nothing of putting the sidebar away, so Ventus
+   * lays its own handle over it: drag to resize, drag to the window's edge to close,
+   * double-click for the usual width.
+   */
+  _buildResizer() {
+    const handle = this._html("div", { id: "ventus-resizer", role: "separator", "aria-orientation": "vertical" }, this.doc.body);
+    this.resizer = handle;
+    this._listen(handle, "pointerdown", event => this._onResizeStart(event));
+    this._listen(handle, "pointermove", event => this._onResizeMove(event));
+    this._listen(handle, "pointerup", event => this._endResize(event, true));
+    this._listen(handle, "pointercancel", event => this._endResize(event, false));
+    this._listen(handle, "lostpointercapture", event => this._endResize(event, false));
+    this._listen(handle, "dblclick", () => this.setSidebarWidth(SIDEBAR_DEFAULT));
+    this._listen(
+      this.win,
+      "keydown",
+      event => {
+        if (this._resize && event.key == "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          this._endResize(null, false);
+        }
+      },
+      true
+    );
+  }
+
+  get sidebarWidthLimits() {
+    const most = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(this.win.innerWidth / 2)));
+    return { least: SIDEBAR_MIN, most, snap: SIDEBAR_MIN - SIDEBAR_SNAP };
+  }
+
+  /** The sidebar's width when it is open. */
+  get sidebarWidth() {
+    return parseFloat(this.root.style.getPropertyValue("--ventus-sidebar-width")) || SIDEBAR_DEFAULT;
+  }
+
+  /** How far the pointer is from the window edge the sidebar is on. */
+  _pointerInset(event) {
+    return this.win.RTL_UI ? this.win.innerWidth - event.clientX : event.clientX;
+  }
+
+  /** Resize the sidebar without remembering the width: what a drag does as it goes. */
+  _showSidebarWidth(width) {
+    const { least, most } = this.sidebarWidthLimits;
+    width = Math.round(Math.max(least, Math.min(most, width)));
+    const container = this.$("sidebar-container");
+    if (container) {
+      container.style.width = `${width}px`;
+    }
+    this._publishSidebarWidth(width);
+    return width;
+  }
+
+  /** Resize the sidebar and remember the width for this window. */
+  setSidebarWidth(width) {
+    width = this._showSidebarWidth(width);
+    try {
+      // Firefox keeps it with the window's session and gives it to new windows.
+      const state = this.win.SidebarController?._state;
+      if (state) {
+        state.expandedLauncherWidth = width;
+      }
+    } catch (error) {
+      console.error("Ventus: could not save the sidebar's width.", error);
+    }
+    return width;
+  }
+
+  _onResizeStart(event) {
+    if (event.button != 0 || this._resize || this.sidebarFloats) {
+      return;
+    }
+    event.preventDefault();
+    const width = this.sidebarWidth;
+    this._resize = { pointer: event.pointerId, from: width, grab: this._pointerInset(event) - width, closing: false };
+    try {
+      this.resizer.setPointerCapture(event.pointerId);
+    } catch (error) {
+      // The pointer is already gone; the drag ends with the next event.
+    }
+    this.root.setAttribute("ventus-resizing", "");
+  }
+
+  _onResizeMove(event) {
+    const resize = this._resize;
+    if (!resize || event.pointerId != resize.pointer) {
+      return;
+    }
+    const wanted = this._pointerInset(event) - resize.grab;
+    const closing = wanted < this.sidebarWidthLimits.snap;
+    if (closing != resize.closing) {
+      // Past the point of no use: show the sidebar put away. Dragging back out, while
+      // the button is still down, brings it back.
+      resize.closing = closing;
+      this.root.toggleAttribute("ventus-resize-closing", closing);
+      if (closing) {
+        this._showSidebarWidth(resize.from);
+        this.root.setAttribute("ventus-sidebar", "collapsed");
+      } else {
+        this.root.removeAttribute("ventus-sidebar");
+      }
+    }
+    if (!closing) {
+      this._showSidebarWidth(wanted);
+    }
+  }
+
+  _endResize(event, keep) {
+    const resize = this._resize;
+    if (!resize || (event && event.pointerId != resize.pointer)) {
+      return;
+    }
+    this._resize = null;
+    this.root.removeAttribute("ventus-resizing");
+    this.root.removeAttribute("ventus-resize-closing");
+    try {
+      this.resizer.releasePointerCapture(resize.pointer);
+    } catch (error) {
+      // Already released.
+    }
+    if (keep && resize.closing) {
+      // Closed by the drag. The width it had is the one it comes back with.
+      this._showSidebarWidth(resize.from);
+      this.setSidebarCollapsed(true);
+    } else if (keep) {
+      this.setSidebarWidth(this.sidebarWidth);
+    } else {
+      this._showSidebarWidth(resize.from);
+      this._applyCollapsed();
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Collapsed sidebar
   // ---------------------------------------------------------------------------
@@ -383,11 +560,62 @@ export class VentusWindow {
   }
 
   toggleSidebar() {
-    Services.prefs.setBoolPref(PREF_COLLAPSED, !Services.prefs.getBoolPref(PREF_COLLAPSED, false));
+    this.setSidebarCollapsed(!this.sidebarCollapsed);
+  }
+
+  /**
+   * Show or put away this window's sidebar. Each window has its own; the pref only
+   * remembers the last choice, for the next window that has nothing to go by.
+   */
+  setSidebarCollapsed(collapsed) {
+    this.sidebarCollapsed = !!collapsed;
+    this._rememberSidebar();
+    Services.prefs.setBoolPref(PREF_COLLAPSED, this.sidebarCollapsed);
+    this._applyCollapsed();
+  }
+
+  /** Keep this window's choice with its session, for when the window is restored. */
+  _rememberSidebar() {
+    try {
+      this.win.SessionStore.setCustomWindowValue(this.win, WINDOW_SIDEBAR, this.sidebarCollapsed ? "collapsed" : "open");
+    } catch (error) {
+      // Not tracked by the session store (yet).
+    }
+  }
+
+  /** What the session store has for this window: true, false, or null for nothing. */
+  _savedSidebarCollapsed() {
+    try {
+      const saved = this.win.SessionStore.getCustomWindowValue(this.win, WINDOW_SIDEBAR);
+      return saved ? saved == "collapsed" : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /**
+   * A restored window comes back as it was. A new one starts like the window it was
+   * opened from (a tab dragged out, New Window), and the first window of a run starts
+   * like the last choice made.
+   */
+  _initialSidebarCollapsed() {
+    const saved = this._savedSidebarCollapsed();
+    if (saved !== null) {
+      return saved;
+    }
+    try {
+      const from = this.win.opener;
+      if (from && !from.closed && from.document.documentElement.hasAttribute("ventus")) {
+        return from.document.documentElement.getAttribute("ventus-sidebar") == "collapsed";
+      }
+    } catch (error) {
+      // The opener is not a window to copy from.
+    }
+    return Services.prefs.getBoolPref(PREF_COLLAPSED, false);
   }
 
   _applyCollapsed() {
-    const collapsed = Services.prefs.getBoolPref(PREF_COLLAPSED, false);
+    const collapsed = this.sidebarCollapsed;
     if (collapsed) {
       this.root.setAttribute("ventus-sidebar", "collapsed");
     } else {
@@ -542,6 +770,14 @@ export class VentusWindow {
   }
 
   _onWindowRestored() {
+    const collapsed = this._savedSidebarCollapsed();
+    if (collapsed === null) {
+      // A session from before windows kept this.
+      this._rememberSidebar();
+    } else if (collapsed != this.sidebarCollapsed) {
+      this.sidebarCollapsed = collapsed;
+      this._applyCollapsed();
+    }
     for (const tab of this.gBrowser.tabs) {
       this._adoptTab(tab);
     }
