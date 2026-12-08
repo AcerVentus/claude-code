@@ -368,7 +368,8 @@ class LayoutTest(VentusTestCase):
               buttons: shown.map(e => ({ id: e.id, ...rect(e) })),
             };
         """
-        resize = "document.querySelector('sidebar-main').style.width = arguments[0] ? arguments[0] + 'px' : '';"
+        # A width, held to what the sidebar allows, or nothing for the usual width.
+        resize = "if (arguments[0]) { V._showSidebarWidth(arguments[0]); } else { document.getElementById('sidebar-container').style.width = ''; }"
         try:
             self.js("for (const id of arguments[0]) CustomizableUI.addWidgetToArea(id, 'nav-bar');", extra)
             least = self.js("return V.sidebarWidthLimits.least;")
