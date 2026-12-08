@@ -54,12 +54,21 @@ function clearRecent() {
 
 // ---- windows ----------------------------------------------------------------
 let lastFocused = null;
+// The colour of the window behind the page. On Windows a hair of it can show between the menu bar and
+// the page, so it is the colour of the tab row (--surface in the suite stylesheet) in the theme in use,
+// and it changes with the theme.
+function windowBackground() { return nativeTheme.shouldUseDarkColors ? '#1a1a19' : '#f4f4f1'; }
+function paintWindows() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setBackgroundColor(windowBackground());
+}
+nativeTheme.on('updated', paintWindows);
+
 function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
   const win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 720, minHeight: 480,
     ...(at ? placeNear(at) : {}),
     title: 'InSys PDF Editor',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1f2227' : '#eef0f3',
+    backgroundColor: windowBackground(),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -401,7 +410,11 @@ function registerIpc() {
 
   // The theme chosen in the app also sets how the system treats its windows (title bar, menus, and on
   // a Mac the colour of the text pointer), so that a light window is never given dark-window pointers.
-  ipcMain.handle('set-theme', (_e, theme) => { if (['system', 'light', 'dark'].includes(theme)) nativeTheme.themeSource = theme; });
+  ipcMain.handle('set-theme', (_e, theme) => {
+    if (!['system', 'light', 'dark'].includes(theme)) return;
+    nativeTheme.themeSource = theme;
+    paintWindows();
+  });
   ipcMain.handle('close-now', (e) => {
     const win = winOf(e);
     if (win) { stateOf(e.sender).closing = true; win.close(); }

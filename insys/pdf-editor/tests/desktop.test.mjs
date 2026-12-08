@@ -47,7 +47,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the PDF named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.doc && window.insysApp.viewer.pagesCount === 5);
-  assert.equal(await state(() => window.insysApp.version), '1.3.1');
+  assert.equal(await state(() => window.insysApp.version), '1.3.2');
   assert.equal(await state(() => window.insysApp.doc.path), docPath);
   assert.notEqual(await state(() => window.insysApp.platform), 'web');
   await page.waitForFunction(() => document.querySelectorAll('.page canvas').length > 0);
@@ -136,6 +136,12 @@ test('the theme chosen in the app is also the theme of the window itself', { ski
   // On a Mac the system colours its text pointer by the window's theme, so the two must agree.
   const source = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
   const usesDark = () => app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+  // On Windows a hair of the window can show between the menu bar and the tab row; it must not be a dark line.
+  const behind = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase());
+  const tabRow = () => page.evaluate(() => {
+    const [r, g, b] = getComputedStyle(document.querySelector('#doctabs')).backgroundColor.match(/\d+/g).map(Number);
+    return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  });
   // The test driver pins the page to a light colour scheme unless told to leave it to the window.
   await page.emulateMedia({ colorScheme: null });
   await page.evaluate(() => window.insysApp.run('theme-dark'));
@@ -143,12 +149,15 @@ test('the theme chosen in the app is also the theme of the window itself', { ski
   await page.waitForTimeout(200);
   assert.equal(await source(), 'dark');
   assert.equal(await usesDark(), true);
+  assert.equal(await behind(), await tabRow(), 'in the dark theme the window behind the page has the colour of the tab row');
   await page.waitForFunction(() => matchMedia('(prefers-color-scheme: dark)').matches, null, { timeout: 5000 });
   await page.evaluate(() => window.insysApp.run('theme-light'));
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   await page.waitForTimeout(200);
   assert.equal(await source(), 'light');
   assert.equal(await usesDark(), false);
+  assert.equal(await behind(), await tabRow(), 'in the light theme the window behind the page has the colour of the tab row');
+  assert.equal(await behind(), '#f4f4f1');
   await page.waitForFunction(() => !matchMedia('(prefers-color-scheme: dark)').matches, null, { timeout: 5000 });
   // and over the page the pointers are the app's own whatever the theme
   assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('.pdfViewer .textLayer span')).cursor), /^url\(.*\) 12 12, text$/);

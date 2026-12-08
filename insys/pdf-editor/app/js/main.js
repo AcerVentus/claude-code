@@ -58,7 +58,7 @@ const app = {
   // `docs` is every open document, one per tab; `doc` is the one on screen. `sel` and `selPages`
   // belong to the document on screen and are put away with it when another tab is shown.
   doc: null, docs: [], tool: 'select', sel: null, selPages: new Set(), viewer, eventBus, store, toolProps,
-  actions: {}, version: '1.3.1', platform: 'web', windowId: 0,
+  actions: {}, version: '1.3.2', platform: 'web', windowId: 0,
 };
 window.insysApp = app;
 
