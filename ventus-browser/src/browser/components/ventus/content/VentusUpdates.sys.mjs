@@ -7,7 +7,7 @@
  *
  * Ventus is not updated from Mozilla's update servers, which only serve Firefox.
  * Instead it asks the release feed of the Ventus repository (ventus.update.url, a GitHub
- * "list releases" API address) every three hours and compares the newest Ventus release in
+ * "list releases" API address) every hour and compares the newest Ventus release in
  * it with this build (ventus.build.version, set when the browser is built). Nothing is
  * downloaded or installed here: the notice links to the release page.
  *
@@ -24,9 +24,10 @@ const PREF_BUILD = "ventus.build.version";
 const PREF_LAST_CHECK = "ventus.update.lastCheck";
 const PREF_LAST_FOUND = "ventus.update.lastFound";
 
-// Often enough that a security update published in the morning shows the same day.
-const CHECK_INTERVAL_S = 3 * 60 * 60;
-const RETRY_INTERVAL_MS = 60 * 60 * 1000;
+// Every hour, so that a release shows soon after it is published. The timer comes
+// round twice as often, to make up for a check that could not get through.
+const CHECK_INTERVAL_S = 60 * 60;
+const RETRY_INTERVAL_MS = 30 * 60 * 1000;
 const STARTUP_DELAY_MS = 30 * 1000;
 
 /** Ventus releases are tagged "ventus-v153.8.0esr". The repository may hold other tags. */
@@ -175,7 +176,7 @@ export const VentusUpdates = {
       }
       const newest = newestRelease(await response.json(), packageEnding(), releasePages(feed));
       // Only an answer counts as a check. After a failure (offline, GitHub busy) the
-      // hourly timer asks again, rather than leaving a security update unseen for hours.
+      // timer asks again in half an hour, rather than leaving a security update unseen for hours.
       Services.prefs.setIntPref(PREF_LAST_CHECK, Math.floor(Date.now() / 1000));
       if (newest && compareVersions(newest.version, current) > 0) {
         this.available = newest;

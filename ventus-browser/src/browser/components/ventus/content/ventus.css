@@ -203,7 +203,8 @@
 :root[ventus] #notifications-toolbar {
   position: fixed;
   inset-block-start: var(--ventus-top-gap);
-  inset-inline: var(--ventus-sidebar-width) var(--ventus-gap);
+  /* Across the page, which is the whole window's width with the sidebar put away. */
+  inset-inline: var(--ventus-page-start) var(--ventus-gap);
   z-index: 5;
 }
 
@@ -879,6 +880,11 @@
 
   &[ventus-peek] :is(#sidebar-container, #navigator-toolbox) {
     inset-inline-start: var(--ventus-gap);
+  }
+
+  /* A notification bar makes room for the sidebar's buttons while it is slid in. */
+  &[ventus-peek] #notifications-toolbar {
+    inset-inline-start: calc(var(--ventus-sidebar-width) + var(--ventus-gap));
   }
 }
 

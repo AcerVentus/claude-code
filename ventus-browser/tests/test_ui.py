@@ -1455,7 +1455,7 @@ class UpdatesTest(VentusTestCase):
         )
         self.wait("return window.ventusTestCheck != 'running';", "the update check to give up", timeout=60)
         self.assertEqual(self.js("return window.ventusTestCheck;"), "done")
-        # Not recorded as checked, so the hourly timer asks again instead of waiting for the next check.
+        # Not recorded as checked, so the timer asks again in half an hour instead of waiting for the next check.
         self.assertEqual(self.js("return Services.prefs.getIntPref('ventus.update.lastCheck', 0);"), 0)
         self.js("for (const name of ['ventus.build.version', 'ventus.update.url']) Services.prefs.clearUserPref(name);")
 
@@ -1467,6 +1467,137 @@ class UpdatesTest(VentusTestCase):
         self.assertGreater(pill["height"], 0)
         self.js("V.showUpdate(null);")
         self.assertTrue(self.js("return document.getElementById('ventus-update-pill').hidden;"))
+
+    BAR = "const bar = gNotificationBox.getNotificationWithValue('ventus-update');"
+    RELEASE = "https://github.com/example/ventus/releases/tag/ventus-v999.0.0-1"
+
+    def show_update(self, version="999.0.0-1"):
+        self.js("V.showUpdate({ version: arguments[0], url: arguments[1] });", version, self.RELEASE)
+
+    def bar(self):
+        return self.js(
+            self.BAR
+            + """
+            if (!bar) return null;
+            const box = rect(bar);
+            const page = rect(gBrowser.selectedBrowser);
+            const buttons = [...document.querySelectorAll("#nav-bar toolbarbutton")].map(rect).filter(r => r.w && r.h);
+            return {
+              version: bar.getAttribute("ventus-version"),
+              text: bar.shadowRoot?.textContent.replace(/\\s+/g, " ").trim() ?? "",
+              buttons: bar._buttons.map(b => b.getAttribute("label")),
+              height: box.h,
+              // Across the top of the page: from its edge to its edge, give or take the bar's own margin.
+              acrossPage: Math.abs(box.x - page.x) <= 6 && Math.abs(box.right - page.right) <= 6 && Math.abs(box.y - page.y) <= 6,
+              overButtons: buttons.filter(b => b.x < box.right && box.x < b.right && b.y < box.bottom && box.y < b.bottom).length,
+              count: gNotificationBox.allNotifications.filter(n => n.getAttribute("value") == "ventus-update").length,
+            };
+            """
+        )
+
+    def forget_update(self):
+        self.js(
+            "V.showUpdate(null); Services.prefs.clearUserPref('ventus.update.lastNotified');"
+            "if (V.sidebarCollapsed) V.toggleSidebar();"
+        )
+        self.wait("return !gNotificationBox.getNotificationWithValue('ventus-update');", "the update bar to go")
+
+    def test_a_new_release_is_announced_above_the_page(self):
+        self.addCleanup(self.forget_update)
+        self.show_update()
+        self.wait(self.BAR + "return bar?.getAttribute('ventus-version') == '999.0.0-1';", "the update bar")
+        bar = self.bar()
+        self.assertIn("Ventus 999.0.0-1 is available", bar["text"])
+        self.assertEqual(bar["buttons"], ["Get the update"])
+        self.assertGreater(bar["height"], 20, bar)
+        self.assertTrue(bar["acrossPage"], bar)
+        self.assertEqual(bar["overButtons"], 0, bar)
+        # Said again, as every check does while the release is still the newest: one bar.
+        self.show_update()
+        self.show_update()
+        self.js("return new Promise(done => setTimeout(done, 300));")
+        self.assertEqual(self.bar()["count"], 1)
+
+    def test_the_announcement_shows_with_the_sidebar_closed(self):
+        self.addCleanup(self.forget_update)
+        self.js("if (!V.sidebarCollapsed) V.toggleSidebar();")
+        self.show_update()
+        self.wait(self.BAR + "return bar?.getAttribute('ventus-version') == '999.0.0-1';", "the update bar")
+        bar = self.bar()
+        self.assertGreater(bar["height"], 20, bar)
+        self.assertTrue(bar["acrossPage"], bar)
+        # Slid in over the page, the sidebar keeps its buttons clear of the bar.
+        self.js("V._setPeek(true);")
+        self.wait("return document.documentElement.hasAttribute('ventus-peek');", "the sidebar to slide in")
+        self.js("return new Promise(done => setTimeout(done, 400));")
+        peeking = self.bar()
+        self.js("V._setPeek(false);")
+        self.assertEqual(peeking["overButtons"], 0, peeking)
+        self.assertGreater(peeking["height"], 20, peeking)
+
+    def test_closing_the_announcement_keeps_it_closed_for_that_version(self):
+        self.addCleanup(self.forget_update)
+        self.show_update()
+        self.wait(self.BAR + "return !!bar?.getAttribute('ventus-version');", "the update bar")
+        self.js(self.BAR + "bar.dismiss();")
+        self.wait("return !gNotificationBox.getNotificationWithValue('ventus-update');", "the bar to close")
+        self.assertEqual(self.js("return Services.prefs.getStringPref('ventus.update.lastNotified', '');"), "999.0.0-1")
+        self.show_update()
+        self.js("return new Promise(done => setTimeout(done, 300));")
+        self.assertIsNone(self.bar())
+        # The button in the sidebar still says it.
+        self.assertFalse(self.js("return document.getElementById('ventus-update-pill').hidden;"))
+        # The release after that one is news again.
+        self.show_update("999.1.0-1")
+        self.wait(self.BAR + "return bar?.getAttribute('ventus-version') == '999.1.0-1';", "the bar for the next release")
+        self.assertIn("Ventus 999.1.0-1 is available", self.bar()["text"])
+
+    def test_the_announcements_button_opens_the_release_page(self):
+        self.addCleanup(self.forget_update)
+        self.js(
+            """
+            window.ventusTestOpened = [];
+            window.ventusTestOpen = window.openTrustedLinkIn;
+            window.openTrustedLinkIn = (url, where) => { window.ventusTestOpened.push([url, where]); };
+            """
+        )
+        self.addCleanup(self.js, "window.openTrustedLinkIn = window.ventusTestOpen;")
+        self.show_update()
+        self.wait(self.BAR + "return !!bar?.getAttribute('ventus-version');", "the update bar")
+        # Firefox holds a new bar's buttons back for a moment, against a click meant for the page.
+        self.wait(self.BAR + "return !bar._buttons[0].disabled;", "the button to be ready")
+        self.wait(
+            self.BAR + "if (bar) bar._buttons[0].click(); return window.ventusTestOpened.length > 0;",
+            "the button to open the release page",
+        )
+        self.assertEqual(self.js("return window.ventusTestOpened;"), [[self.RELEASE, "tab"]])
+        self.wait("return !gNotificationBox.getNotificationWithValue('ventus-update');", "the bar to close")
+        self.assertEqual(self.js("return Services.prefs.getStringPref('ventus.update.lastNotified', '');"), "999.0.0-1")
+
+    def test_the_announcement_answered_in_one_window_closes_in_the_others(self):
+        self.addCleanup(self.forget_update)
+        self.js(
+            """
+            window.ventusTestOther = null;
+            const other = OpenBrowserWindow();
+            other.addEventListener("load", () => other.delayedStartupPromise.then(() => { window.ventusTestOther = other; }), { once: true });
+            """
+        )
+        self.addCleanup(self.js, "window.ventusTestOther?.close(); window.ventusTestOther = null;")
+        self.wait("return !!window.ventusTestOther && !!VentusGlue.forWindow(window.ventusTestOther);", "the second window", timeout=40)
+        update = "{ version: '999.0.0-1', url: arguments[0] }"
+        # Twice in the new window, as happens when a check finishes while it opens: one bar there.
+        self.js(
+            f"V.showUpdate({update}); const O = VentusGlue.forWindow(window.ventusTestOther); O.showUpdate({update}); O.showUpdate({update});",
+            self.RELEASE,
+        )
+        other = "window.ventusTestOther.gNotificationBox.getNotificationWithValue('ventus-update')"
+        self.wait(self.BAR + f"return !!bar?.getAttribute('ventus-version') && !!{other}?.getAttribute('ventus-version');", "both bars")
+        self.js("return new Promise(done => setTimeout(done, 300));")
+        count = "return window.ventusTestOther.gNotificationBox.allNotifications.filter(n => n.getAttribute('value') == 'ventus-update').length;"
+        self.assertEqual(self.js(count), 1)
+        self.js(self.BAR + "bar.dismiss();")
+        self.wait(f"return !gNotificationBox.getNotificationWithValue('ventus-update') && !{other};", "both bars to close")
 
 
 class HardeningTest(VentusTestCase):

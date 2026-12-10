@@ -35,6 +35,8 @@ const PREF_NEW_TABS_ON_TOP = "ventus.tabs.newTabsOnTop";
 const PREF_ARCHIVE_HOURS = "ventus.tabs.archiveAfterHours";
 const PREF_COMMAND_BAR_NEW_TAB = "ventus.commandBar.newTab";
 const PREF_SHORTCUTS = "ventus.shortcuts.enabled";
+const PREF_UPDATE_NOTIFIED = "ventus.update.lastNotified";
+const UPDATE_NOTICE = "ventus-update";
 
 const ARCHIVE_CHOICES = [
   [12, "12 hours"],
@@ -1738,17 +1740,86 @@ export class VentusWindow {
   // Update notice
   // ---------------------------------------------------------------------------
 
+  /**
+   * A newer Ventus is out (or, with null, is not). The button at the bottom of the
+   * sidebar stays for as long as that is so. A bar across the top of the page says it
+   * once, where it is seen with the sidebar put away too, until it is closed or acted
+   * on.
+   */
   showUpdate(update) {
     if (!this.updatePill) {
       return;
     }
     if (!update) {
       this.updatePill.hidden = true;
+      this._updateBar()?.close();
       return;
     }
     this.updatePill.setAttribute("label", `Update available: ${update.version}`);
     this.updatePill.setAttribute("tooltiptext", "Open the download page");
     this.updatePill.setAttribute("href", update.url);
     this.updatePill.hidden = false;
+    this._announceUpdate(update);
+  }
+
+  _updateBar(win = this.win) {
+    try {
+      return win.gNotificationBox.getNotificationWithValue(UPDATE_NOTICE);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async _announceUpdate(update) {
+    const { win } = this;
+    const version = String(update.version);
+    if (
+      this._announcing == version ||
+      Services.prefs.getStringPref(PREF_UPDATE_NOTIFIED, "") == version
+    ) {
+      return;
+    }
+    const bar = this._updateBar();
+    if (bar?.getAttribute("ventus-version") == version) {
+      return;
+    }
+    bar?.close();
+    // Answered in one window is answered in all of them, and for this version for good.
+    const seen = () => {
+      Services.prefs.setStringPref(PREF_UPDATE_NOTIFIED, version);
+      for (const other of Services.wm.getEnumerator("navigator:browser")) {
+        if (other != win) {
+          this._updateBar(other)?.close();
+        }
+      }
+    };
+    this._announcing = version;
+    try {
+      const box = win.gNotificationBox;
+      const added = await box.appendNotification(
+        UPDATE_NOTICE,
+        {
+          label: `Ventus ${version} is available.`,
+          priority: box.PRIORITY_INFO_MEDIUM,
+          // Closed with its X: said, and not to be said again for this version.
+          eventCallback: event => event == "dismissed" && seen(),
+        },
+        [
+          {
+            label: "Get the update",
+            callback: () => {
+              seen();
+              win.openTrustedLinkIn(update.url, "tab");
+            },
+          },
+        ]
+      );
+      added?.setAttribute("ventus-version", version);
+    } catch (error) {
+      // The button in the sidebar still says it.
+      console.error("Ventus: could not show the update notice.", error);
+    } finally {
+      this._announcing = null;
+    }
   }
 }

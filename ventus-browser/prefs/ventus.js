@@ -34,6 +34,9 @@ pref("ventus.shortcuts.enabled", true);
 pref("ventus.update.enabled", true);
 // Filled in by scripts/integrate.py for real builds.
 pref("ventus.update.url", "");
+// The version the bar across the top of the page has announced and you have answered. The button
+// at the bottom of the sidebar stays until that version is installed.
+pref("ventus.update.lastNotified", "");
 pref("ventus.build.version", "");
 
 // ---------------------------------------------------------------------------

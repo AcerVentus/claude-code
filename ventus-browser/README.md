@@ -128,7 +128,7 @@ HTTPS:
 | Mozilla, push service | Notifications from sites you have allowed to send them |
 | Mozilla, Cisco and Google, once | The OpenH264 video codec (video calls) and the Widevine component (Netflix, Spotify and the like) |
 | Cloudflare | DNS over HTTPS |
-| GitHub | The check for a new Ventus release, every three hours. It sends nothing about you or your installation |
+| GitHub | The check for a new Ventus release, every hour. It sends nothing about you or your installation |
 | uBlock Origin's list hosts | Its filter lists |
 | Google Safe Browsing | Only in a build that was given a key (see below): updates of its lists of harmful sites. Ventus never asks Google about a file you download |
 
@@ -165,9 +165,9 @@ What Ventus does **not** have, compared with Firefox:
   sidebar by itself, but check the address before typing a password into a page you
   did not expect.
 - **Automatic installation of updates.** Ventus checks the releases of this repository
-  every three hours and shows *Update available* at the bottom of the sidebar, once the
-  release has the package for your platform. Clicking it opens the download page; you
-  install the new version yourself.
+  every hour. Once a release has the package for your platform, a bar across the top of
+  the page says so and *Update available* stays at the bottom of the sidebar. Either
+  opens the download page; you install the new version yourself.
 
 ## Updates from Mozilla
 

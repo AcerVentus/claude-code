@@ -63,15 +63,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           THIS_RUN: ${{ inputs.this-run }}
           BRANCH: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
         run: |
           if [ "$THIS_RUN" = true ]; then
             echo "run=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # The newest build on this branch that still has all three packages.
+          # The Firefox version a commit is pinned to.
+          pinned() {
+            gh api -H "Accept: application/vnd.github.raw" \
+              "repos/$GITHUB_REPOSITORY/contents/ventus-browser/upstream.json?ref=$1" --jq .version
+          }
+          wanted="$(pinned "$COMMIT")"
+          other=""
+          # The newest build on this branch that still has all three packages and was
+          # compiled from the Firefox this commit is pinned to. Interface files laid over
+          # another version's browser would test a mix that is never released.
           runs="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ventus-build.yml/runs" \
-            -f branch="$BRANCH" -F per_page=30 --jq '.workflow_runs[].id')"
-          for run in $runs; do
+            -f branch="$BRANCH" -F per_page=30 --jq '.workflow_runs[] | "\(.id):\(.head_sha)"')"
+          for found in $runs; do
+            run="${found%%:*}"
             names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
               --jq '[.artifacts[] | select(.expired | not) | .name] | join(" ")')"
             case " $names " in
@@ -86,12 +97,21 @@ jobs:
               *" ventus-build-macos-x64 "*) ;;
               *) continue ;;
             esac
+            built="$(pinned "${found##*:}")"
+            if [ "$built" != "$wanted" ]; then
+              other="${other:-$built}"
+              continue
+            fi
             echo "Testing the packages of build run $run with this commit's interface files."
             echo "run=$run" >> "$GITHUB_OUTPUT"
             echo "refresh=1" >> "$GITHUB_OUTPUT"
             exit 0
           done
-          echo "::notice::No compiled packages on this branch yet, so there is nothing to test here. ventus-build.yml makes them."
+          if [ -n "$other" ]; then
+            echo "::notice::The packages on this branch are compiled from Firefox $other and this commit is pinned to $wanted, so there is nothing to lay it over. ventus-build.yml compiles $wanted and tests it."
+          else
+            echo "::notice::No compiled packages on this branch yet, so there is nothing to test here. ventus-build.yml makes them."
+          fi
 
   windows:
     name: Test on Windows
