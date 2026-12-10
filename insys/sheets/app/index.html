@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InSys Sheets</title>
+<link rel="icon" type="image/svg+xml" href="vendor/suite/icon-small.svg">
+<link rel="stylesheet" href="vendor/suite/suite.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="ix-app">
+<header id="topbar" class="ix-top">
+  <div class="ix-bar" id="mainbar">
+    <span class="ix-mark" title="InSys Sheets"><img src="vendor/suite/icon-small.svg" alt=""><span>Sheets</span></span>
+    <span class="sep"></span>
+    <button class="tb" data-action="toggle-sidebar" data-icon="sidebar" title="Show or hide the side panel"></button>
+    <span class="sep"></span>
+    <button class="tb" data-action="new" data-icon="new" title="New workbook"><span>New</span></button>
+    <button class="tb" data-action="open" data-icon="open" title="Open a workbook"><span>Open</span></button>
+    <button class="tb" data-action="save" data-icon="save" title="Save"><span>Save</span></button>
+    <button class="tb" data-action="print" data-icon="print" title="Print"></button>
+    <span class="sep"></span>
+    <button class="tb" data-action="undo" data-icon="undo" title="Undo" id="btnUndo"></button>
+    <button class="tb" data-action="redo" data-icon="redo" title="Redo" id="btnRedo"></button>
+    <span class="sep"></span>
+    <span id="docName" title=""></span>
+    <span class="grow"></span>
+    <button class="tb" data-action="find" data-icon="search" title="Find and replace"></button>
+    <button class="tb" data-menu="insert" title="Insert"><span>Insert</span></button>
+    <button class="tb" data-menu="data" title="Data tools"><span>Data</span></button>
+    <button class="tb" data-menu="format" title="Format"><span>Format</span></button>
+    <button class="tb" data-menu="view" title="View"><span>View</span></button>
+    <button class="tb" data-menu="more" data-icon="more" title="More"></button>
+  </div>
+  <div class="ix-bar ix-strip" id="toolbar" role="toolbar" aria-label="Formatting and data tools">
+    <select id="fontName" title="Font" aria-label="Font"></select>
+    <select id="fontSize" title="Font size" aria-label="Font size"></select>
+    <span class="sep"></span>
+    <button class="tb toggle" data-action="bold" id="btnBold" title="Bold"><b>B</b></button>
+    <button class="tb toggle" data-action="italic" id="btnItalic" title="Italic"><i>I</i></button>
+    <button class="tb toggle" data-action="underline" id="btnUnderline" title="Underline"><u>U</u></button>
+    <button class="tb toggle" data-action="strike" id="btnStrike" title="Strike through"><s>S</s></button>
+    <span class="sep"></span>
+    <button class="tb swatch" data-menu="textcolor" data-icon="textcolor" id="btnTextColor" title="Text colour"></button>
+    <button class="tb swatch" data-menu="fillcolor" data-icon="fill" id="btnFill" title="Fill colour"></button>
+    <button class="tb" data-menu="borders" data-icon="borders" title="Borders"></button>
+    <span class="sep"></span>
+    <button class="tb toggle" data-action="align-left" data-icon="alignleft" id="btnLeft" title="Align left"></button>
+    <button class="tb toggle" data-action="align-center" data-icon="aligncenter" id="btnCenter" title="Centre"></button>
+    <button class="tb toggle" data-action="align-right" data-icon="alignright" id="btnRight" title="Align right"></button>
+    <button class="tb" data-menu="valign" data-icon="valignmid" title="Vertical alignment"></button>
+    <button class="tb toggle" data-action="wrap" data-icon="wrap" id="btnWrap" title="Wrap text"></button>
+    <button class="tb toggle" data-action="merge" data-icon="merge" id="btnMerge" title="Merge cells"></button>
+    <span class="sep"></span>
+    <select id="numFmt" title="Number format" aria-label="Number format"></select>
+    <button class="tb" data-action="fmt-currency" title="Currency"><b>$</b></button>
+    <button class="tb" data-action="fmt-percent" title="Percent"><b>%</b></button>
+    <button class="tb" data-action="fmt-comma" data-icon="comma" title="Thousands separator"></button>
+    <button class="tb" data-action="dec-inc" data-icon="decinc" title="Show more decimal places"></button>
+    <button class="tb" data-action="dec-dec" data-icon="decdec" title="Show fewer decimal places"></button>
+    <button class="tb" data-action="paint" data-icon="paint" id="btnPaint" title="Copy the format of this cell to other cells"></button>
+    <span class="sep"></span>
+    <button class="tool" data-menu="autosum" data-icon="sum" title="Sum, average and more"><span>Sum</span></button>
+    <button class="tool" data-menu="sort" data-icon="sortaz" title="Sort"><span>Sort</span></button>
+    <button class="tool" data-action="filter" data-icon="filter" id="btnFilter" title="Turn the filter on or off"><span>Filter</span></button>
+    <button class="tool" data-action="chart" data-icon="chart" title="Insert a chart"><span>Chart</span></button>
+    <button class="tool" data-action="pivot" data-icon="pivot" title="Insert a pivot table"><span>Pivot</span></button>
+    <button class="tool" data-menu="condfmt" data-icon="condfmt" title="Conditional formatting"><span>Rules</span></button>
+    <button class="tool" data-action="validation" data-icon="validate" title="Data validation"><span>Validate</span></button>
+  </div>
+  <div id="formulabar">
+    <input id="nameBox" type="text" spellcheck="false" autocomplete="off" aria-label="Cell or name" title="Type a cell, a range or a name and press Enter">
+    <button class="tb" data-action="insert-function" data-icon="fx" id="btnFx" title="Insert a function"></button>
+    <textarea id="fxInput" rows="1" spellcheck="false" autocomplete="off" aria-label="Formula bar"></textarea>
+  </div>
+</header>
+
+<main class="ix-work">
+  <aside class="ix-side" id="sidebar" hidden>
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-pane="fnPane" role="tab">Functions</button>
+      <button class="tab" data-pane="namesPane" role="tab">Names</button>
+    </div>
+    <div class="tabpane" id="fnPane">
+      <div class="panebar"><input id="fnSearch" type="search" placeholder="Search functions" aria-label="Search functions"></div>
+      <div id="fnBrowser" class="sidelist"></div>
+    </div>
+    <div class="tabpane" id="namesPane" hidden>
+      <div class="panebar"><button data-action="names">Manage names…</button></div>
+      <div id="namesList" class="sidelist"></div>
+    </div>
+  </aside>
+  <section class="ix-stage" id="stage">
+    <div id="notice" class="ix-notice" hidden></div>
+    <div id="gridHost" tabindex="0" aria-label="Cells">
+      <canvas id="gridCanvas"></canvas>
+      <div id="chartLayer"></div>
+      <textarea id="cellEditor" hidden spellcheck="false" autocomplete="off" aria-label="Cell editor"></textarea>
+      <div class="vbar" data-v="1"><div></div></div>
+      <div class="hbar"><div></div></div>
+    </div>
+    <div id="sheetbar">
+      <button class="tb" data-action="add-sheet" data-icon="plus" title="Add a sheet"></button>
+      <button class="tb" data-menu="sheets" data-icon="names" title="All sheets"></button>
+      <div id="sheetTabs" role="tablist" aria-label="Sheets"></div>
+    </div>
+    <div id="findbar" hidden>
+      <input id="findInput" type="search" placeholder="Find" aria-label="Find">
+      <input id="replaceInput" type="text" placeholder="Replace with" aria-label="Replace with">
+      <span id="findCount"></span>
+      <button class="tb" data-action="find-prev" data-icon="up" title="Previous"></button>
+      <button class="tb" data-action="find-next" data-icon="down" title="Next"></button>
+      <button class="tb" data-action="replace-one" title="Replace this one"><span>Replace</span></button>
+      <button class="tb" data-action="replace-all" title="Replace every match"><span>All</span></button>
+      <button class="tb" data-menu="findopts" data-icon="more" title="Options"></button>
+      <button class="tb" data-action="find-close" data-icon="close" title="Close"></button>
+    </div>
+    <div id="fnList" hidden></div>
+    <div id="fnHint" hidden></div>
+    <div id="cellTip" hidden></div>
+  </section>
+</main>
+
+<footer id="status" class="ix-status">
+  <span id="statusHint" class="grow">Ready</span>
+  <span id="statusStats"></span>
+  <span class="zoombox">
+    <button class="tb" data-action="zoom-out" data-icon="minus" title="Zoom out"></button>
+    <button class="tb" data-menu="zoom" id="zoomLabel" title="Zoom">100%</button>
+    <button class="tb" data-action="zoom-in" data-icon="plus" title="Zoom in"></button>
+  </span>
+</footer>
+
+<div id="busy" class="ix-busy" hidden><div class="spinner"></div><div id="busyText">Working…</div></div>
+<div id="toasts" class="ix-toasts" aria-live="polite"></div>
+<div id="menus"></div>
+<div id="dialogs"></div>
+<div id="printArea"></div>
+<input type="file" id="filePicker" hidden>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

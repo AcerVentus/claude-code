@@ -55,11 +55,27 @@ export const APPS = {
       <rect x="536" y="500" width="14" height="62" rx="7" fill="#ffc83d"/>`,
   },
   sheets: {
-    name: 'Sheets (example)', colour: 'Fern', light: '#3fb97a', deep: '#177a48', status: 'example of a future app',
+    name: 'InSys Sheets', colour: 'Fern', light: '#3fb97a', deep: '#177a48', status: 'shipping',
     glyph: (c) => `
       <rect x="312" y="232" width="400" height="440" rx="32" fill="#fff"/>
       <path d="M312 348h400M312 456h400M312 564h400M446 232v440M580 232v440" stroke="${c}" stroke-width="18"/>
       <rect x="455" y="357" width="116" height="90" fill="#ffc83d"/>`,
+  },
+  photo: {
+    name: 'InSys Photo', colour: 'Orchid', light: '#d768dc', deep: '#8f239c', status: 'shipping',
+    glyph: (c) => `
+      <rect x="372" y="232" width="280" height="80" rx="26" fill="#fff" opacity=".4"/>
+      <rect x="342" y="266" width="340" height="80" rx="28" fill="#fff" opacity=".65"/>
+      <rect x="312" y="304" width="400" height="368" rx="32" fill="#fff"/>
+      <rect x="350" y="342" width="324" height="292" rx="14" fill="${c}"/>
+      <path d="M344 646V566l88-102 70 80 46-50 132 128v24z" fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+      <circle cx="604" cy="410" r="32" fill="#ffc83d"/>`,
+    small: (c) => `
+      <rect x="252" y="170" width="520" height="120" rx="44" fill="#fff" opacity=".6"/>
+      <rect x="172" y="250" width="680" height="560" rx="56" fill="#fff"/>
+      <rect x="236" y="314" width="552" height="432" rx="20" fill="${c}"/>
+      <path d="M226 760V624l160-174 130 150 70-76 212 200v36z" fill="#fff" stroke="#fff" stroke-width="16" stroke-linejoin="round"/>
+      <circle cx="668" cy="424" r="56" fill="#ffc83d"/>`,
   },
   slides: {
     name: 'Slides (example)', colour: 'Saffron', light: '#f3ac3a', deep: '#c9730b', status: 'example of a future app',
@@ -163,7 +179,7 @@ async function main() {
   }
   // one picture of the whole family, for the design notes
   const cells = Object.values(APPS).map((app) => `<figure>${iconSvg(app)}${iconSvg(app, { bleed: true }).replace('width="1024" height="1024"', 'class="s"')}<figcaption><b>${app.name}</b><span>${app.colour} ${app.light} to ${app.deep}</span></figcaption></figure>`).join('');
-  await page.setViewportSize({ width: 1500, height: 420 });
+  await page.setViewportSize({ width: 74 + 282 * Object.keys(APPS).length, height: 420 });
   await page.setContent(`<style>
     body{margin:0;background:#f4f4f1;font:15px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#0b0b0b}
     main{display:flex;gap:26px;padding:40px 50px}
@@ -175,11 +191,12 @@ async function main() {
   writeFileSync(out('family.png'), await page.screenshot({ type: 'png' }));
   await browser.close();
 
-  // hand the PDF Editor its icons
-  const target = join(here, '..', '..', 'pdf-editor', 'build');
-  if (existsSync(join(here, '..', '..', 'pdf-editor'))) {
+  // hand each shipping app its icons
+  for (const [id, app] of Object.entries(APPS)) {
+    if (app.status !== 'shipping' || !existsSync(join(here, '..', '..', id))) continue;
+    const target = join(here, '..', '..', id, 'build');
     mkdirSync(target, { recursive: true });
-    for (const f of ['icon.icns', 'icon.ico', 'icon.png']) copyFileSync(out('pdf-editor', f), join(target, f));
+    for (const f of ['icon.icns', 'icon.ico', 'icon.png']) copyFileSync(out(id, f), join(target, f));
   }
   console.log('icons written to', here);
 }

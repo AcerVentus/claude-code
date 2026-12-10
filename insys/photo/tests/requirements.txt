@@ -1,0 +1,4 @@
+# Independent picture tools the tests use to check what the app computed and wrote.
+Pillow>=10
+numpy>=1.26
+psd-tools>=1.10
