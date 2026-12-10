@@ -11,7 +11,7 @@
 #   3. a check that every Firefox preference in prefs/ventus.js still exists;
 #   4. scripts/integrate.py, on a fresh copy of the source.
 #
-# The daily update job runs this before it accepts a new Firefox release.
+# The update job runs this before it accepts a new Firefox release.
 #
 # Set VENTUS_SCREENSHOTS to a directory to keep pictures from step 2.
 

@@ -5,8 +5,8 @@ A browser with Arc's layout, built on Firefox.
 Ventus is a fork of Firefox: it is compiled from Mozilla's source code with its own
 name, its own interface on top, and security settings turned up. It keeps Firefox's
 engine, its extensions and its sync. A job checks Mozilla for a new Firefox release
-every day and rebuilds Ventus on it, so that Mozilla's security fixes reach Ventus
-within about a day.
+every two hours and rebuilds Ventus on it, so that Mozilla's security fixes reach
+Ventus the same day, usually within about five hours.
 
 Builds are made for Windows (64-bit) and macOS (Apple silicon and Intel).
 
@@ -128,7 +128,7 @@ HTTPS:
 | Mozilla, push service | Notifications from sites you have allowed to send them |
 | Mozilla, Cisco and Google, once | The OpenH264 video codec (video calls) and the Widevine component (Netflix, Spotify and the like) |
 | Cloudflare | DNS over HTTPS |
-| GitHub | The daily check for a new Ventus release. It sends nothing about you or your installation |
+| GitHub | The check for a new Ventus release, every three hours. It sends nothing about you or your installation |
 | uBlock Origin's list hosts | Its filter lists |
 | Google Safe Browsing | Only in a build that was given a key (see below): updates of its lists of harmful sites. Ventus never asks Google about a file you download |
 
@@ -165,7 +165,7 @@ What Ventus does **not** have, compared with Firefox:
   sidebar by itself, but check the address before typing a password into a page you
   did not expect.
 - **Automatic installation of updates.** Ventus checks the releases of this repository
-  once a day and shows *Update available* at the bottom of the sidebar, once the
+  every three hours and shows *Update available* at the bottom of the sidebar, once the
   release has the package for your platform. Clicking it opens the download page; you
   install the new version yourself.
 
@@ -183,7 +183,7 @@ number alone tells you which of Mozilla's security fixes you have. A second Vent
 release on the same Firefox (`scripts/upstream.py bump-build`) gets a suffix:
 153.8.0esr-2.
 
-Every day, [`ventus-upstream-sync.yml`](../.github/workflows/ventus-upstream-sync.yml):
+Every two hours, [`ventus-upstream-sync.yml`](../.github/workflows/ventus-upstream-sync.yml):
 
 1. asks Mozilla which release is the latest on the channel;
 2. if it is newer, downloads the release's checksums and checks that they are signed
@@ -196,7 +196,7 @@ Every day, [`ventus-upstream-sync.yml`](../.github/workflows/ventus-upstream-syn
 
 If step 3 fails because Firefox changed something Ventus depends on, nothing is
 committed and the run fails, which GitHub reports to the repository owner by email.
-It fails again each day until Ventus is fixed.
+It fails again at each check until Ventus is fixed.
 
 In step 5 each platform is on its own. A package is published as soon as it has passed
 its tests, so a platform that fails, or that GitHub has no machine free to test (it is

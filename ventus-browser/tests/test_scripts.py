@@ -439,6 +439,23 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.main(["status"]), 0)
         self.assertEqual(self.outputs, {"build": "false", "ref": ""})
 
+    def test_status_between_tries(self):
+        """Most checks only look for a new Firefox, and leave an unfinished release for later."""
+        self.assertEqual(release.main(["status", "--no-retry"]), 0)
+        self.assertEqual(self.outputs, {"build": "false", "ref": ""})
+
+        self.github.releases[self.TAG] = {"commit": "c0ffee", "body": "", "assets": {self.WINDOWS: b"", self.SETUP: b"", self.INTEL: b""}}
+        self.outputs.clear()
+        self.assertEqual(release.main(["status", "--no-retry"]), 0)
+        self.assertEqual(self.outputs, {"build": "false", "ref": ""})
+        # The try that is due still asks for the build.
+        self.assertEqual(release.main(["status"]), 0)
+        self.assertEqual(self.outputs, {"build": "true", "ref": self.TAG})
+
+        self.github.releases[self.TAG]["assets"][self.ARM] = b""
+        self.assertEqual(release.main(["status", "--no-retry"]), 0)
+        self.assertEqual(self.outputs, {"build": "false", "ref": ""})
+
     def test_a_github_failure_does_not_pass_for_an_unreleased_version(self):
         self.github.broken = True
         self.assertEqual(release.main(["status"]), 1)

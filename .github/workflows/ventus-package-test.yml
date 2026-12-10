@@ -196,7 +196,7 @@ jobs:
           - target: macos-arm64
             # GitHub is at times short of Apple silicon runners (every macOS version
             # shares the shortage) and cancels a job it cannot place within 15
-            # minutes. The release then goes out without this package, and the daily
+            # minutes. The release then goes out without this package, and the update
             # job adds it later. Re-running the failed job by hand also works.
             runner: macos-15
           - target: macos-x64

@@ -2,6 +2,7 @@
 """Publish Ventus packages as a GitHub release, one platform at a time if need be.
 
     release.py status           is the pinned version fully released? (for workflows)
+    release.py status --no-retry    the same, without asking for another build
     release.py publish DIR      publish the tested packages in DIR
 
 A release of Ventus is for three platforms: Windows (an installer, and a zip of the
@@ -14,7 +15,7 @@ reason (GitHub often has no Apple silicon machine free to test on) or for a real
 
 So a release may start out with fewer than three platforms. Its notes say which are
 missing, the browser's update notice stays quiet on a platform that has no package
-yet (VentusUpdates.sys.mjs), and `status` tells the daily job to build the release's
+yet (VentusUpdates.sys.mjs), and `status` tells the update job to build the release's
 own commit again, after which `publish` adds what is missing. A package that is
 already in a release is never replaced.
 
@@ -130,7 +131,7 @@ def with_missing(notes: str, missing: list[str]) -> str:
                 "",
                 *[f"- {platform}" for platform in missing],
                 "",
-                "A package is published once it has passed its tests on that platform. The daily",
+                "A package is published once it has passed its tests on that platform. The update",
                 "job tries again and adds it here when it has.",
             ]
         )
@@ -167,11 +168,18 @@ def cmd_status(args) -> int:
     pin = upstream.load_pin()
     tag = upstream.release_tag(pin)
     release = find_release(tag)
+    missing = None if release is None else missing_platforms(pin, asset_names(release))
+    if args.no_retry and (release is None or missing):
+        # Every try builds all three platforms, which takes hours. The update job
+        # asks at every check, and tries again only at some of them.
+        what = "There is no release yet" if release is None else f"There is no package for {', '.join(missing)} yet"
+        print(f"{tag}: {what}. Not this time: another build is tried a few times a day.")
+        upstream.write_outputs({"build": "false", "ref": ""})
+        return 0
     if release is None:
         print(f"There is no release {tag} yet: building it from main.")
         upstream.write_outputs({"build": "true", "ref": "main"})
         return 0
-    missing = missing_platforms(pin, asset_names(release))
     if missing:
         print(f"Release {tag} has no package for {', '.join(missing)} yet: building {tag} again.")
         upstream.write_outputs({"build": "true", "ref": tag})
@@ -242,7 +250,7 @@ def cmd_publish(args) -> int:
         annotate(
             "warning",
             f"Release {tag} has no package for {', '.join(missing)} yet. "
-            "The daily job (ventus-upstream-sync.yml) builds it again and adds it.",
+            "The update job (ventus-upstream-sync.yml) builds it again and adds it.",
         )
     return 0
 
@@ -250,7 +258,9 @@ def cmd_publish(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("status", help="is the pinned version fully released?").set_defaults(run=cmd_status)
+    status = commands.add_parser("status", help="is the pinned version fully released?")
+    status.add_argument("--no-retry", action="store_true", help="report what is missing without asking for another build")
+    status.set_defaults(run=cmd_status)
     publish = commands.add_parser("publish", help="publish the tested packages in a directory")
     publish.add_argument("directory")
     publish.set_defaults(run=cmd_publish)

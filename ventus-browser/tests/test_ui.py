@@ -1455,7 +1455,7 @@ class UpdatesTest(VentusTestCase):
         )
         self.wait("return window.ventusTestCheck != 'running';", "the update check to give up", timeout=60)
         self.assertEqual(self.js("return window.ventusTestCheck;"), "done")
-        # Not recorded as checked, so the hourly timer asks again instead of waiting a day.
+        # Not recorded as checked, so the hourly timer asks again instead of waiting for the next check.
         self.assertEqual(self.js("return Services.prefs.getIntPref('ventus.update.lastCheck', 0);"), 0)
         self.js("for (const name of ['ventus.build.version', 'ventus.update.url']) Services.prefs.clearUserPref(name);")
 

@@ -6,9 +6,9 @@ name: Ventus build
 #
 # Each platform is released as soon as its own package has passed its tests. One that
 # fails, or that GitHub has no machine free to test, does not hold back the others:
-# the daily update job adds it to the release later (ventus-browser/scripts/release.py).
+# the update job adds it to the release later (ventus-browser/scripts/release.py).
 #
-# Runs when something that goes into the browser changes, when the daily update job
+# Runs when something that goes into the browser changes, when the update job
 # (ventus-upstream-sync.yml) has moved to a new Firefox release, and on request.
 
 on:
