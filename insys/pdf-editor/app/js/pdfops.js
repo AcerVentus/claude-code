@@ -632,18 +632,39 @@ export async function splitDoc(bytes, pw, groups) {
   return out;
 }
 
+/** One "3", "1-3", "8-" or "-4" to its zero-based pages in order, or null when it is not valid. */
+function parseRange(part, count) {
+  const m = /^(\d+)?(?:(-)(\d+)?)?$/.exec(part);
+  if (!m || (!m[1] && !m[3])) return null;
+  const a = m[1] ? Number(m[1]) : 1;
+  const b = m[2] ? (m[3] ? Number(m[3]) : count) : a;
+  if (a < 1 || b > count || a > b) return null;
+  return Array.from({ length: b - a + 1 }, (_, k) => a - 1 + k);
+}
+/** Typed any which way ("1 - 3", "1–3", "1 to 3"), a range is brought to the plain "1-3". */
+const tidyRanges = (text) => String(text).replace(/\s*(?:[-\u2010-\u2015]|\bto\b)\s*/gi, '-');
+
 /** "1-3, 5, 8-" style page lists to sorted zero-based indices. Returns null when the text is not valid. */
 export function parseRanges(text, count) {
   const set = new Set();
-  for (const part of String(text).split(/[,;\s]+/).filter(Boolean)) {
-    const m = /^(\d+)?(?:\s*(-)\s*(\d+)?)?$/.exec(part);
-    if (!m || (!m[1] && !m[3])) return null;
-    const a = m[1] ? Number(m[1]) : 1;
-    const b = m[2] ? (m[3] ? Number(m[3]) : count) : a;
-    if (a < 1 || b > count || a > b) return null;
-    for (let i = a; i <= b; i++) set.add(i - 1);
+  for (const part of tidyRanges(text).split(/[,;\s]+/).filter(Boolean)) {
+    const pages = parseRange(part, count);
+    if (!pages) return null;
+    for (const i of pages) set.add(i);
   }
   return set.size ? [...set].sort((x, y) => x - y) : null;
+}
+
+/** "1-3, 4-10, 11-" to one list of zero-based pages for each range, in the order typed.
+ *  Returns null when the text is not valid. */
+export function parseGroups(text, count) {
+  const groups = [];
+  for (const part of tidyRanges(text).split(/[,;\s]+/).filter(Boolean)) {
+    const pages = parseRange(part, count);
+    if (!pages) return null;
+    groups.push(pages);
+  }
+  return groups.length ? groups : null;
 }
 
 /** Zero-based indices to a compact "1-3, 5" list. */

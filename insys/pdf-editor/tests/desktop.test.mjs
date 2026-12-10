@@ -47,7 +47,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the PDF named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.doc && window.insysApp.viewer.pagesCount === 5);
-  assert.equal(await state(() => window.insysApp.version), '1.3.2');
+  assert.equal(await state(() => window.insysApp.version), '1.4.0');
   assert.equal(await state(() => window.insysApp.doc.path), docPath);
   assert.notEqual(await state(() => window.insysApp.platform), 'web');
   await page.waitForFunction(() => document.querySelectorAll('.page canvas').length > 0);
@@ -442,6 +442,17 @@ test('several PDFs named when the app starts open as tabs of one window', { skip
     assert.deepEqual(await win.evaluate(() => window.insysApp.docs.map((d) => d.path)), files);
     await win.locator('#doctabList .ix-doctab', { hasText: 'alpha.pdf' }).click();
     await win.waitForFunction(() => window.insysApp.doc.name === 'alpha.pdf' && window.insysApp.viewer.pagesCount === 5);
+    // the Pages menu of the system deletes a range of pages in one go
+    const pagesMenu = await app2.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find((i) => i.label === 'Pages').submenu.items.map((i) => i.label).filter(Boolean));
+    for (const want of ['Delete Current Page', 'Delete Page Range…', 'Extract Current Page…', 'Extract Page Range…', 'Split Document…']) assert.ok(pagesMenu.includes(want), `${want} in ${JSON.stringify(pagesMenu)}`);
+    await app2.evaluate(({ Menu, BrowserWindow }) => Menu.getApplicationMenu().items.find((i) => i.label === 'Pages').submenu.items.find((i) => i.label === 'Delete Page Range…').click(undefined, BrowserWindow.getAllWindows()[0], undefined));
+    await win.waitForSelector('.dlg input[name="pages"]');
+    await win.fill('.dlg input[name="pages"]', '2-4');
+    await win.click('.dlg button.primary');
+    await win.waitForFunction(() => window.insysApp.viewer.pagesCount === 2 && document.getElementById('busy').hidden);
+    // leave nothing unsaved behind, so that closing asks no questions
+    await win.evaluate(() => { for (const d of window.insysApp.docs) d.dirty = false; window.insysApp.refresh(); });
+    await win.waitForTimeout(200);
   } finally {
     await app2.close().catch(() => {});
     fs.rmSync(dir, { recursive: true, force: true });

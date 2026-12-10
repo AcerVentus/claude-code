@@ -57,7 +57,10 @@
     <button class="tb needs-doc" data-menu="toolsMenu" data-icon="tools" title="Document tools"><span>Tools</span></button>
     <button class="tb" data-menu="moreMenu" data-icon="more" title="More"></button>
   </div>
-  <div id="notice" class="ix-notice" hidden></div>
+  <div id="notice" class="ix-notice" role="status" hidden>
+    <span id="noticeText"></span>
+    <button class="x" id="noticeClose" data-icon="close" title="Dismiss this message" aria-label="Dismiss this message"></button>
+  </div>
 </header>
 
 <main id="workspace" class="ix-work">
@@ -80,6 +83,7 @@
     <button class="tool grp" data-tool="whiteout" data-icon="whiteout" title="Cover an area with a blank box"><span>Whiteout</span></button>
     <button class="tool" data-tool="redact" data-icon="redact" title="Permanently remove an area"><span>Redact</span></button>
     <button class="tool grp" data-action="signature" data-icon="sign" title="Add your signature"><span>Sign</span></button>
+    <button class="tool more" id="railMore" data-icon="more" title="The tools that do not fit in the window" aria-haspopup="menu" hidden><span>More tools</span></button>
   </nav>
 
   <aside id="sidebar" class="ix-side" hidden>

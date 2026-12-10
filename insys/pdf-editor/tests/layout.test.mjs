@@ -20,9 +20,9 @@ test('the tools are a slim column at the left edge, and the bars above the docum
   assert.equal(view.y, top.bottom);
   assert.equal(view.h, 900 - top.h - status.h, 'the document has all the height between the bars and the status bar');
   assert.equal(await s.page.locator('#topbar .tool').count(), 0, 'no tools are left in the bars at the top');
-  assert.equal(await s.page.locator('#toolbar .tool').count(), TOOLS);
+  assert.equal(await s.page.locator('#toolbar .tool:not(.more)').count(), TOOLS);
   // one column, every tool in view, top to bottom
-  const xs = await s.page.evaluate(() => [...document.querySelectorAll('#toolbar .tool')].map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.bottom, r.width, r.height]; }));
+  const xs = await s.page.evaluate(() => [...document.querySelectorAll('#toolbar .tool:not(.more)')].map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.bottom, r.width, r.height]; }));
   assert.equal(new Set(xs.map((r) => r[0])).size, 1);
   assert.ok(xs.every((r, i) => i === 0 || r[1] > xs[i - 1][1]));
   assert.ok(xs.every((r) => r[2] <= rail.bottom && r[3] === 34 && r[4] === 34));
@@ -123,21 +123,77 @@ test('an item on the page shows its options when selected, and they act on it', 
   assert.equal(await s.page.locator('#props').isHidden(), true, 'nothing selected, Select tool: no options');
 });
 
-test('on a short window the tools stand two abreast, all of them still in view', async () => {
-  await s.page.setViewportSize({ width: 1100, height: 560 });
-  await s.page.waitForFunction(() => document.getElementById('toolbar').classList.contains('wide'));
-  const m = await s.page.evaluate(() => {
-    const rail = document.getElementById('toolbar'), r = rail.getBoundingClientRect();
-    const b = [...rail.querySelectorAll('.tool')].map((x) => x.getBoundingClientRect());
-    return { cols: new Set(b.map((x) => Math.round(x.left))).size, allIn: b.every((x) => x.top >= r.top && x.bottom <= r.bottom), scrolls: rail.scrollHeight > rail.clientHeight, w: r.width };
-  });
-  assert.deepEqual({ cols: m.cols, allIn: m.allIn, scrolls: m.scrolls }, { cols: 2, allIn: true, scrolls: false });
-  assert.ok(m.w <= 84);
-  await s.page.click('#toolbar [data-tool="arrow"]');
-  assert.equal(await s.page.evaluate(() => window.insysApp.tool), 'arrow');
+// What the column is doing: how wide it is, how many columns its buttons stand in, which tools are on view.
+const railState = () => s.page.evaluate(() => {
+  const rail = document.getElementById('toolbar'), r = rail.getBoundingClientRect();
+  const all = [...rail.querySelectorAll('.tool:not(.more)')];
+  const seen = [...rail.querySelectorAll('.tool')].filter((b) => !b.hidden);
+  const b = seen.map((x) => x.getBoundingClientRect());
+  return {
+    w: r.width, cols: new Set(b.map((x) => Math.round(x.left))).size, tight: rail.classList.contains('tight'),
+    allIn: b.every((x) => x.top >= r.top && x.bottom <= r.bottom + 1), scrolls: rail.scrollHeight > rail.clientHeight + 1,
+    shown: all.filter((x) => !x.hidden).length, away: all.filter((x) => x.hidden).map((x) => x.dataset.name),
+    more: !document.getElementById('railMore').hidden,
+  };
+});
+const settle = async (w, h) => { await s.page.setViewportSize({ width: w, height: h }); await s.page.waitForTimeout(250); };
+
+test('on a short window the tools stay in one column of the same width, with smaller buttons', async () => {
+  await settle(1400, 900);
+  const tall = await railState();
+  assert.deepEqual({ cols: tall.cols, tight: tall.tight, shown: tall.shown, more: tall.more }, { cols: 1, tight: false, shown: TOOLS, more: false });
+  await settle(1100, 640);
+  const short = await railState();
+  assert.deepEqual({ cols: short.cols, tight: short.tight, shown: short.shown, more: short.more, allIn: short.allIn, scrolls: short.scrolls },
+    { cols: 1, tight: true, shown: TOOLS, more: false, allIn: true, scrolls: false });
+  assert.equal(short.w, tall.w, 'the column is exactly as wide as before');
+});
+
+test('on a very short window the last tools move under More tools; the column still does not widen', async () => {
+  await settle(1400, 900);
+  const wide = (await railState()).w;
+  await settle(1100, 480);
+  const m = await railState();
+  assert.equal(m.cols, 1);
+  assert.equal(m.w, wide);
+  assert.equal(m.more, true);
+  assert.deepEqual({ allIn: m.allIn, scrolls: m.scrolls }, { allIn: true, scrolls: false });
+  assert.ok(m.away.length >= 1 && m.shown + m.away.length === TOOLS, JSON.stringify(m));
+  assert.ok(m.away.includes('Redact'), 'the tools at the end are the ones put away');
+  // every tool put away is in the menu, and picking one there turns it on
+  await s.page.click('#railMore');
+  const items = await s.page.locator('#menus .menu button').allTextContents();
+  assert.deepEqual(items, m.away);
+  await s.page.click('#menus .menu button:text-is("Redact")');
+  assert.equal(await s.page.evaluate(() => window.insysApp.tool), 'redact');
+  assert.equal(await s.page.locator('#railMore').evaluate((b) => b.classList.contains('active')), true, 'More tools is lit while it holds the tool in use');
   await s.page.click('#toolbar [data-tool="select"]');
-  await s.page.setViewportSize({ width: 1400, height: 900 });
-  await s.page.waitForFunction(() => !document.getElementById('toolbar').classList.contains('wide'));
+  assert.equal(await s.page.locator('#railMore').evaluate((b) => b.classList.contains('active')), false);
+  // back on a tall window everything is in the column again
+  await settle(1400, 900);
+  const tall = await railState();
+  assert.deepEqual({ cols: tall.cols, tight: tall.tight, shown: tall.shown, more: tall.more }, { cols: 1, tight: false, shown: TOOLS, more: false });
+});
+
+test('a warning at the top never makes the tool column wider, at any window height', async () => {
+  for (let h = 900; h >= 480; h -= 20) {
+    await settle(1100, h);
+    await s.page.evaluate(() => window.insysApp.setNotice(''));
+    await s.page.waitForTimeout(60);
+    const before = await railState();
+    // a long warning that takes two lines, as a signed and locked document gives
+    await s.page.evaluate(() => window.insysApp.setNotice('The author of this PDF has not allowed changes. You can read and print it, but changes cannot be saved. This PDF has been digitally signed. Saving changes here will make that signature invalid. '.repeat(2)));
+    await s.page.waitForTimeout(120);
+    const after = await railState();
+    for (const m of [before, after]) {
+      assert.equal(m.cols, 1, `one column at ${h}px: ${JSON.stringify(m)}`);
+      assert.deepEqual({ allIn: m.allIn, scrolls: m.scrolls }, { allIn: true, scrolls: false }, `nothing cut off at ${h}px: ${JSON.stringify(m)}`);
+    }
+    assert.equal(after.w, before.w, `same width with the warning at ${h}px`);
+    assert.ok(after.w <= 48);
+  }
+  await s.page.evaluate(() => window.insysApp.setNotice(''));
+  await settle(1400, 900);
 });
 
 test('no errors were logged', () => { assert.deepEqual(s.errors, []); });

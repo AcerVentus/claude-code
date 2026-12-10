@@ -264,6 +264,36 @@ test('a notice about a document comes and goes with its tab', async () => {
   assert.match(await s.page.locator('#statusDoc').textContent(), /Read only/);
 });
 
+test('a warning about a document can be dismissed, and stays away while the document is open', async () => {
+  await closeAll();
+  await open(s.page, fixture('locked-owner.pdf'), 'locked.pdf');
+  await s.page.waitForFunction(() => !document.getElementById('notice').hidden);
+  const stageTop = () => s.page.evaluate(() => document.getElementById('workspace').getBoundingClientRect().top);
+  const withWarning = await stageTop();
+  // the x sits inside the warning, at its right end, and names itself
+  const x = s.page.locator('#noticeClose');
+  assert.equal(await x.isVisible(), true);
+  assert.equal(await x.getAttribute('aria-label'), 'Dismiss this message');
+  const [n, b] = await s.page.evaluate(() => ['notice', 'noticeClose'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }));
+  assert.ok(b.right <= n.right && b.left > n.right - 40 && b.top >= n.top && b.bottom <= n.bottom, 'the x is at the right end of the warning');
+  await x.click();
+  assert.equal(await s.page.locator('#notice').isHidden(), true);
+  assert.ok(await stageTop() < withWarning, 'the document gets the room back');
+  // it does not come back when the tab is left and returned to
+  await open(s.page, fixture('basic.pdf'), 'free.pdf');
+  await tab('locked.pdf').click();
+  await s.page.waitForTimeout(200);
+  assert.equal(await s.page.locator('#notice').isHidden(), true);
+  assert.match(await s.page.locator('#statusDoc').textContent(), /Read only/, 'the status bar still says the document is read only');
+  // a document opened afresh shows its warning again, and the keyboard can dismiss it too
+  await closeAll();
+  await open(s.page, fixture('locked-owner.pdf'), 'locked.pdf');
+  await s.page.waitForFunction(() => !document.getElementById('notice').hidden);
+  await s.page.focus('#noticeClose');
+  await s.page.keyboard.press('Enter');
+  assert.equal(await s.page.locator('#notice').isHidden(), true);
+});
+
 test('many tabs stay on one row: they scroll, the one on screen is in view, and + stays reachable', async () => {
   await closeAll();
   for (let i = 1; i <= 14; i++) await open(s.page, fixture('form.pdf'), `document number ${i}.pdf`);

@@ -111,9 +111,16 @@ part of the document"; tools go at the left.)
   bar. A button shows its name and one line on what it does beside the rail as
   soon as it is pointed at (`.ix-tip`), so no labels are needed. A thin line
   starts each group of tools. The tool in use is tinted with the app's colour.
-  When the window is too short for one column the tools stand two abreast.
+  The rail is always one column and never grows wider (Manu, 2026-12-10: the
+  column splitting in two "takes double the normal tool space"). When the
+  window is too short the buttons get smaller (`.tight`), and if that is not
+  enough the last tools move under a "More tools" button at the foot of the
+  rail (see `fitRail` in InSys PDF Editor).
   Do not put tools in a row across the top: it takes height from the document.
   (`.ix-strip`, the old row, is still in the stylesheet for apps not yet moved.)
+- **Notices.** A message about the document (`.ix-notice`, under the app bar)
+  always has an x that dismisses it; it then stays away for as long as that
+  document is open. Nothing that takes room from the document is permanent.
 - **Tool options.** What can be set for the tool in use, or for the selected
   item, floats in a small bar at the foot of the stage (`.ix-float`). It lies
   over the stage rather than taking a row, so the document does not move when

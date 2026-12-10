@@ -164,7 +164,13 @@ export const confirmBox = (title, text, okLabel = 'OK', cancelLabel = 'Cancel') 
 export async function formDialog({ title, fields, okLabel = 'OK', validate, wide }) {
   const inputs = {};
   const err = h('div', { class: 'error' });
+  const shown = [];
   const rows = fields.map((f) => {
+    const row = fieldRow(f);
+    if (f.show) shown.push([row, f.show]);
+    return row;
+  });
+  function fieldRow(f) {
     if (f.type === 'info') return h('p', {}, f.text);
     if (f.type === 'checkbox') {
       const input = h('input', { type: 'checkbox', checked: !!f.value, name: f.name });
@@ -190,10 +196,15 @@ export async function formDialog({ title, fields, okLabel = 'OK', validate, wide
     }
     inputs[f.name] = () => (f.type === 'number' ? Number(input.value) : input.value);
     return h('label', { class: 'field' }, h('span', {}, f.label), input);
-  });
+  }
   const read = () => Object.fromEntries(Object.entries(inputs).map(([k, fn]) => [k, fn()]));
+  // a field with `show` is on view only while the answers so far call for it
+  const body = h('div', {}, rows, err);
+  const reveal = () => { const x = read(); for (const [row, show] of shown) row.hidden = !show(x); };
+  body.addEventListener('change', reveal);
+  reveal();
   const ok = await dialog({
-    title, wide, content: h('div', {}, rows, err),
+    title, wide, content: body,
     buttons: [{ label: 'Cancel', value: false }, {
       label: okLabel, value: true, primary: true,
       validate: async () => { const msg = validate ? await validate(read()) : null; err.textContent = msg || ''; return !msg; },
