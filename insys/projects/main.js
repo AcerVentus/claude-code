@@ -18,6 +18,11 @@ const OPENS = /\.(isproj|xml|xer)$/i;
 const TEST_HOME = process.env.INSYS_PROJECTS_DATA || '';
 if (TEST_HOME) app.setPath('userData', path.join(TEST_HOME, 'data'));
 
+// The app makes no network requests of its own. These stop the browser engine's background ones as well
+// (it would otherwise look for updates to its own components).
+app.commandLine.appendSwitch('disable-component-update');
+app.commandLine.appendSwitch('disable-background-networking');
+
 protocol.registerSchemesAsPrivileged([
   { scheme: 'insys', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
 ]);

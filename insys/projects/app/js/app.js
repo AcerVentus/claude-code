@@ -49,7 +49,7 @@ export const app = {
   now: nowMoment(),
   prefs: {
     theme: 'system', dateStyle: 'dmy', showTime: false,
-    zoom: { gantt: 2, tracking: 2 }, split: { gantt: 612, tracking: 700 }, columns: {}, widths: {},
+    zoom: { gantt: 2, tracking: 2 }, split: { gantt: 637, tracking: 639 }, columns: {}, widths: {},
     critical: true, slack: false, links: true, barText: true, baseline: 0,
     usageScale: 'week', usageShow: 'work', networkZoom: 1, report: 'overview', graphResource: null,
     ...loadPrefs(),

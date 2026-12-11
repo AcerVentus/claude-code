@@ -456,7 +456,8 @@ export class Scheduler {
       R.actualStart = p.astart; R.actualFinish = p.afinish;
       R.stop = p.afinish != null ? R.finish : p.astart != null ? R.stop : null;
       // the stretches of time the task is worked in: two when work stopped and takes up again later
-      R.parts = p.astart != null && p.afinish == null && R.resume != null && R.resume > R.stop ? [[R.start, R.stop], [R.resume, R.finish]] : [[R.start, R.finish]];
+      // (a night or a weekend between stopping and taking up again is not a break in the work)
+      R.parts = p.astart != null && p.afinish == null && R.resume != null && R.resume > R.stop && p.cal.work(R.stop, R.resume) > 0 ? [[R.start, R.stop], [R.resume, R.finish]] : [[R.start, R.finish]];
     }
     // summaries take their dates from the tasks under them, deepest first
     for (let i = n - 1; i >= 0; i--) {

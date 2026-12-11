@@ -62,9 +62,10 @@ const SUITE = [
     note: 'Logo and Saffron are proposed, not yet reviewed.',
   },
   {
-    id: 'projects', state: 'planned', label: 'Planned',
-    line: 'Full project scheduling: Gantt charts, dependencies, critical path, resources and baselines. Built later on; the app is not started.',
-    note: 'Logo and Cerise are proposed, not yet reviewed.',
+    id: 'projects', state: 'built', label: 'Built',
+    line: 'Project scheduling: Gantt charts, the critical path, resources, costs and baselines.',
+    points: ['Links with lags, constraints, calendars and slack', 'Resource leveling, cost, baselines, earned value', 'Microsoft Project XML and Primavera XER files'],
+    shot: 'insys-projects/projects-gantt-light.png',
   },
   {
     id: 'video', state: 'planned', label: 'Planned',

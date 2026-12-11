@@ -191,6 +191,8 @@ export function mpxjSkip() {
   if (mpxjState == null) {
     try { const out = execFileSync(python, [script, 'has-mpxj'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); mpxjState = out === 'yes' ? false : `MPXJ is not available (${out.slice(0, 80)})`; }
     catch (err) { mpxjState = `MPXJ is not available (${String(err.message).slice(0, 80)})`; }
+    // where the tools are meant to be there (the Linux job of the workflow), a missing one fails the run instead
+    if (mpxjState && process.env.INSYS_TEST_STRICT) throw new Error(`INSYS_TEST_STRICT is set, and ${mpxjState}`);
   }
   return mpxjState;
 }

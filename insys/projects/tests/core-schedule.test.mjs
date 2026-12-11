@@ -193,6 +193,15 @@ test('progress: a started task keeps its actual start, and what is left is sched
   assert.equal(d.Done.critical, false, 'a finished task is never critical');
 });
 
+test('progress: a weekend between stopping and taking up again is not a break in the bar', () => {
+  // a day is done by Friday evening, and work is said to take up again on Monday morning
+  const { doc } = plan([{ n: 'Over the weekend', d: 3, actualStart: '2026-03-13T08:00', percent: 100 / 3, resume: '2026-03-16T08:00' }, { n: 'Really split', d: 3, actualStart: '2026-03-13T08:00', percent: 100 / 3, resume: '2026-03-17T08:00' }]);
+  const s = schedule(doc);
+  const parts = (i) => s.tasks.get(doc.tasks[i].id).parts.map((p) => p.map(iso));
+  assert.deepEqual(parts(0), [['2026-03-13T08:00', '2026-03-17T17:00']], 'one bar');
+  assert.deepEqual(parts(1), [['2026-03-13T08:00', '2026-03-13T17:00'], ['2026-03-17T08:00', '2026-03-18T17:00']], 'a working day lies between: two bars');
+});
+
 test('a person with their own calendar: the task is worked when they work', () => {
   const doc = blank();
   const own = newCalendar({ name: 'Ana', base: doc.calendars[0].id });

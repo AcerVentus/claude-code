@@ -19,6 +19,7 @@ const menu = async (label) => { await page.click('#btnFile'); await pick(page, l
 const dates = (list) => list.map((t) => `${t.name}|${t.start}|${t.finish}`);
 const has = (cmd) => { try { execFileSync(cmd, ['-v'], { stdio: 'ignore' }); return true; } catch { return false; } };
 const poppler = has('pdfinfo') && has('pdftotext');
+if (!poppler && process.env.INSYS_TEST_STRICT) throw new Error('INSYS_TEST_STRICT is set, and pdfinfo and pdftotext (poppler) are not installed');
 const alertText = async () => { await dialogOpen(page); return page.textContent('#dialogs .backdrop:last-child .dlg'); };
 
 test('Save writes a plan that opens again exactly as it was', async () => {

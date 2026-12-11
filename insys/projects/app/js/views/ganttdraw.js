@@ -129,10 +129,11 @@ export function drawGantt(p) {
 export function drawTimeHead({ scale, zoom, x0, width, weekStart, rowH = 22 }) {
   const from = scale.t(x0), to = scale.t(x0 + width);
   const row = (kind, top) => tier(kind, from, to, weekStart).map((cell) => {
-    const left = scale.x(cell.start) - x0, w = scale.x(cell.end) - scale.x(cell.start);
-    // a label whose cell starts off the left edge is moved in, so the top row always says where you are
-    const shift = top && left < 0 ? Math.min(-left, Math.max(0, w - 90)) : 0;
-    return `<div class="th${top ? ' top' : ''}" style="left:${n1(left)}px;width:${n1(w)}px;height:${rowH}px;${shift ? `padding-left:${n1(shift + 6)}px;` : ''}">${esc(cell.label)}</div>`;
+    let left = scale.x(cell.start) - x0, w = scale.x(cell.end) - scale.x(cell.start), label = cell.label;
+    // A cell that starts off the left edge is drawn from the edge, so its label says where you are; when
+    // too little of it is left for the label, the label is left out rather than shown with its start cut off.
+    if (left < 0) { w += left; left = 0; if (w < label.length * 7 + 12) label = ''; }
+    return `<div class="th${top ? ' top' : ''}" style="left:${n1(left)}px;width:${n1(w)}px;height:${rowH}px;">${esc(label)}</div>`;
   }).join('');
   return `<div class="th-row" style="height:${rowH}px">${row(zoom.top, true)}</div><div class="th-row" style="height:${rowH}px">${row(zoom.bottom, false)}</div>`;
 }
