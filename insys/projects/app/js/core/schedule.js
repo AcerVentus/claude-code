@@ -235,6 +235,7 @@ export class Scheduler {
       es = this.nextStart(i, es);
       if (p.constraint === 'snet') { if (es < p.cdate) es = this.nextStart(i, p.cdate); }
       else if (p.constraint === 'fnet') { const v = this.bwd(i, p.cdate); if (es < v) es = this.nextStart(i, v); }
+      R.pre = es; // where its links and dates put it, before any leveling delay
       if (!HARD.has(p.constraint)) {
         const delay = this.delayOf(i);
         if (delay > 0) es = this.nextStart(i, es + delay);

@@ -7,7 +7,7 @@
 import { parseMoment, iso, DAY, dayOf, weekday, ymd, dayNumber, isoDay, clock, parseClock } from './time.js';
 import { parseXml, escapeXml } from './xml.js';
 import { newProject, newCalendar, newTask, newLink, newResource, newAssignment, cleanProject, BASELINES, nowStamp } from './model.js';
-import { standardWeek, tidyHours, flattenExceptions } from './calendar.js';
+import { standardWeek, tidyHours, flattenExceptions, wholeWeek, allExceptions } from './calendar.js';
 import { outline } from './outline.js';
 import { findCycle } from './schedule.js';
 import { variance, earnedValue } from './cost.js';
@@ -60,7 +60,6 @@ export function toMspdi(doc, sched, fig, opts = {}) {
   for (const r of doc.resources) {
     if (r.type !== 'work') continue;
     const def = r.calendar ? calById.get(r.calendar) : null;
-    if (def && def.base) { resCal.set(r.id, calUid.get(def.id)); continue; } // already a calendar that stands on another
     const uid = nextCal++;
     extra.push({ uid, name: r.name, base: calUid.get(def ? def.id : s.calendar) });
     resCal.set(r.id, uid);
@@ -120,7 +119,9 @@ export function toMspdi(doc, sched, fig, opts = {}) {
     out.push('</Calendar>');
   };
   out.push('<Calendars>');
-  for (const c of doc.calendars) writeCal(calUid.get(c.id), c.name, c.base ? calUid.get(c.base) : null, c.week, flattenExceptions(c.exceptions));
+  // Project only knows base calendars and a resource's own calendar, and a task's calendar must be a base calendar,
+  // so a calendar that stands on another is written whole
+  for (const c of doc.calendars) writeCal(calUid.get(c.id), c.name, null, wholeWeek(doc.calendars, c), flattenExceptions(allExceptions(doc.calendars, c)));
   for (const e of extra) writeCal(e.uid, e.name, e.base, Array(7).fill(null), []);
   out.push('</Calendars>');
 
@@ -399,7 +400,8 @@ export function fromMspdi(text) {
       milestone: n.bool('Milestone'), manual: manual && !summary, manualStart: manual ? isoIn(n.val('ManualStart') || n.val('Start')) : null,
       constraint, constraintDate: isoIn(n.val('ConstraintDate')), deadline: isoIn(n.val('Deadline')),
       calendar: n.val('CalendarUID') != null && n.val('CalendarUID') !== '-1' ? resolveCal(n.val('CalendarUID')) : null, ignoreResCal: n.bool('IgnoreResourceCalendar'),
-      type: TYPE_BACK[n.num('Type') ?? 0] || 'units', effort: n.bool('EffortDriven'), priority: n.num('Priority') ?? 500,
+      // (Project marks every summary as fixed duration; that says nothing about the task should it become a plain one again)
+      type: n.bool('Summary') ? 'units' : TYPE_BACK[n.num('Type') ?? 0] || 'units', effort: n.bool('EffortDriven'), priority: n.num('Priority') ?? 500,
       percent, actualStart: isoIn(n.val('ActualStart')), actualFinish: isoIn(n.val('ActualFinish')),
       fixedCost: (n.num('FixedCost') || 0) / 100, fixedAccrual: ACCRUE_BACK[n.num('FixedCostAccrual')] || 'end', notes: n.val('Notes') || '',
       levelDelay: Math.max(0, Math.round((n.num('LevelingDelay') || 0) / 10)),

@@ -201,3 +201,16 @@ export const nightWeek = () => {
   const eve = [1380, 1440], morn = [[0, 180], [240, 480]];
   return [[], [eve], [...morn, eve], [...morn, eve], [...morn, eve], [...morn, eve], [...morn]].map((h) => h.map((p) => [...p]));
 };
+
+/** A calendar's hours for each day of the week, with the days it leaves to its base calendar filled in. */
+export function wholeWeek(calendars, cal, depth = 0) {
+  const base = cal.base && depth < 50 ? calendars.find((c) => c.id === cal.base) : null;
+  const under = base ? wholeWeek(calendars, base, depth + 1) : Array.from({ length: 7 }, () => []);
+  return cal.week.map((h, d) => (h == null ? under[d] : h));
+}
+
+/** A calendar's exceptions with those of the calendars it stands on first, so its own win where they overlap. */
+export function allExceptions(calendars, cal, depth = 0) {
+  const base = cal.base && depth < 50 ? calendars.find((c) => c.id === cal.base) : null;
+  return [...(base ? allExceptions(calendars, base, depth + 1) : []), ...cal.exceptions];
+}
