@@ -1218,6 +1218,114 @@ class TabDragTest(VentusTestCase):
         self.assert_no_ventus_errors()
 
 
+@unittest.skipUnless(HAS_SCREEN, "a trackpad swipe needs a browser window on a screen: run under xvfb-run")
+class SwipeTest(VentusTestCase):
+    """Two fingers swiped sideways on the trackpad go back and forward through a tab's pages."""
+
+    headless = False
+    # As Mozilla's own test of the gesture sets them: the distance swiped decides alone,
+    # whatever the speed of the machine.
+    prefs = {
+        "widget.disable-swipe-tracker": False,
+        "widget.swipe.velocity-twitch-tolerance": "0.0000001",
+        "widget.swipe.success-velocity-contribution": "0.0",
+        "widget.swipe.pixel-size": "550.0",
+    }
+
+    # What the system sends for two fingers on the trackpad, at a point of the page given
+    # as fractions of its width and height.
+    PAN = """
+        const [fx, fy, phase, dx] = arguments;
+        const u = window.windowUtils;
+        const b = gBrowser.selectedBrowser.getBoundingClientRect();
+        const x = Math.round((window.mozInnerScreenX + b.x + b.width * fx) * window.devicePixelRatio);
+        const y = Math.round((window.mozInnerScreenY + b.y + b.height * fy) * window.devicePixelRatio);
+        if (AppConstants.platform == "macosx") {
+          // kCGScrollPhaseBegan, kCGScrollPhaseChanged, kCGScrollPhaseEnded.
+          u.sendNativeMouseScrollEvent(x, y, { begin: 1, update: 2, end: 4 }[phase], dx, 0, 0, 0, 0, document.documentElement);
+        } else {
+          const phases = { begin: u.PHASE_BEGIN, update: u.PHASE_UPDATE, end: u.PHASE_END };
+          // Windows counts the other way.
+          u.sendNativeTouchpadPan(phases[phase], x, y, AppConstants.platform == "win" ? -dx : dx, 0, 0);
+        }
+    """
+
+    SPY = """
+        window.ventusSwipeLog = [];
+        if (!window.ventusSwipeSpy) {
+          const name = e => e.target.id || e.target.localName;
+          window.ventusSwipeSpy = e => window.ventusSwipeLog.push(
+            e.type == "wheel" ? `wheel on ${name(e)}` : `${e.type.replace("MozSwipeGesture", "swipe ") || "swipe"} on ${name(e)}`
+          );
+          for (const type of ["MozSwipeGestureMayStart", "MozSwipeGestureStart", "MozSwipeGesture", "MozSwipeGestureEnd", "wheel"]) {
+            window.addEventListener(type, window.ventusSwipeSpy, true);
+          }
+        }
+    """
+
+    def setUp(self):
+        if not self.js("return window.matchMedia('(-moz-swipe-animation-enabled)').matches;"):
+            self.skipTest("this system does not turn a two-finger swipe into back and forward (on macOS: Trackpad, More Gestures, Swipe between pages)")
+        self.open_tab("mail", select=True)
+        self.js(
+            "gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });",
+            self.url("docs"),
+        )
+        self.wait("return gBrowser.selectedTab.label == 'Project brief';", "the second page of the tab")
+        self.addCleanup(self.js, "if (V.sidebarCollapsed) V.toggleSidebar(); gBrowser.removeTab(gBrowser.selectedTab);")
+
+    def swipe(self, towards: str, at: tuple[float, float]) -> list[str]:
+        """Swipe two fingers on the page: to the right goes back, to the left forward."""
+        delta = 50 if towards == "right" else -50
+        self.js(self.SPY)
+        for phase, dx in (("begin", delta), ("update", delta), ("update", delta), ("update", delta), ("update", delta), ("end", 0)):
+            self.js(self.PAN, at[0], at[1], phase, dx)
+            time.sleep(0.12)
+        return self.js("return window.ventusSwipeLog;")
+
+    def assert_swipes_navigate(self, state: str) -> None:
+        # The middle of the page, and a point the open sidebar would cover.
+        for at in ((0.5, 0.5), (0.08, 0.3)):
+            for towards, title in (("right", "Inbox"), ("left", "Project brief")):
+                self.swipe(towards, at)
+                try:
+                    self.wait(f"return gBrowser.selectedTab.label == {json.dumps(title)};", timeout=5)
+                except Exception:
+                    seen = self.js("return window.ventusSwipeLog;")
+                    under = self.js(
+                        """
+                        const b = gBrowser.selectedBrowser.getBoundingClientRect();
+                        const e = document.elementFromPoint(b.x + b.width * arguments[0], b.y + b.height * arguments[1]);
+                        return `${e?.id || e?.localName}, back ${gBrowser.webNavigation.canGoBack}, forward ${gBrowser.webNavigation.canGoForward}`;
+                        """,
+                        *at,
+                    )
+                    self.log_shot(f"swipe-{state}")
+                    self.fail(
+                        f"with the sidebar {state}, a swipe to the {towards} at {at} of the page did not show '{title}'. "
+                        f"Under that point: {under}. The window saw: {', '.join(seen) or 'nothing'}"
+                    )
+                # Let the arrow of the swipe fade before the next one.
+                time.sleep(0.6)
+
+    def test_a_swipe_goes_back_and_forward(self):
+        self.assert_swipes_navigate("open")
+
+    def test_a_swipe_goes_back_and_forward_with_the_sidebar_closed(self):
+        self.js("V.toggleSidebar();")
+        self.assertTrue(self.js("return V.sidebarCollapsed;"))
+        time.sleep(0.5)
+        self.assert_swipes_navigate("closed")
+
+    def test_a_swipe_goes_back_and_forward_with_the_sidebar_slid_in(self):
+        """The pointer went to the window's edge and back: the page is under it again."""
+        self.js("V.toggleSidebar(); V._setPeek(true);")
+        time.sleep(0.4)
+        self.js("V._setPeek(false);")
+        time.sleep(0.4)
+        self.assert_swipes_navigate("closed after it slid in")
+
+
 @unittest.skipUnless(sys.platform == "win32", "asks Windows itself what each part of the window is")
 class WindowDragTest(VentusTestCase):
     """Windows moves a window by the parts that answer "title bar" when it asks."""

@@ -252,6 +252,9 @@ jobs:
           binary="$(find "$RUNNER_TEMP/out/app" -path '*.app/Contents/MacOS/ventus' -type f | head -1)"
           test -n "$binary"
           echo "VENTUS_BINARY=$binary" >> "$GITHUB_ENV"
+          # "Swipe between pages", which a Mac with a trackpad has on. These machines
+          # have none, and the swipe tests skip themselves where the system has it off.
+          defaults write -g AppleEnableSwipeNavigateWithScrolls -bool YES
           VENTUS_BINARY="$binary" python3 ventus-browser/tests/test_ui.py
       - name: What it connects to when left alone
         # These two do not depend on the interface tests: run them even when one failed.
