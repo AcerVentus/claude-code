@@ -1,0 +1,265 @@
+/*
+ * InSys suite: shared look for every InSys app.
+ *
+ * This file is the single source for colours, sizes, the window layout and the
+ * common controls. An app links it, then sets its own accent colours (see
+ * "App accent" below) and adds only what is unique to it in its own stylesheet.
+ * The rules are described in insys/design/README.md.
+ */
+
+/* ---- tokens ------------------------------------------------------------------ */
+:root {
+  color-scheme: light;
+  /* neutrals (shared by every app) */
+  --bg: #f9f9f7;          /* window background */
+  --surface: #f4f4f1;     /* tool strip, side-panel headers, status bar */
+  --raised: #ffffff;      /* app bar, panels, cards, menus, inputs */
+  --sunken: #e6e5e0;      /* the stage behind a document */
+  --ink: #0b0b0b;
+  --ink2: #52514e;
+  --muted: #6f6d68;
+  --line: #e1e0d9;
+  --line-strong: #c3c2b7;
+  --hover: #eeede8;
+  --press: #e2e1da;
+  --good: #0ca30c;
+  --warn: #fab219;
+  --warn-ink: #5c4300;
+  --warn-soft: #fdf1d2;
+  --crit: #c93030;
+  --shadow: 0 1px 2px rgba(11, 11, 11, .06), 0 8px 24px rgba(11, 11, 11, .10);
+  /* App accent: each app overrides these four (light and dark). Default is InSys blue. */
+  --accent: #256abf;
+  --accent-ink: #ffffff;
+  --accent-hover: #1c5cab;
+  --accent-soft: #e3eefc;
+  /* sizes */
+  --bar-h: 44px;
+  --strip-h: 54px;
+  --side-w: 232px;
+  --status-h: 26px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --ease: .12s cubic-bezier(.2, 0, 0, 1);   /* hover and press feedback */
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d0d0d;
+  --surface: #1a1a19;
+  --raised: #222221;
+  --sunken: #121211;
+  --ink: #f0efec;
+  --ink2: #c3c2b7;
+  --muted: #9b9992;
+  --line: #2f2f2c;
+  --line-strong: #454541;
+  --hover: #2c2c2a;
+  --press: #383835;
+  --warn-ink: #fbc84f;
+  --warn-soft: #3a2e0c;
+  --crit: #f08a8a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .5);
+  --accent: #3987e5;
+  --accent-ink: #ffffff;
+  --accent-hover: #5598e7;
+  --accent-soft: #17293f;
+}
+
+/* ---- base ---------------------------------------------------------------------- */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body.ix-app {
+  font: 13px/1.4 var(--font); color: var(--ink); background: var(--bg);
+  display: flex; flex-direction: column; overflow: hidden;
+  -webkit-user-select: none; user-select: none;
+}
+[hidden] { display: none !important; }
+button, select, input, textarea { font: inherit; color: inherit; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- window layout ---------------------------------------------------------------
+   top    document tabs (apps that keep several documents open; hidden while none is)
+          app bar (identity, file actions, navigation, menus)
+   middle tool rail (tools, one slim column) | side panel (tabs) | stage (the document or main content)
+          options for the tool in use float at the foot of the stage, only while there are any
+   bottom status bar (what is happening on the left, facts on the right)            */
+.ix-top { background: var(--raised); border-bottom: 1px solid var(--line); flex: none; z-index: 20; }
+.ix-bar { display: flex; align-items: center; gap: 2px; padding: 0 8px; height: var(--bar-h); overflow-x: auto; scrollbar-width: none; }
+.ix-bar::-webkit-scrollbar { display: none; }
+.ix-strip { height: var(--strip-h); border-top: 1px solid var(--line); background: var(--surface); }
+.ix-mark { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 2px; font-weight: 650; letter-spacing: -.01em; flex: none; white-space: nowrap; }
+.ix-mark svg, .ix-mark img { width: 24px; height: 24px; flex: none; }
+.ix-mark small { font-weight: 500; color: var(--muted); font-size: 12px; }
+/* Document tabs: one per open document, in a row above the app bar. The tab of the document on
+   screen is joined to the bar below it and carries the app colour along its top edge. */
+.ix-doctabs { display: flex; align-items: flex-end; gap: 4px; height: 36px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.ix-doctabs .list { display: flex; align-items: flex-end; gap: 2px; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; }
+.ix-doctabs .list::-webkit-scrollbar { display: none; }
+.ix-doctabs > .tb { align-self: center; min-height: 26px; padding: 3px 6px; }
+.ix-doctab {
+  position: relative; display: flex; align-items: center; gap: 6px; flex: 0 1 200px; min-width: 112px; max-width: 220px; height: 30px;
+  padding: 0 5px 0 12px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0;
+  color: var(--muted); cursor: pointer; white-space: nowrap; outline-offset: -2px;
+  transition: background-color var(--ease), color var(--ease), border-color var(--ease);
+}
+.ix-doctab:hover { background: var(--hover); color: var(--ink); }
+.ix-doctab.active { background: var(--raised); border-color: var(--line); color: var(--ink); height: 31px; margin-bottom: -1px; cursor: default; }
+.ix-doctab.active::before { content: ""; position: absolute; left: 8px; right: 8px; top: -1px; height: 2px; border-radius: 0 0 2px 2px; background: var(--accent); }
+.ix-doctab:focus-visible { outline: 2px solid var(--accent); }
+.ix-doctab .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ix-doctab.active .nm { font-weight: 600; }
+/* A document with unsaved changes shows a dot where its close button is; the button comes back under the mouse. */
+.ix-doctab .dot { display: none; flex: none; width: 8px; height: 8px; margin: 0 7px; border-radius: 50%; background: var(--accent); }
+.ix-doctab.dirty:not(:hover) .dot { display: block; }
+.ix-doctab.dirty:not(:hover) .x { display: none; }
+.ix-doctab .x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); cursor: pointer; transition: background-color var(--ease), color var(--ease); }
+.ix-doctab .x:hover { background: var(--press); color: var(--ink); }
+.ix-doctab .x svg { width: 14px; height: 14px; pointer-events: none; }
+.ix-doctab.dragging { opacity: .45; }
+.ix-doctab.drop-before::after, .ix-doctab.drop-after::after { content: ""; position: absolute; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--accent); }
+.ix-doctab.drop-before::after { left: -2px; }
+.ix-doctab.drop-after::after { right: -2px; }
+@media (prefers-reduced-motion: reduce) { .ix-doctab, .ix-doctab .x { transition: none; } }
+/* Tool rail: the app's tools as icons in a slim column at the left edge, so that they take no
+   height from the document. Each button names itself beside the rail when pointed at (.ix-tip).
+   A line marks where a group of tools starts. The rail is always one column and never grows
+   wider: when the window is too short the app adds .tight (smaller buttons), and if that is
+   not enough it moves the last tools under a "More tools" button (see fitRail in InSys PDF
+   Editor). */
+.ix-rail {
+  flex: none; display: grid; grid-template-columns: 34px; grid-auto-rows: max-content; align-content: start;
+  gap: 2px; padding: 5px; background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none;
+}
+.ix-rail::-webkit-scrollbar { display: none; }
+.ix-rail .tool { width: 34px; height: 34px; min-width: 0; padding: 0; justify-content: center; }
+.ix-rail .tool > span { display: none; }
+.ix-rail .tool svg { width: 20px; height: 20px; }
+.ix-rail .tool.grp { margin-top: 7px; position: relative; }
+.ix-rail.tight { gap: 1px; padding-top: 3px; padding-bottom: 3px; }
+.ix-rail.tight .tool { height: 28px; min-height: 0; }
+.ix-rail.tight .tool.grp { margin-top: 5px; }
+.ix-rail.tight .tool.grp::before { top: -4px; }
+.ix-rail .tool.grp::before { content: ""; position: absolute; left: 4px; right: 4px; top: -6px; height: 1px; background: var(--line-strong); pointer-events: none; }
+.ix-tip { position: fixed; z-index: 95; pointer-events: none; background: #222221; color: #fff; border-radius: var(--r-sm); padding: 5px 9px; font-size: 12px; white-space: nowrap; box-shadow: var(--shadow); }
+.ix-tip b { font-weight: 600; }
+.ix-tip span { opacity: .72; margin-left: 8px; }
+:root[data-theme="dark"] .ix-tip { background: #3a3a37; }
+/* Floating options: what can be set for the tool in use, in a small bar at the foot of the stage.
+   It lies over the stage instead of taking a row of the window, and the app hides it when the
+   tool has nothing to set. */
+.ix-float {
+  position: absolute; left: 12px; right: 12px; bottom: 22px; margin: 0 auto; width: fit-content; max-width: calc(100% - 24px); z-index: 14;
+  display: flex; align-items: center; gap: 6px; padding: 5px 9px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--shadow); white-space: nowrap; overflow-x: auto; scrollbar-width: none;
+}
+.ix-float::-webkit-scrollbar { display: none; }
+.ix-work { flex: 1 1 auto; display: flex; min-height: 0; }
+.ix-side { width: var(--side-w); flex: none; background: var(--raised); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.ix-stage { flex: 1 1 auto; position: relative; min-width: 0; background: var(--sunken); }
+.ix-status { height: var(--status-h); flex: none; display: flex; align-items: center; gap: 14px; padding: 0 10px; background: var(--surface); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.ix-status .grow { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+/* A message about the document, under the bars. It can always be dismissed with its x. */
+.ix-notice { display: flex; align-items: flex-start; gap: 10px; padding: 5px 6px 5px 12px; background: var(--warn-soft); color: var(--warn-ink); border-top: 1px solid var(--line); font-size: 12px; }
+.ix-notice > span { flex: 1 1 auto; min-width: 0; padding: 2px 0; -webkit-user-select: text; user-select: text; }
+.ix-notice .x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; cursor: pointer; transition: background-color var(--ease); }
+.ix-notice .x:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.ix-notice .x:active { background: color-mix(in srgb, currentColor 24%, transparent); }
+.ix-notice .x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ix-notice .x svg { width: 14px; height: 14px; pointer-events: none; }
+
+/* ---- controls --------------------------------------------------------------------- */
+.sep { width: 1px; height: 22px; background: var(--line); margin: 0 6px; flex: none; }
+.grow { flex: 1 1 auto; }
+.tb, .tool {
+  border: 1px solid transparent; background: transparent; border-radius: var(--r-sm); cursor: pointer; flex: none;
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; min-height: 30px; white-space: nowrap;
+}
+.tb:hover, .tool:hover { background: var(--hover); }
+.tb:active, .tool:active { background: var(--press); }
+.tb:disabled, .tool:disabled { opacity: .4; cursor: default; background: transparent; }
+.tool { flex-direction: column; gap: 1px; padding: 4px 7px; font-size: 11px; min-width: 46px; }
+.tool.active, .tb.toggle.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+.tb svg, .tool svg { width: 18px; height: 18px; flex: none; }
+input[type="text"], input[type="search"], input[type="password"], input[type="number"], select, textarea {
+  background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 4px 6px; min-height: 28px;
+  -webkit-user-select: text; user-select: text;
+}
+.card button, .dlg button { border: 1px solid var(--line-strong); background: var(--raised); border-radius: var(--r-md); padding: 7px 14px; cursor: pointer; }
+.card button:not(.primary):hover, .dlg button:not(.primary):hover { background: var(--hover); }
+.dlg button:disabled { opacity: .5; cursor: default; }
+/* The main button. Kept after the plain button rules above, and spelled out for cards and
+   dialogs, so that it always wins over them. */
+button.primary, .card button.primary, .dlg button.primary { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
+button.primary:hover, .card button.primary:hover, .dlg button.primary:hover { background: var(--accent-hover); }
+
+.tabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
+.tab { flex: 1; border: 0; background: transparent; padding: 9px 4px 7px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; }
+.tab.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.tabpane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.panebar { display: flex; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--surface); flex: none; }
+.empty { color: var(--muted); padding: 12px 4px; text-align: center; }
+
+/* welcome card shown when nothing is open */
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; padding: 36px 44px; text-align: center; max-width: 520px; box-shadow: var(--shadow); }
+.card h1 { margin: 12px 0 6px; font-size: 22px; letter-spacing: -.01em; }
+.card p { color: var(--muted); margin: 6px 0 18px; }
+.card .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.card .hint { margin: 16px 0 0; font-size: 12px; }
+.card .logo svg, .card .logo img { width: 72px; height: 72px; }
+
+/* ---- hover and press feedback ---------------------------------------------------------
+   One rule for every clickable thing, so bars and menus feel the same in every app:
+   only colours change, they ease in and out over the same short time, and nothing
+   moves or changes size, so sweeping the mouse back and forth never flickers. */
+.tb, .tool, .tab, .menu button, .card button, .dlg button, .radio, .seg button {
+  transition: background-color var(--ease), border-color var(--ease), color var(--ease), opacity var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.tab:hover { color: var(--ink); }
+.tb svg, .tool svg, .menu button svg { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tb, .tool, .tab, .menu button, .card button, .dlg button, .radio, .seg button { transition: none; }
+}
+
+/* ---- menus, dialogs, toasts, busy ---------------------------------------------------- */
+.menu { position: fixed; z-index: 60; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 5px; min-width: 220px; max-height: 80vh; overflow: auto; }
+.menu button { display: flex; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 10px; border-radius: var(--r-sm); cursor: pointer; gap: 8px; align-items: center; }
+.menu button:hover { background: var(--hover); }
+.menu button:active { background: var(--press); }
+.menu button:disabled { opacity: .45; cursor: default; background: transparent; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.menu .label { color: var(--muted); font-size: 11px; padding: 4px 10px 2px; text-transform: uppercase; letter-spacing: .04em; }
+
+.backdrop { position: fixed; inset: 0; background: rgba(10, 10, 10, .45); z-index: 92; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.dlg { background: var(--raised); border-radius: var(--r-lg); box-shadow: var(--shadow); width: 460px; max-width: 100%; max-height: 92vh; display: flex; flex-direction: column; border-top: 3px solid var(--accent); }
+.dlg.wide { width: 620px; }
+.dlg h2 { margin: 0; padding: 16px 20px 6px; font-size: 16px; }
+.dlg .content { padding: 6px 20px 10px; overflow: auto; -webkit-user-select: text; user-select: text; }
+.dlg .content p { margin: 6px 0; color: var(--ink2); }
+.dlg .buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; }
+.field { display: flex; flex-direction: column; gap: 3px; margin: 10px 0; }
+.field > span { font-size: 12px; color: var(--muted); }
+.field.inline { flex-direction: row; align-items: center; gap: 8px; }
+.field input[type="text"], .field input[type="password"], .field input[type="number"], .field select, .field textarea { width: 100%; }
+.field textarea { min-height: 90px; resize: vertical; }
+.radio { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); margin: 6px 0; cursor: pointer; }
+.radio:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.radio b { display: block; }
+.radio small { color: var(--ink2); }
+.error { color: var(--crit); min-height: 18px; font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-md); overflow: hidden; margin-bottom: 10px; }
+.seg button { border: 0 !important; border-radius: 0 !important; background: transparent; padding: 6px 14px; }
+.seg button.on { background: var(--accent-soft); font-weight: 600; }
+table.kv { border-collapse: collapse; width: 100%; }
+table.kv td { padding: 3px 6px 3px 0; vertical-align: top; }
+table.kv td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+
+.ix-busy { position: fixed; inset: 0; z-index: 90; background: rgba(10, 10, 10, .35); display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; color: #fff; font-size: 14px; }
+.spinner { width: 34px; height: 34px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .35); border-top-color: #fff; animation: ix-spin .8s linear infinite; }
+@keyframes ix-spin { to { transform: rotate(360deg); } }
+.ix-toasts { position: fixed; bottom: calc(var(--status-h) + 14px); left: 50%; transform: translateX(-50%); z-index: 99; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.toast { background: #222221; color: #fff; border-radius: var(--r-md); padding: 9px 14px; box-shadow: var(--shadow); max-width: 70vw; pointer-events: none; opacity: .97; }
+.toast.error { background: #a02323; }
+.toast a { pointer-events: auto; color: #9cc4ff; cursor: pointer; text-decoration: underline; margin-left: 8px; }

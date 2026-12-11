@@ -1,0 +1,132 @@
+{
+  "name": "insys-pdf-editor",
+  "productName": "InSys PDF Editor",
+  "version": "1.4.0",
+  "description": "InSys PDF Editor: view, edit, comment on, sign and compress PDF files on your own computer.",
+  "author": "InSys",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "postinstall": "node scripts/vendor.mjs",
+    "vendor": "node scripts/vendor.mjs",
+    "start": "electron .",
+    "serve": "node scripts/serve.mjs",
+    "test": "node --test --test-concurrency=1 \"tests/*.test.mjs\"",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "@cantoo/fontkit": "^2.0.12",
+    "@expo-google-fonts/arimo": "^0.4.3",
+    "@expo-google-fonts/caladea": "^0.4.2",
+    "@expo-google-fonts/carlito": "^0.4.1",
+    "@expo-google-fonts/caveat": "^0.4.2",
+    "@expo-google-fonts/comic-neue": "^0.4.1",
+    "@expo-google-fonts/courier-prime": "^0.4.1",
+    "@expo-google-fonts/cousine": "^0.4.3",
+    "@expo-google-fonts/dancing-script": "^0.4.2",
+    "@expo-google-fonts/eb-garamond": "^0.4.3",
+    "@expo-google-fonts/inter": "^0.4.2",
+    "@expo-google-fonts/lato": "^0.4.1",
+    "@expo-google-fonts/libre-baskerville": "^0.4.3",
+    "@expo-google-fonts/lora": "^0.4.2",
+    "@expo-google-fonts/merriweather": "^0.4.2",
+    "@expo-google-fonts/montserrat": "^0.4.2",
+    "@expo-google-fonts/noto-sans": "^0.4.2",
+    "@expo-google-fonts/noto-serif": "^0.4.2",
+    "@expo-google-fonts/open-sans": "^0.4.2",
+    "@expo-google-fonts/oswald": "^0.4.2",
+    "@expo-google-fonts/pacifico": "^0.4.1",
+    "@expo-google-fonts/playfair-display": "^0.4.2",
+    "@expo-google-fonts/poppins": "^0.4.1",
+    "@expo-google-fonts/raleway": "^0.4.2",
+    "@expo-google-fonts/roboto": "^0.4.3",
+    "@expo-google-fonts/roboto-mono": "^0.4.2",
+    "@expo-google-fonts/source-code-pro": "^0.4.2",
+    "@expo-google-fonts/source-sans-3": "^0.4.2",
+    "@expo-google-fonts/tinos": "^0.4.2",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
+    "node-forge": "^1.4.4",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "build": {
+    "appId": "com.insys.pdfeditor",
+    "productName": "InSys PDF Editor",
+    "artifactName": "InSys-PDF-Editor-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*",
+      "!app/vendor/**/*.map",
+      "!node_modules/**/*"
+    ],
+    "asar": true,
+    "publish": null,
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "PDF Document",
+        "role": "Editor",
+        "mimeType": "application/pdf"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.icns",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "InSys-PDF-Editor-${version}-portable.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "icon": "build/icon.png",
+      "syncDesktopName": true
+    }
+  }
+}

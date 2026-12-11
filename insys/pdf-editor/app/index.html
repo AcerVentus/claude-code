@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InSys PDF Editor</title>
+<link rel="icon" type="image/svg+xml" href="vendor/suite/icon-small.svg">
+<link rel="stylesheet" href="vendor/pdfjs/pdf_viewer.css">
+<link rel="stylesheet" href="vendor/suite/suite.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="ix-app">
+<header id="topbar" class="ix-top">
+  <div class="ix-doctabs" id="doctabs" hidden>
+    <div class="list" id="doctabList" role="tablist" aria-label="Open documents"></div>
+    <button class="tb" data-action="open" data-icon="plus" id="doctabAdd" title="Open another PDF in a new tab" aria-label="Open another PDF in a new tab"></button>
+  </div>
+  <div class="ix-bar" id="mainbar">
+    <span class="ix-mark" title="InSys PDF Editor"><img src="vendor/suite/icon-small.svg" alt=""><span>PDF Editor</span></span>
+    <span class="sep"></span>
+    <button class="tb" data-action="toggle-sidebar" data-icon="sidebar" title="Show or hide the sidebar"></button>
+    <span class="sep"></span>
+    <button class="tb" data-action="open" data-icon="open" title="Open a PDF"><span>Open</span></button>
+    <button class="tb needs-doc" data-action="save" data-icon="save" title="Save"><span>Save</span></button>
+    <button class="tb needs-doc" data-action="print" data-icon="print" title="Print"></button>
+    <span class="sep"></span>
+    <button class="tb needs-doc" data-action="undo" data-icon="undo" title="Undo" id="btnUndo"></button>
+    <button class="tb needs-doc" data-action="redo" data-icon="redo" title="Redo" id="btnRedo"></button>
+    <span class="sep"></span>
+    <span class="pagebox needs-doc">
+      <button class="tb" data-action="prev-page" data-icon="up" title="Previous page"></button>
+      <input id="pageNumber" type="text" inputmode="numeric" value="1" aria-label="Page number">
+      <span id="pageCount">/ 0</span>
+      <button class="tb" data-action="next-page" data-icon="down" title="Next page"></button>
+    </span>
+    <span class="sep"></span>
+    <button class="tb needs-doc" data-action="zoom-out" data-icon="minus" title="Zoom out"></button>
+    <select id="zoomSelect" class="needs-doc" aria-label="Zoom">
+      <option value="page-width">Fit width</option>
+      <option value="page-fit">Fit page</option>
+      <option value="auto">Automatic</option>
+      <option value="0.5">50%</option>
+      <option value="0.75">75%</option>
+      <option value="1">100%</option>
+      <option value="1.25">125%</option>
+      <option value="1.5">150%</option>
+      <option value="2">200%</option>
+      <option value="3">300%</option>
+      <option value="4">400%</option>
+      <option value="custom" hidden></option>
+    </select>
+    <button class="tb needs-doc" data-action="zoom-in" data-icon="plus" title="Zoom in"></button>
+    <span class="grow"></span>
+    <button class="tb needs-doc" data-action="find" data-icon="search" title="Find in document"></button>
+    <button class="tb needs-doc" data-menu="pagesMenu" data-icon="pages" title="Page tools"><span>Pages</span></button>
+    <button class="tb needs-doc" data-menu="toolsMenu" data-icon="tools" title="Document tools"><span>Tools</span></button>
+    <button class="tb" data-menu="moreMenu" data-icon="more" title="More"></button>
+  </div>
+  <div id="notice" class="ix-notice" role="status" hidden>
+    <span id="noticeText"></span>
+    <button class="x" id="noticeClose" data-icon="close" title="Dismiss this message" aria-label="Dismiss this message"></button>
+  </div>
+</header>
+
+<main id="workspace" class="ix-work">
+  <!-- The tools stand in a slim column at the left edge, so they take no height from the document. -->
+  <nav class="ix-rail needs-doc" id="toolbar" role="toolbar" aria-orientation="vertical" aria-label="Editing tools">
+    <button class="tool" data-tool="select" data-icon="cursor" title="Select text and objects (V)"><span>Select</span></button>
+    <button class="tool" data-tool="hand" data-icon="hand" title="Drag to scroll (H)"><span>Hand</span></button>
+    <button class="tool grp" data-tool="highlight" data-icon="highlight" title="Highlight text"><span>Highlight</span></button>
+    <button class="tool" data-tool="underline" data-icon="underline" title="Underline text"><span>Underline</span></button>
+    <button class="tool" data-tool="strikeout" data-icon="strike" title="Strike through text"><span>Strike</span></button>
+    <button class="tool" data-tool="note" data-icon="note" title="Add a note"><span>Note</span></button>
+    <button class="tool grp" data-tool="text" data-icon="text" title="Add text (T)"><span>Text</span></button>
+    <button class="tool" data-tool="edittext" data-icon="edittext" title="Change text that is already on the page"><span>Edit text</span></button>
+    <button class="tool" data-action="add-image" data-icon="image" title="Add an image"><span>Image</span></button>
+    <button class="tool" data-tool="ink" data-icon="pen" title="Draw freehand"><span>Draw</span></button>
+    <button class="tool" data-tool="rect" data-icon="rect" title="Rectangle"><span>Box</span></button>
+    <button class="tool" data-tool="ellipse" data-icon="ellipse" title="Ellipse"><span>Ellipse</span></button>
+    <button class="tool" data-tool="line" data-icon="line" title="Line"><span>Line</span></button>
+    <button class="tool" data-tool="arrow" data-icon="arrow" title="Arrow"><span>Arrow</span></button>
+    <button class="tool grp" data-tool="whiteout" data-icon="whiteout" title="Cover an area with a blank box"><span>Whiteout</span></button>
+    <button class="tool" data-tool="redact" data-icon="redact" title="Permanently remove an area"><span>Redact</span></button>
+    <button class="tool grp" data-action="signature" data-icon="sign" title="Add your signature"><span>Sign</span></button>
+    <button class="tool more" id="railMore" data-icon="more" title="The tools that do not fit in the window" aria-haspopup="menu" hidden><span>More tools</span></button>
+  </nav>
+
+  <aside id="sidebar" class="ix-side" hidden>
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="thumbs" role="tab">Pages</button>
+      <button class="tab" data-tab="outline" role="tab">Bookmarks</button>
+      <button class="tab" data-tab="comments" role="tab">Comments</button>
+    </div>
+    <div class="tabpane" id="pane-thumbs">
+      <div class="panebar">
+        <button class="tb" data-action="rotate-left" data-icon="rotl" title="Rotate left"></button>
+        <button class="tb" data-action="rotate-right" data-icon="rotr" title="Rotate right"></button>
+        <button class="tb" data-action="delete-pages" data-icon="trash" title="Delete the selected pages"></button>
+        <button class="tb" data-action="insert-file" data-icon="plus" title="Insert pages from a file"></button>
+        <button class="tb" data-action="extract-pages" data-icon="extract" title="Extract the selected pages to a new PDF"></button>
+      </div>
+      <div id="thumbs" tabindex="0" aria-label="Page thumbnails"></div>
+    </div>
+    <div class="tabpane" id="pane-outline" hidden><div id="outline"></div></div>
+    <div class="tabpane" id="pane-comments" hidden><div id="comments"></div></div>
+  </aside>
+
+  <section id="stage" class="ix-stage">
+    <div id="findbar" hidden>
+      <input id="findInput" type="search" placeholder="Find in document" aria-label="Find in document">
+      <span id="findCount"></span>
+      <button class="tb" data-action="find-prev" data-icon="up" title="Previous match"></button>
+      <button class="tb" data-action="find-next" data-icon="down" title="Next match"></button>
+      <label><input type="checkbox" id="findCase"> Match case</label>
+      <label><input type="checkbox" id="findWord"> Whole words</label>
+      <button class="tb" data-action="find-close" data-icon="close" title="Close"></button>
+    </div>
+    <div id="viewerContainer" tabindex="0"><div id="viewer" class="pdfViewer"></div></div>
+    <div id="welcome">
+      <div class="card">
+        <div class="logo"><img src="vendor/suite/icon.svg" alt=""></div>
+        <h1>InSys PDF Editor</h1>
+        <p>View, edit, comment on, sign and compress PDF files. Everything stays on this computer.</p>
+        <div class="row">
+          <button class="primary" data-action="open">Open a PDF…</button>
+          <button data-action="images-to-pdf">Create a PDF from images…</button>
+        </div>
+        <p class="hint">or drop a PDF file anywhere in this window</p>
+      </div>
+    </div>
+    <!-- Options for the tool in use or the selected item. Shown only when there are any. -->
+    <datalist id="swatches"><option value="#000000"></option><option value="#ffffff"></option><option value="#7a7a7a"></option><option value="#d32f2f"></option><option value="#f57c00"></option><option value="#ffe066"></option><option value="#1a9c3c"></option><option value="#1a4fd6"></option><option value="#7b3fc4"></option></datalist>
+    <div id="props" class="ix-float" role="group" aria-label="Options for the tool in use">
+      <label class="prop" data-prop="color" title="Colour"><input type="color" id="propColor" value="#d32f2f" list="swatches"></label>
+      <span class="prop swatches" data-prop="swatches" id="propSwatches" role="group" aria-label="Quick colours"></span>
+      <label class="prop" data-prop="fill" title="Fill colour"><span>Fill</span><input type="checkbox" id="propFillOn"><input type="color" id="propFill" value="#ffffff" list="swatches"></label>
+      <label class="prop" data-prop="width" title="Line thickness"><span>Line</span>
+        <select id="propWidth"><option>0.5</option><option>1</option><option selected>2</option><option>3</option><option>4</option><option>6</option><option>8</option><option>12</option></select></label>
+      <span class="prop" data-prop="font"><button type="button" class="fontbtn" id="propFont" title="Font" aria-haspopup="listbox"><span id="propFontName">Helvetica</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></span>
+      <label class="prop" data-prop="size" title="Text size">
+        <select id="propSize"><option>8</option><option>9</option><option>10</option><option>11</option><option selected>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>24</option><option>28</option><option>36</option><option>48</option><option>72</option></select></label>
+      <button class="tb prop toggle" data-prop="bold" id="propBold" title="Bold"><b>B</b></button>
+      <button class="tb prop toggle" data-prop="italic" id="propItalic" title="Italic"><i>I</i></button>
+      <label class="prop" data-prop="opacity" title="Opacity"><span>Opacity</span>
+        <select id="propOpacity"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="0.25">25%</option></select></label>
+      <button class="tb prop" data-prop="delete" data-action="delete-selected" data-icon="trash" title="Delete the selected item (Delete)"></button>
+    </div>
+    <div id="selbar" hidden>
+      <button data-mark="highlight" title="Highlight">Highlight</button>
+      <button data-mark="underline" title="Underline">Underline</button>
+      <button data-mark="strikeout" title="Strike through">Strike</button>
+      <button data-mark="copy" title="Copy">Copy</button>
+    </div>
+  </section>
+</main>
+
+<footer id="status" class="ix-status">
+  <span id="statusHint" class="grow">Open a PDF to begin</span>
+  <span id="statusDoc"></span>
+  <span id="statusPage"></span>
+</footer>
+
+<div id="busy" class="ix-busy" hidden><div class="spinner"></div><div id="busyText">Working…</div></div>
+<div id="toasts" class="ix-toasts" aria-live="polite"></div>
+<div id="menus"></div>
+<div id="dialogs"></div>
+<div id="printArea"></div>
+<input type="file" id="filePicker" hidden>
+
+<script src="vendor/forge.min.js"></script>
+<script src="vendor/fontkit.umd.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

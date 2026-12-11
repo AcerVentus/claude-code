@@ -1,0 +1,147 @@
+/* InSys PDF Editor: what is specific to this app. The shared suite look
+   (colours, layout, controls) comes from suite.css, see insys/design. */
+
+/* App accent: Ember. */
+:root { --accent: #d9481c; --accent-ink: #ffffff; --accent-hover: #bf3b14; --accent-soft: #fde9e0; }
+:root[data-theme="dark"] { --accent: #f2703f; --accent-ink: #1a0a04; --accent-hover: #f58a60; --accent-soft: #3d1c10; }
+
+body:not(.has-doc) .needs-doc { display: none; }
+
+.pagebox { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+#pageNumber { width: 46px; text-align: right; }
+#pageCount { color: var(--muted); min-width: 34px; }
+/* The options for the tool in use float at the foot of the stage (suite: .ix-float) and are not shown
+   at all while the tool has nothing to set, as when reading with Select or Hand. */
+#props:not(:has(.prop:not([hidden]))) { display: none; }
+body:not(.has-doc) #props { display: none; }
+/* room under the last page, so that it can always be scrolled clear of the options */
+body.has-doc .ix-toasts { bottom: calc(var(--status-h) + 78px); }
+.prop { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.prop select { color: var(--ink); }
+.swatches { gap: 3px; }
+/* font button and list */
+.fontbtn { display: inline-flex; align-items: center; gap: 4px; width: 128px; min-height: 28px; padding: 3px 4px 3px 8px; background: var(--raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--r-sm); cursor: pointer; font-size: 13px; transition: border-color var(--ease), background-color var(--ease); }
+.fontbtn:hover { border-color: var(--ink2); }
+.fontbtn #propFontName { flex: 1 1 auto; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fontbtn svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.fontmenu { width: 300px; padding: 0; display: flex; flex-direction: column; max-height: min(520px, 76vh); overflow: hidden; }
+.fontsearch { padding: 8px; border-bottom: 1px solid var(--line); flex: none; }
+.fontsearch input { width: 100%; }
+.fontlist { overflow-y: auto; padding: 5px; flex: 1 1 auto; overscroll-behavior: contain; }
+.fontlist .label { position: sticky; top: -5px; background: var(--raised); z-index: 1; padding-top: 8px; }
+.fontlist .fontitem { justify-content: space-between; min-height: 32px; padding: 4px 10px; content-visibility: auto; contain-intrinsic-size: auto 32px; }
+.fontitem .nm { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-synthesis: none; }
+.fontitem .like { color: var(--muted); font-size: 11px; white-space: nowrap; flex: none; }
+.fontitem.on { background: var(--accent-soft); }
+.fontitem.active { box-shadow: inset 0 0 0 1px var(--accent); }
+.fontnote { color: var(--muted); font-size: 12px; padding: 6px 10px 10px; white-space: normal; }
+.swatch { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--line-strong); cursor: pointer; box-shadow: inset 0 0 0 2px var(--surface); transition: box-shadow var(--ease), border-color var(--ease); }
+.swatch:hover { border-color: var(--ink2); }
+.swatch.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--surface), 0 0 0 1px var(--accent); }
+.prop input[type="color"] { width: 30px; height: 26px; padding: 1px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--raised); cursor: pointer; }
+
+/* ---- side panel ---- */
+#thumbs, #outline, #comments { overflow-y: auto; flex: 1 1 auto; padding: 10px; outline: none; }
+.thumb { margin: 0 auto 10px; width: max-content; max-width: 100%; text-align: center; cursor: pointer; border-radius: var(--r-sm); padding: 6px 6px 2px; border: 2px solid transparent; position: relative; }
+.thumb canvas, .thumb .ph { display: block; background: #fff; box-shadow: var(--shadow); max-width: 100%; }
+.thumb .n { font-size: 11px; color: var(--muted); padding: 3px 0; }
+.thumb.selected { background: var(--accent-soft); border-color: var(--accent); }
+.thumb.current .n { color: var(--ink); font-weight: 700; }
+.thumb.dragging { opacity: .4; }
+.thumb.drop-before::before, .thumb.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; background: var(--accent); border-radius: 2px; }
+.thumb.drop-before::before { top: -6px; }
+.thumb.drop-after::after { bottom: -6px; }
+.ol-item { display: block; padding: 4px 6px; border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-item:hover { background: var(--hover); }
+.ol-item, .cm, .thumb, #selbar button, .sigitem { transition: background-color var(--ease), border-color var(--ease); }
+.ol-children { margin-left: 14px; }
+.cm { border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px; margin-bottom: 8px; cursor: pointer; background: var(--bg); -webkit-user-select: text; user-select: text; }
+.cm:hover { border-color: var(--accent); }
+.cm .meta { color: var(--muted); font-size: 11px; display: flex; gap: 6px; align-items: center; }
+.cm .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 1px solid rgba(0, 0, 0, .2); }
+.cm .quote { font-style: italic; color: var(--muted); margin: 4px 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.cm .body { white-space: pre-wrap; word-break: break-word; }
+.cm .acts { display: flex; gap: 8px; margin-top: 4px; }
+.cm .acts button { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font-size: 12px; }
+
+/* ---- stage ---- */
+#viewerContainer { position: absolute; inset: 0; overflow: auto; outline: none; }
+#viewerContainer.hand, #viewerContainer.hand * { cursor: var(--grab) !important; }
+#viewerContainer.hand.grabbing, #viewerContainer.hand.grabbing * { cursor: var(--grabbing) !important; }
+.pdfViewer { padding: 6px 0 76px; }
+.pdfViewer .page { box-shadow: var(--shadow); border: 0 !important; margin: 14px auto !important; }
+.pdfViewer .textLayer { -webkit-user-select: text; user-select: text; }
+#welcome { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; }
+body.has-doc #welcome { display: none; }
+body.dragover #stage::after, body.tabover #stage::after { content: "Drop to open"; position: absolute; inset: 12px; border: 3px dashed var(--accent); border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; z-index: 30; }
+body.tabover #stage::after { content: "Drop to add as a tab here"; }
+
+#findbar { position: absolute; top: 10px; right: 26px; z-index: 15; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px 8px; display: flex; align-items: center; gap: 6px; }
+#findInput { width: 200px; }
+#findCount { color: var(--muted); min-width: 70px; font-size: 12px; }
+#findbar label { font-size: 12px; color: var(--muted); display: inline-flex; gap: 3px; align-items: center; }
+
+#selbar { position: fixed; z-index: 40; background: #222221; border-radius: var(--r-md); padding: 3px; display: flex; gap: 2px; box-shadow: var(--shadow); }
+#selbar button { border: 0; background: transparent; color: #fff; padding: 5px 9px; border-radius: var(--r-sm); cursor: pointer; font-size: 12px; }
+#selbar button:hover { background: #45443f; }
+
+/* The app draws its own pointers for everything that happens over the page: drawing, moving,
+   resizing, and also the text bar and the hands. Each is dark with a white edge, so it shows on
+   white paper, on dark pictures and on the dark area around the page alike. The system's own
+   text bar and hands cannot be relied on here: on a Mac they turn white whenever the window is
+   dark (dark theme, or the Mac set to dark), and a white pointer vanishes on a white page.
+   If one fails to load, the system pointer named last is used. */
+:root {
+  --ibeam: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M8.5 4c1.9 0 3.5.8 3.5 2v12c0 1.200-1.600 2-3.500 2M15.500 4c-1.900 0-3.500.800-3.500 2M12 18c0 1.200 1.600 2 3.500 2M10.300 12h3.400' fill='none' stroke='%23fff' stroke-width='3.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8.5 4c1.9 0 3.5.8 3.5 2v12c0 1.200-1.600 2-3.500 2M15.500 4c-1.900 0-3.500.800-3.500 2M12 18c0 1.200 1.600 2 3.500 2M10.300 12h3.400' fill='none' stroke='%23111' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, text;
+  --grab: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M8 12.500V6a1.500 1.500 0 0 1 3 0v-1a1.500 1.500 0 0 1 3 0v1a1.500 1.500 0 0 1 3 0v1.500a1.500 1.500 0 0 1 3 0V14c0 4.500-3 8-7.500 8-3.200 0-4.900-1.400-6.400-3.900L4 14.500a1.600 1.600 0 0 1 2.700-1.700z' fill='%23fff' stroke='%23fff' stroke-width='3.4' stroke-linejoin='round'/%3E%3Cpath d='M8 12.500V6a1.500 1.500 0 0 1 3 0v-1a1.500 1.500 0 0 1 3 0v1a1.500 1.500 0 0 1 3 0v1.500a1.500 1.500 0 0 1 3 0V14c0 4.500-3 8-7.500 8-3.200 0-4.900-1.400-6.400-3.900L4 14.500a1.600 1.600 0 0 1 2.700-1.700z' fill='%23fff' stroke='%23111' stroke-width='1.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M11 6v5.500M14 6v5.500M17 7.500V12' fill='none' stroke='%23111' stroke-width='1.200' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, grab;
+  --grabbing: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M8 12V9.500a1.500 1.500 0 0 1 3 0V9a1.500 1.500 0 0 1 3 0v.500a1.500 1.500 0 0 1 3 0v.800a1.500 1.500 0 0 1 3 0V14c0 4.500-3 8-7.500 8-3.200 0-5-1.400-6.200-3.800L5 15.500a1.600 1.600 0 0 1 3-1.300z' fill='%23fff' stroke='%23fff' stroke-width='3.4' stroke-linejoin='round'/%3E%3Cpath d='M8 12V9.500a1.500 1.500 0 0 1 3 0V9a1.500 1.500 0 0 1 3 0v.500a1.500 1.500 0 0 1 3 0v.800a1.500 1.500 0 0 1 3 0V14c0 4.500-3 8-7.500 8-3.200 0-5-1.400-6.200-3.800L5 15.500a1.600 1.600 0 0 1 3-1.300z' fill='%23fff' stroke='%23111' stroke-width='1.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M11 9.500V12M14 9.500V12M17 10.300V12.500' fill='none' stroke='%23111' stroke-width='1.200' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, grabbing;
+  --hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M8 13.500V4a1.500 1.500 0 0 1 3 0v6.200a1.500 1.500 0 0 1 3 0v.500a1.500 1.500 0 0 1 3 0v.800a1.500 1.500 0 0 1 3 0V15c0 4-3 7-7.500 7-3.200 0-4.900-1.400-6.400-3.900L4 15a1.600 1.600 0 0 1 2.700-1.700z' fill='%23fff' stroke='%23fff' stroke-width='3.4' stroke-linejoin='round'/%3E%3Cpath d='M8 13.500V4a1.500 1.500 0 0 1 3 0v6.200a1.500 1.500 0 0 1 3 0v.500a1.500 1.500 0 0 1 3 0v.800a1.500 1.500 0 0 1 3 0V15c0 4-3 7-7.500 7-3.200 0-4.900-1.400-6.400-3.900L4 15a1.600 1.600 0 0 1 2.700-1.700z' fill='%23fff' stroke='%23111' stroke-width='1.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M11 10.200V13M14 10.700V13M17 11.500V13.500' fill='none' stroke='%23111' stroke-width='1.200' stroke-linecap='round'/%3E%3C/svg%3E") 9 3, pointer;
+  --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M12 2v7M12 15v7M2 12h7M15 12h7' fill='none' stroke='%23fff' stroke-width='3.6' stroke-linecap='round'/%3E%3Cpath d='M12 2v7M12 15v7M2 12h7M15 12h7' fill='none' stroke='%23111' stroke-width='1.4' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='1' fill='%23111' stroke='%23fff' stroke-width='.8'/%3E%3C/svg%3E") 12 12, crosshair;
+  --move: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M12 1.500l3.500 3.500h-2.500v6h6V8.500l3.500 3.500-3.500 3.500V13h-6v6h2.500L12 22.500 8.500 19H11v-6H5v2.500L1.500 12 5 8.500V11h6V5H8.500z' fill='%23111' stroke='%23fff' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, move;
+  --nwse: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M4 4h7.500L9 6.500l8.500 8.500 2.500-2.500V20h-7.500l2.500-2.500L6.500 9 4 11.500z' fill='%23111' stroke='%23fff' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, nwse-resize;
+  --nesw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M20 4h-7.500L15 6.500 6.500 15 4 12.500V20h7.500L9 17.500 17.500 9l2.500 2.500z' fill='%23111' stroke='%23fff' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, nesw-resize;
+}
+
+/* ---- object layer ---- */
+.objLayer { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: visible; }
+.objLayer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.objLayer .obj { pointer-events: auto; cursor: var(--move); }
+.objLayer .obj.markup { cursor: var(--hand); }
+.objLayer .handle { pointer-events: auto; fill: #fff; stroke: #1f6feb; vector-effect: non-scaling-stroke; stroke-width: 1.5; }
+.objLayer .selbox { fill: none; stroke: #1f6feb; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; stroke-width: 1.2; pointer-events: none; }
+body[data-tool]:not([data-tool="select"]):not([data-tool="hand"]) .objLayer { pointer-events: auto; cursor: var(--cross); }
+body[data-tool="text"] .objLayer { cursor: var(--ibeam) !important; }
+body[data-tool="edittext"] .objLayer, body[data-tool="highlight"] .objLayer, body[data-tool="underline"] .objLayer, body[data-tool="strikeout"] .objLayer { pointer-events: none !important; }
+body[data-tool="edittext"] .textLayer span:hover { outline: 1px dashed #1f6feb; background: rgba(31, 111, 235, .08); }
+/* text on the page, the box being typed in, and what a PDF's own links and form fields show */
+.pdfViewer .textLayer :is(span, br), .textEditor, .pdfViewer .annotationLayer :is(input[type="text"], input:not([type]), textarea) { cursor: var(--ibeam); }
+.pdfViewer .annotationLayer :is(a, .linkAnnotation > a, .buttonWidgetAnnotation > a, input[type="checkbox"], input[type="radio"], select, .popupTriggerArea) { cursor: var(--hand); }
+/* small white pages elsewhere in the window get the same hand */
+.thumb, .sigitem { cursor: var(--hand); }
+body[data-tool="hand"] .textLayer, body[data-tool="hand"] .annotationLayer { pointer-events: none; }
+body[data-tool]:not([data-tool="select"]):not([data-tool="hand"]):not([data-tool="edittext"]):not([data-tool="highlight"]):not([data-tool="underline"]):not([data-tool="strikeout"]) .objLayer .obj { cursor: var(--cross); }
+body.placing .objLayer { pointer-events: auto !important; cursor: copy !important; }
+/* Text is drawn the way a PDF stores it: no pair spacing, no joined letters, no faked bold or italic. */
+.objLayer text, .textEditor { font-kerning: none; font-variant-ligatures: none; font-synthesis: none; }
+.textEditor { position: absolute; z-index: 8; margin: 0; padding: 0; border: 1px dashed #1f6feb; outline: none !important; resize: none; overflow: hidden; background: rgba(255, 255, 255, .85); white-space: pre; line-height: 1.2; min-width: 12px; border-radius: 0; min-height: 0; }
+
+/* ---- signature dialog ---- */
+.sigpad { width: 100%; height: 170px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); background: #fff; touch-action: none; cursor: var(--cross); display: block; }
+.sigprev { width: 100%; height: 170px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.sigprev img { max-width: 95%; max-height: 95%; }
+.siglist { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.sigitem { position: relative; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: #fff; width: 132px; height: 64px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.sigitem:hover { border-color: var(--accent); }
+.sigitem img { max-width: 90%; max-height: 90%; }
+.sigitem .x { position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--raised); padding: 0; line-height: 1; font-size: 12px; }
+
+/* ---- printing ---- */
+#printArea { display: none; }
+@media print {
+  body > *:not(#printArea) { display: none !important; }
+  body.ix-app { overflow: visible; display: block; background: #fff; }
+  #printArea { display: block; }
+  #printArea img { display: block; width: 100%; height: 100vh; object-fit: contain; page-break-after: always; break-after: page; }
+  #printArea img:last-child { page-break-after: auto; break-after: auto; }
+  @page { margin: 0; }
+}
