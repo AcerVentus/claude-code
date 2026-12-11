@@ -1,0 +1,3 @@
+# Linux, 64-bit Intel/AMD. Not a release platform yet; useful for trying a full build
+# on the machine that does the building.
+ac_add_options --target=x86_64-pc-linux-gnu

@@ -1,0 +1,46 @@
+name: Ventus checks
+
+# Fast checks of the Ventus browser (ventus-browser/): its interface tests run in
+# Mozilla's build of the pinned Firefox release, and its changes are applied to that
+# release's source. Nothing is compiled here; see ventus-build.yml for that.
+
+on:
+  push:
+    paths:
+      - "ventus-browser/**"
+      - ".github/workflows/ventus-ci.yml"
+  pull_request:
+    paths:
+      - "ventus-browser/**"
+      - ".github/workflows/ventus-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ventus-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify against the pinned Firefox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify
+        env:
+          VENTUS_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: ventus-browser/scripts/verify.sh "$RUNNER_TEMP/ventus"
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ventus-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 14

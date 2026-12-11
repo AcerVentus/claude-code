@@ -1,0 +1,106 @@
+name: Ventus upstream sync
+
+# Every two hours, asks Mozilla whether a newer Firefox release is out on the channel
+# Ventus follows (ventus-browser/upstream.json). If there is one, checks Mozilla's
+# signature on it, checks that Ventus still fits it, moves the pin on the main branch
+# and builds and publishes the new Ventus.
+#
+# If Ventus does not fit the new release, nothing is committed and the run fails, so
+# that GitHub notifies the repository's owner. It fails again at every check until Ventus
+# is fixed: the browser is behind on security fixes for as long as this is red.
+#
+# It also builds when the pinned version has no Ventus release yet, or a release that
+# lacks a platform's package, so a build that failed for a passing reason (GitHub out
+# of Mac runners, a download that timed out) is tried again within six hours instead of
+# being forgotten. A release is completed from the commit it was made from.
+
+on:
+  schedule:
+    # Every two hours, so that a security release from Mozilla is built, tested and
+    # published as Ventus within about five hours, the same day. A check that finds
+    # nothing new takes a minute.
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ventus-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for a new Firefox release
+    # The schedule runs on the main branch. A run started by hand from another branch
+    # does nothing: only main follows Mozilla.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    outputs:
+      build: ${{ steps.release.outputs.build }}
+      ref: ${{ steps.release.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          # The steps below download and run a lot of code (the Firefox source and its
+          # tests). None of them gets the token that can write to this repository.
+          persist-credentials: false
+
+      - name: Look for a newer release
+        id: bump
+        run: python3 ventus-browser/scripts/upstream.py bump --message-file "$RUNNER_TEMP/message"
+
+      - name: Check that Ventus fits it
+        if: steps.bump.outputs.updated == 'true'
+        run: ventus-browser/scripts/verify.sh "$RUNNER_TEMP/ventus"
+
+      - name: Move to it
+        if: steps.bump.outputs.updated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Committed through GitHub's API rather than with git push: the token is used
+        # for this one request and never reaches git's configuration or hooks in a
+        # checkout that the check above has just worked in. The request names the
+        # version of the file it replaces, so it fails if main has moved meanwhile.
+        run: |
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/ventus-browser/upstream.json" \
+            -f branch=main \
+            -f message="$(cat "$RUNNER_TEMP/message")" \
+            -f content="$(base64 -w0 ventus-browser/upstream.json)" \
+            -f sha="$(git rev-parse HEAD:ventus-browser/upstream.json)" \
+            --jq '"Committed " + .commit.sha'
+
+      - name: Is this version released?
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATED: ${{ steps.bump.outputs.updated }}
+          EVENT: ${{ github.event_name }}
+        # A new Firefox release is built at once. With nothing new from Mozilla, a
+        # release that is missing or lacks a platform's package is built again at
+        # every third check (every six hours), not at each: a try builds everything.
+        run: |
+          retry=()
+          if [ "$UPDATED" != true ] && [ "$EVENT" = schedule ] && [ $(( 10#$(date -u +%H) / 2 % 3 )) -ne 2 ]; then
+            retry=(--no-retry)
+          fi
+          python3 ventus-browser/scripts/release.py status "${retry[@]}"
+
+  build:
+    name: Build and release
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    permissions:
+      contents: write
+      # For the build's test jobs, which read the build's packages.
+      actions: read
+      # For the signed record of where each released package was built.
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/ventus-build.yml
+    with:
+      # main for a new release, the release's tag to complete one.
+      ref: ${{ needs.check.outputs.ref }}

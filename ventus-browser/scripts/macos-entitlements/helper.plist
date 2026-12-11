@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Every other program in the app.
+
+  Ventus is signed with the hardened runtime, which stops other programs from loading
+  code into it or attaching to it, and switches off what is not asked for here. The
+  list follows Mozilla's own (security/mac/hardenedruntime in the Firefox source),
+  without the two entries that only work with Mozilla's Apple account.
+
+  Every program in the app needs disable-library-validation: without an Apple
+  Developer ID the signature names no team, and macOS would otherwise refuse to let
+  the programs load the app's own libraries.
+-->
+<plist version="1.0">
+  <dict>
+    <!-- Load the app's own libraries, and codec and DRM components -->
+    <key>com.apple.security.cs.disable-library-validation</key><true/>
+  </dict>
+</plist>
