@@ -142,7 +142,9 @@ jobs:
           VENTUS_REFRESH: ${{ needs.find.outputs.refresh }}
         run: |
           mkdir app
-          unzip -q dist/ventus-*-windows-x64.zip -d app
+          # With Python, which these machines always have: Git's shell stopped shipping
+          # unzip in the Windows image of December 2026.
+          python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" dist/ventus-*-windows-x64.zip app
           test -f app/ventus/ventus.exe
           if [ "$VENTUS_REFRESH" = 1 ]; then
             python ventus-browser/scripts/refresh-package.py app/ventus
