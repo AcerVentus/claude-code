@@ -126,6 +126,8 @@ test('the menu bar has the usual menus, and its entries work the window', opts, 
   await menuClick(['Review', 'Track Changes']);
   await page.waitForFunction(() => document.getElementById('stTrack').textContent === 'Track changes: on');
   await menuClick(['Review', 'Track Changes']);
+  // the menu entry reaches the page a moment later: wait for it, or it lands after the key below and undoes it
+  await page.waitForFunction(() => document.getElementById('stTrack').textContent === 'Track changes: off');
   // one key press acts once, although the window and the menu both know the key
   await page.keyboard.press(`${mod}+b`); await page.keyboard.type(' bold');
   await page.keyboard.press(`${mod}+b`); await page.keyboard.type(' plain');
