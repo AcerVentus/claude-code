@@ -6,6 +6,7 @@ import * as C from './editor/commands.js';
 import * as docs from './docs.js';
 import * as D from './dialogs.js';
 import { initRibbon, fileMenu } from './ribbon.js';
+import { keepOneRow } from '../vendor/suite/overflow.js';
 import { initPanels, closeFind } from './panels.js';
 import { initFonts, loadSystemFonts } from './fonts.js';
 import { h, toast, showMenu, closeMenu, isBusy } from './ui.js';
@@ -177,6 +178,10 @@ async function boot() {
   initPanels();
   initDrop();
 
+  // the bar stays one row: the tabs keep their place, and the buttons at the right go under "More" when a
+  // narrow window has no room for them (the tabs for a table, a picture and headers come and go)
+  const bar = $('mainbar');
+  app.mainRow = keepOneRow(bar, { more: $('mainMore'), keep: [...bar.children].indexOf(bar.querySelector('.grow')) + 1, watch: [$('rtabs')] });
   $('btnFile').onclick = (e) => fileMenu(e.currentTarget);
   $('btnUndo').onclick = () => act('undo');
   $('btnRedo').onclick = () => act('redo');

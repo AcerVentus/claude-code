@@ -10,6 +10,8 @@ This folder is the source of that look:
 | File | What it is |
 |---|---|
 | `suite.css` | Colours, sizes, the window layout and the common controls. Every app links it. |
+| `js/overflow.js` | `keepOneRow`: a row of tools that stays one row, with a "More tools" tray for what does not fit. Apps copy it into `app/vendor/suite`. |
+| `js/ranges.js` | Number ranges as people type them (`2-5, 8`): `parseRanges`, `parseGroups`, `formatRanges`. For pages, rows and anything else that is counted. |
 | `icons/build.mjs` | The icon recipe. One entry per app; run it to produce every icon file. |
 | `icons/<app>/` | The finished icons: `icon.svg`, `icon-small.svg`, `icon-windows.svg`, and for shipping apps `icon.png`, `icon.icns` (macOS), `icon.ico` (Windows). |
 | `icons/family.png` | The picture above. |
@@ -130,9 +132,26 @@ part of the document"; tools go at the left.)
   rail (see `fitRail` in InSys PDF Editor).
   Do not put tools in a row across the top: it takes height from the document.
   (`.ix-strip`, the old row, is still in the stylesheet for apps not yet moved.)
+- **A row of tools is one row.** The same rule on its side, for every row of
+  tools across the top (the app bar, and `.ix-strip` where an app still has
+  one): it never wraps onto a second line and nothing slides out of reach off
+  its edge. Give the row `.ix-fit` through `keepOneRow` in `js/overflow.js`:
+  the tools that do not fit move, last ones first, into a tray (`.ix-tray`)
+  that opens under a "More tools" button at the end of the row. The tray holds
+  the same controls, so they keep their state. (InSys Sheets 1.1 was the first:
+  its tool row used to wrap onto a second line on a window under about 1340
+  pixels wide.)
 - **Notices.** A message about the document (`.ix-notice`, under the app bar)
   always has an x that dismisses it; it then stays away for as long as that
   document is open. Nothing that takes room from the document is permanent.
+- **The window behind the page.** On Windows a one-pixel strip of the window
+  itself can show between the native menu bar and the page. Give the window
+  the colour of the topmost row of the page in the theme in use (`--raised`
+  where the app bar is on top, `--surface` where a row of document tabs is),
+  repaint it when the theme changes, and have the window follow the theme
+  chosen in the app (`windowBackground`, `paintWindows` and the `set-theme`
+  message in each app's `main.js`). Otherwise a light window in a dark system
+  shows a dark line across its top.
 - **Tool options.** What can be set for the tool in use, or for the selected
   item, floats in a small bar at the foot of the stage (`.ix-float`). It lies
   over the stage rather than taking a row, so the document does not move when

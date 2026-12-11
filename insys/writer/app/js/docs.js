@@ -14,7 +14,8 @@ import { emptyDoc, defaultSection } from './core/model.js';
 import { buildTemplate } from './templates.js';
 import { ensureFonts, docFonts } from './fonts.js';
 import { pickFiles, saveFile, native, decode } from './platform.js';
-import { h, toast, busy, dialog, alertBox } from './ui.js';
+import { h, toast, busy, dialog, alertBox, formDialog } from './ui.js';
+import { parseRanges, formatRanges } from '../vendor/suite/ranges.js';
 import { icon } from './icons.js';
 
 const stage = () => document.getElementById('docs');
@@ -434,7 +435,8 @@ function syncPrintCss(doc) {
   const css = doc.view.paged ? printPageCss(doc.ed) : '@page { margin: 18mm; }';
   if (el.textContent !== css) el.textContent = css;
 }
-export async function printDoc({ pdf = false } = {}) {
+/** Print, or export a PDF. `pages` is a list of pages such as "2-5, 8" for a PDF of those pages only. */
+export async function printDoc({ pdf = false, pages = '' } = {}) {
   const doc = app.doc;
   if (!doc) return;
   closeSession();
@@ -443,7 +445,8 @@ export async function printDoc({ pdf = false } = {}) {
   syncPrintCss(doc);
   try {
     if (pdf && native) {
-      const res = await busy('Making the PDF…', () => native.savePdf({ defaultPath: `${doc.base}.pdf` }));
+      const name = pages ? `${doc.base}-pages-${pages.replace(/[^\d-]+/g, '_')}.pdf` : `${doc.base}.pdf`;
+      const res = await busy('Making the PDF…', () => native.savePdf({ defaultPath: name, pageRanges: pages }));
       if (res) toast(`Saved ${res.name}`);
     } else if (native) await native.print();
     else window.print();
@@ -451,6 +454,32 @@ export async function printDoc({ pdf = false } = {}) {
     console.error(err);
     await alertBox(pdf ? 'The PDF could not be made' : 'Printing did not work', err && err.message ? err.message : 'Something went wrong.');
   }
+}
+
+/** A PDF of some pages only, typed as a range such as 2-5, 8. */
+export async function exportPdfPages() {
+  const doc = app.doc;
+  if (!doc) return;
+  closeSession();
+  if (!doc.view.paged) { toast('Page ranges go by the pages of the Pages view. Choose View, Pages first.'); return; }
+  doc.ed.layout.flush();
+  if (doc.ed.refreshToc()) doc.ed.layout.flush();
+  const n = doc.ed.layout.total;
+  const at = doc.ed.layout.pageOfSelection();
+  const example = n >= 8 ? '2-5, 8' : n >= 3 ? `1-2, ${n}` : n === 2 ? '1-2' : '1';
+  const v = await formDialog({
+    title: 'Export a range of pages as a PDF',
+    fields: [
+      { name: 'pages', label: n === 1 ? 'Pages to export (this document has 1 page)' : `Pages to export (1 to ${n}), for example ${example}`, value: String(at && at.physical ? at.physical : 1) },
+      { type: 'info', text: 'Pages are counted from the first page of the document, whatever number is printed on them. The document is not changed.' },
+    ],
+    okLabel: 'Export…',
+    validate: (x) => (parseRanges(x.pages, n) ? null : n === 1 ? 'This document has one page: type 1.' : `Type page numbers between 1 and ${n}, such as ${example}.`),
+  });
+  if (!v) return;
+  const pages = formatRanges(parseRanges(v.pages, n));
+  if (!native) { toast(`In the browser, choose pages ${pages} in the print window that opens.`); }
+  await printDoc({ pdf: true, pages });
 }
 
 // ---- zoom -------------------------------------------------------------------------------------

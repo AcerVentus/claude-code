@@ -158,6 +158,8 @@ function brushSize(dir) {
 function applyTheme(theme) {
   if (theme) store.set('theme', theme);
   const t = store.get('theme', 'system');
+  // The desktop window is told the theme too, so the system's own parts of it match what is shown.
+  if (native && native.setTheme) native.setTheme(t).catch(() => {});
   const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   view.request();

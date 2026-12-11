@@ -22,6 +22,14 @@ kbd { font: inherit; font-size: 11.5px; border: 1px solid var(--line-strong); bo
 
 /* ---- the bar and the tool tabs ---------------------------------------------------------------- */
 .ix-top { flex: none; background: var(--raised); border-bottom: 1px solid var(--line); }
+/* The bar is always one row with nothing cut off. On a narrow window the app's name goes and the tabs stand closer;
+   if the tabs still need the room (Table, Picture and Header and footer come and go), the buttons at the right
+   move under "More" at the end of the bar: keepOneRow in main.js. */
+@media (max-width: 1000px) {
+  #mainbar .ix-mark > span { display: none; }
+  #mainbar .ix-mark { padding-right: 4px; }
+  .rtab { padding: 0 8px; }
+}
 .rtabs { display: flex; align-items: stretch; align-self: stretch; gap: 2px; margin-left: 4px; }
 .rtab { border: 0; background: transparent; padding: 0 11px; cursor: pointer; color: var(--ink2); border-bottom: 2px solid transparent; border-top: 2px solid transparent; white-space: nowrap; transition: color var(--ease), background-color var(--ease); }
 .rtab:hover { color: var(--ink); background: var(--hover); }

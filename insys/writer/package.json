@@ -1,7 +1,7 @@
 {
   "name": "insys-writer",
   "productName": "InSys Writer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "InSys Writer: a word processor for letters, reports and books, with Word files in and out.",
   "author": "InSys",
   "license": "MIT",

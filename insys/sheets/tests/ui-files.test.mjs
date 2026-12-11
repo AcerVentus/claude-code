@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launch, val, fx, style, shown, values, activeCell, cellPoint, select, fill, menu, ok, dialogGone, toastText, SALES } from './helpers-ui.mjs';
+import { launch, val, fx, style, shown, values, activeCell, cellPoint, select, fill, menu, ok, dialogGone, toastText, painted, SALES } from './helpers-ui.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), 'insys-sheets-ui-'));
@@ -82,8 +82,16 @@ test('open a workbook made by another program: sheets, values, formats, charts, 
   assert.equal(await page.locator('#chartLayer .chartbox').count(), 3);
   assert.equal(await page.textContent('#chartLayer .chartbox >> nth=0 >> text.title'), 'Units by region');
   assert.equal(await page.locator('#btnFilter.on').count(), 1, 'the filter button shows that the sheet has a filter');
-  await page.click('#notice a:has-text("Hide")');
+  // the note has an x; once dismissed it stays away while this workbook is open
+  await page.click('#noticeClose');
   assert.equal(await page.isHidden('#notice'), true);
+  await page.click('#sheetTabs .sheettab >> nth=1');
+  await page.click('#sheetTabs .sheettab >> nth=0');
+  assert.equal(await page.isHidden('#notice'), true, 'changing sheets does not bring the note back');
+  // and it is shown again when the file is opened again
+  await openWith(join(here, 'fixtures', 'from-openpyxl.xlsx'));
+  await page.waitForSelector('#notice:not([hidden])');
+  assert.match(await page.textContent('#noticeText'), /This file has \d+ things/);
 });
 
 test('change an opened workbook and save it: the saved file is a valid workbook and opens again the same', async () => {
@@ -487,7 +495,9 @@ test('every tool stays in reach in a narrow window, and text stays readable on f
   const outside = () => page.evaluate(() => [...document.querySelectorAll('#toolbar > *, #mainbar > *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && (b.left < 0 || b.right > innerWidth + 0.5); }).map((e) => e.id || e.title || e.className));
   for (const width of [1360, 1100, 760]) {
     await page.setViewportSize({ width, height: 840 });
+    await painted(page); // the tool row is fitted to the new width before the window is next drawn
     assert.deepEqual(await outside(), [], `at ${width} pixels wide`);
+    assert.equal(await page.evaluate(() => document.getElementById('toolbar').offsetHeight), 54, `one row of tools at ${width} pixels wide`);
   }
   await page.setViewportSize({ width: 1360, height: 840 });
   assert.equal(await page.evaluate(() => document.getElementById('toolbar').offsetHeight), 54, 'one row of tools at the usual window width');

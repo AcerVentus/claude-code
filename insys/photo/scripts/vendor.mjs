@@ -26,4 +26,6 @@ mkdirSync(join(out, 'suite'), { recursive: true });
 cpSync(join(design, 'suite.css'), join(out, 'suite', 'suite.css'));
 cpSync(join(design, 'icons', 'photo', 'icon.svg'), join(out, 'suite', 'icon.svg'));
 cpSync(join(design, 'icons', 'photo', 'icon-small.svg'), join(out, 'suite', 'icon-small.svg'));
+// The suite's shared script for a row of tools that stays one row.
+cpSync(join(design, 'js', 'overflow.js'), join(out, 'suite', 'overflow.js'));
 console.log('vendor: copied libraries and the suite look to app/vendor');

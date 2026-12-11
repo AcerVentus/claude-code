@@ -352,7 +352,7 @@ export function fileMenu(anchor) {
     { label: 'New document', hint: `${m}N`, fn: () => act('new') }, { label: 'New from a template…', fn: () => act('new-template') }, { label: 'Open…', hint: `${m}O`, fn: () => act('open') }, '-',
     { label: 'Save', hint: `${m}S`, disabled: !has, fn: () => act('save') }, { label: 'Save as…', hint: `${m}Shift+S`, disabled: !has, fn: () => act('save-as') }, { label: 'Save as a template…', disabled: !has, fn: () => act('save-template') }, '-',
     { heading: 'Export' },
-    { label: 'PDF…', disabled: !has, fn: () => act('export-pdf') }, { label: 'Web page (.html)…', disabled: !has, fn: () => act('export-html') }, { label: 'Markdown (.md)…', disabled: !has, fn: () => act('export-md') }, { label: 'Plain text (.txt)…', disabled: !has, fn: () => act('export-txt') }, '-',
+    { label: 'PDF…', disabled: !has, fn: () => act('export-pdf') }, { label: 'PDF of a range of pages…', disabled: !has, fn: () => act('export-pdf-pages') }, { label: 'Web page (.html)…', disabled: !has, fn: () => act('export-html') }, { label: 'Markdown (.md)…', disabled: !has, fn: () => act('export-md') }, { label: 'Plain text (.txt)…', disabled: !has, fn: () => act('export-txt') }, '-',
     { label: 'Print…', hint: `${m}P`, disabled: !has, fn: () => act('print') }, { label: 'Document details…', disabled: !has, fn: () => act('properties') }, '-',
     { label: 'Options…', fn: () => act('options') }, { label: 'Keyboard shortcuts', fn: () => act('shortcuts') }, { label: 'About InSys Writer', fn: () => act('about') }, '-',
     { label: 'Close this document', hint: `${m}W`, disabled: !has, fn: () => act('close-doc') },

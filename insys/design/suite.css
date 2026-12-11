@@ -89,6 +89,19 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .ix-bar { display: flex; align-items: center; gap: 2px; padding: 0 8px; height: var(--bar-h); overflow-x: auto; scrollbar-width: none; }
 .ix-bar::-webkit-scrollbar { display: none; }
 .ix-strip { height: var(--strip-h); border-top: 1px solid var(--line); background: var(--surface); }
+/* A row of tools is always one row. It does not wrap onto a second line (that takes height from
+   the document) and nothing slides out of reach off its edge: with .ix-fit the tools that do not
+   fit move, last ones first, into a tray that opens under a "More tools" button at the end of
+   the row (js/overflow.js). The tray holds the same controls, so they work as they do in the row. */
+.ix-fit { flex-wrap: nowrap; }
+.ix-fit > * { flex-shrink: 0; }
+.ix-tray {
+  position: fixed; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; padding: 6px 8px;
+  max-width: min(440px, calc(100vw - 12px)); max-height: 70vh; overflow-y: auto;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+}
+.ix-tray[hidden] { display: none; }
+.ix-tray > .sep:first-child, .ix-tray > .sep:last-child { display: none; }
 .ix-mark { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px 0 2px; font-weight: 650; letter-spacing: -.01em; flex: none; white-space: nowrap; }
 .ix-mark svg, .ix-mark img { width: 24px; height: 24px; flex: none; }
 .ix-mark small { font-weight: 500; color: var(--muted); font-size: 12px; }

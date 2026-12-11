@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('insysNative', {
   createWorkspace: (name) => ipcRenderer.invoke('create-workspace', name),
   setState: (state) => ipcRenderer.invoke('set-state', state),
   closeNow: () => ipcRenderer.invoke('close-now'),
+  setTheme: (theme) => ipcRenderer.invoke('set-theme', theme),
   showInFolder: (path) => ipcRenderer.invoke('show-in-folder', path),
   print: () => ipcRenderer.invoke('print'),
   savePdf: (opts) => ipcRenderer.invoke('save-pdf', opts),

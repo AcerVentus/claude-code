@@ -3,7 +3,7 @@
 import { Workbook } from './core/model.js';
 import * as ops from './core/ops.js';
 import { OpError } from './core/ops.js';
-import { MAX_ROWS, MAX_COLS, cellName, rangeName, parseRangeName, sheetRangeName } from './core/refs.js';
+import { MAX_ROWS, MAX_COLS, cellName, colName, colIndex, rangeName, parseRangeName, sheetRangeName } from './core/refs.js';
 import { RefVal, FErr, todaySerial, nowSerial } from './core/values.js';
 import { formatValue, changeDecimals, editText } from './core/numfmt.js';
 import { shiftFormula } from './core/formula.js';
@@ -22,6 +22,8 @@ import { h, toast, busy, isBusy, showMenu, closeMenu, menuOpen, dialog, alertBox
 import { applyIcons } from './icons.js';
 import { native, pickFiles, saveFile, readClipboardText, writeClipboardText } from './platform.js';
 import * as dlg from './dialogs.js';
+import { keepOneRow } from '../vendor/suite/overflow.js';
+import { parseRanges, formatRanges, toBlocks } from '../vendor/suite/ranges.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -270,14 +272,15 @@ function updateStats() {
   if (n) { add('Sum', show(sum)); add('Average', show(sum / n)); add('Min', show(min)); add('Max', show(max)); }
   add('Count', String(count));
 }
+/** What the file holds that InSys Sheets does not keep, in the line above the cells. Its x dismisses it,
+ *  and it then stays away for as long as the workbook is open (it shows again when the file is opened again). */
 function showWarnings() {
-  const box = $('notice');
-  box.textContent = '';
+  const box = $('notice'), text = $('noticeText');
+  text.textContent = '';
   box.hidden = !state.warnings.length;
   if (!state.warnings.length) return;
-  box.append(state.warnings.length === 1 ? state.warnings[0] : `This file has ${state.warnings.length} things InSys Sheets does not keep or show. `,
-    state.warnings.length > 1 ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); dialog({ title: 'About this file', content: h('ul', {}, state.warnings.map((w) => h('li', {}, w))) }); } }, 'Show them') : null,
-    ' ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); box.hidden = true; } }, 'Hide'));
+  text.append(state.warnings.length === 1 ? state.warnings[0] : `This file has ${state.warnings.length} things InSys Sheets does not keep or show. `,
+    state.warnings.length > 1 ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); dialog({ title: 'About this file', content: h('ul', {}, state.warnings.map((w) => h('li', {}, w))) }); } }, 'Show them') : null);
 }
 
 // ---- files ----------------------------------------------------------------------------------------------------------
@@ -754,6 +757,43 @@ function hideLines(kind, hidden) {
   const g = range();
   act(() => { if (kind === 'rows') ops.setHidden(wb(), sheet(), 'rows', g.r1, fullCols(g) ? wb().bounds(sheet()).rows + 100 : g.r2, hidden); else ops.setHidden(wb(), sheet(), 'cols', g.c1, fullRows(g) ? wb().bounds(sheet()).cols + 50 : g.c2, hidden); });
 }
+/** Columns typed as letters ("B-D, F", "B to D", "B:D") to the same list in numbers ("2-4, 6"), or null. */
+function columnNumbers(text) {
+  const t = String(text).replace(/\s+to\s+/gi, '-');
+  if (/\d/.test(t)) return null;
+  return t.replace(/[A-Za-z]+/g, (name) => String(colIndex(name) + 1));
+}
+const columnList = (cols) => toBlocks(cols).map(([a, b]) => (b > a ? `${colName(a)}-${colName(b)}` : colName(a))).join(', ');
+/** Delete the rows or columns typed as a range, such as 2-5, 8 or B-D, F, in one step. */
+async function deleteLineRange(kind) {
+  if (!settle()) return;
+  const rows = kind === 'rows', s = sheet(), b = wb().bounds(s), g = range();
+  const count = rows ? b.rows : b.cols;
+  if (!count) { toast('This sheet is empty.'); return; }
+  const last = rows ? String(count) : colName(count - 1);
+  const example = rows ? '2-5, 8' : 'B-D, F';
+  const read = (text) => parseRanges(rows ? text : columnNumbers(text) ?? '', count);
+  // what is selected now is offered as the start, when it lies in the part of the sheet that is in use
+  const from = rows ? g.r1 : g.c1, to = Math.min(rows ? g.r2 : g.c2, count - 1);
+  const picked = from <= to ? Array.from({ length: to - from + 1 }, (_, k) => from + k) : [];
+  const v = await formDialog({
+    title: rows ? 'Delete a range of rows' : 'Delete a range of columns',
+    fields: [
+      { name: 'lines', label: rows ? `Rows to delete (1 to ${last}), for example ${example}` : `Columns to delete (A to ${last}), for example ${example}`, value: rows ? formatRanges(picked) : columnList(picked) },
+      { type: 'info', text: rows ? 'The rows below move up. You can undo this.' : 'The columns to the right move left. You can undo this.' },
+    ],
+    okLabel: 'Delete',
+    validate: (x) => (read(x.lines) ? null : rows ? `Type row numbers between 1 and ${last}, such as ${example}.` : `Type column letters between A and ${last}, such as ${example}.`),
+  });
+  if (!v) return;
+  const list = read(v.lines);
+  const done = act(() => { ops.deleteBlocks(wb(), s, kind, toBlocks(list)); return true; });
+  if (!done) return;
+  const a = active();
+  grid.select(rows ? Math.min(list[0], MAX_ROWS - 1) : a.r, rows ? a.c : Math.min(list[0], MAX_COLS - 1));
+  const what = rows ? formatRanges(list) : columnList(list);
+  toast(list.length === 1 ? `Deleted ${rows ? 'row' : 'column'} ${what}.` : `Deleted ${list.length} ${rows ? 'rows' : 'columns'} (${what}).`);
+}
 async function sizeLines(kind) {
   const g = range(), s = sheet();
   const cur = kind === 'rows' ? s.rowHeights.get(g.r1) ?? s.defRowH : s.colWidths.get(g.c1) ?? s.defColW;
@@ -981,6 +1021,8 @@ async function printSheet() {
 function applyTheme(theme) {
   if (theme) store.set('theme', theme);
   const t = store.get('theme', 'system');
+  // The desktop window is told the theme too, so the system's own parts of it match what is shown.
+  if (native && native.setTheme) native.setTheme(t).catch(() => {});
   const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   if (grid) { grid.readTheme(); charts.render(); }
@@ -1023,7 +1065,7 @@ function refreshPivots() {
 }
 async function about() {
   await dialog({ title: 'InSys Sheets', content: h('div', {},
-    h('p', {}, `Version ${app.version || '1.0.0'}. A spreadsheet for Mac and Windows, part of the InSys suite.`),
+    h('p', {}, `Version ${app.version || '1.1.0'}. A spreadsheet for Mac and Windows, part of the InSys suite.`),
     h('p', {}, `${FN_INFO.size} functions, pivot tables, charts, conditional formatting and data validation. Opens and saves Excel workbooks (.xlsx) and CSV files. Everything stays on this computer.`)) });
 }
 function shortcuts() {
@@ -1066,6 +1108,7 @@ Object.assign(app.actions, {
   'insert-row-above': () => insertLines('rows', false), 'insert-row-below': () => insertLines('rows', true),
   'insert-col-left': () => insertLines('cols', false), 'insert-col-right': () => insertLines('cols', true),
   'delete-rows': () => deleteLines('rows'), 'delete-cols': () => deleteLines('cols'),
+  'delete-row-range': () => deleteLineRange('rows'), 'delete-col-range': () => deleteLineRange('cols'),
   'hide-rows': () => hideLines('rows', true), 'show-rows': () => hideLines('rows', false), 'hide-cols': () => hideLines('cols', true), 'show-cols': () => hideLines('cols', false),
   'row-height': () => sizeLines('rows'), 'col-width': () => sizeLines('cols'), 'fit-rows': () => fitLines('rows'), 'fit-cols': () => fitLines('cols'),
   'add-sheet': addSheet,
@@ -1097,6 +1140,7 @@ const MENUS = {
     item('Filter', 'filter', { checked: !!sheet().filter, hint: `${mod}Shift+L` }), '-',
     item('Pivot table…', 'pivot'), item('Edit pivot table…', 'pivot-edit', { disabled: !sheet().pivots.length }), item('Refresh pivot tables', 'pivot-refresh'), '-',
     item('Data validation…', 'validation'), item('Remove duplicates…', 'remove-duplicates'), item('Text to columns…', 'text-to-columns'), '-',
+    item('Delete a range of rows…', 'delete-row-range'), item('Delete a range of columns…', 'delete-col-range'), '-',
     item('Named ranges…', 'names')],
   format: () => [item('Format cells…', 'format-cells', { hint: `${mod}1` }), item('New conditional rule…', 'cond-new'), item('Manage conditional rules…', 'cond-manage'), '-',
     item('Row height…', 'row-height'), item('Column width…', 'col-width'), item('Fit row height', 'fit-rows'), item('Fit column width', 'fit-cols'), '-',
@@ -1131,10 +1175,10 @@ function cellMenu(anchor, hit) {
   const base = [item('Cut', 'cut', { hint: `${mod}X` }), item('Copy', 'copy', { hint: `${mod}C` }), item('Paste', 'paste', { hint: `${mod}V` }), item('Paste values only', 'paste-values'), item('Paste special…', 'paste-special'), '-'];
   let items;
   if (hit.area === 'rowHeader') {
-    items = [...base, item(rowsN > 1 ? `Insert ${rowsN} rows above` : 'Insert row above', 'insert-row-above'), item(rowsN > 1 ? `Insert ${rowsN} rows below` : 'Insert row below', 'insert-row-below'), item(rowsN > 1 ? `Delete ${rowsN} rows` : 'Delete row', 'delete-rows'), item('Clear contents', 'clear-contents'), '-',
+    items = [...base, item(rowsN > 1 ? `Insert ${rowsN} rows above` : 'Insert row above', 'insert-row-above'), item(rowsN > 1 ? `Insert ${rowsN} rows below` : 'Insert row below', 'insert-row-below'), item(rowsN > 1 ? `Delete ${rowsN} rows` : 'Delete row', 'delete-rows'), item('Delete a range of rows…', 'delete-row-range'), item('Clear contents', 'clear-contents'), '-',
       item('Row height…', 'row-height'), item('Fit row height', 'fit-rows'), item('Hide', 'hide-rows'), item('Show hidden rows', 'show-rows'), '-', item('Format cells…', 'format-cells')];
   } else if (hit.area === 'colHeader') {
-    items = [...base, item(colsN > 1 ? `Insert ${colsN} columns left` : 'Insert column left', 'insert-col-left'), item(colsN > 1 ? `Insert ${colsN} columns right` : 'Insert column right', 'insert-col-right'), item(colsN > 1 ? `Delete ${colsN} columns` : 'Delete column', 'delete-cols'), item('Clear contents', 'clear-contents'), '-',
+    items = [...base, item(colsN > 1 ? `Insert ${colsN} columns left` : 'Insert column left', 'insert-col-left'), item(colsN > 1 ? `Insert ${colsN} columns right` : 'Insert column right', 'insert-col-right'), item(colsN > 1 ? `Delete ${colsN} columns` : 'Delete column', 'delete-cols'), item('Delete a range of columns…', 'delete-col-range'), item('Clear contents', 'clear-contents'), '-',
       item('Column width…', 'col-width'), item('Fit column width', 'fit-cols'), item('Hide', 'hide-cols'), item('Show hidden columns', 'show-cols'), '-',
       item('Sort A to Z', 'sort-az'), item('Sort Z to A', 'sort-za'), '-', item('Format cells…', 'format-cells')];
   } else if (hit.area === 'cell') {
@@ -1244,6 +1288,9 @@ function boot() {
   $('fontSize').append(...SIZES.map((n) => h('option', { value: String(n) }, String(n))));
   $('numFmt').append(...NUM_FORMATS.map(([label, code]) => h('option', { value: code }, label)), h('option', { value: '__more' }, 'More formats…'));
   applyIcons(document);
+  // the tool row is always one row: what a narrow window cannot show goes under "More tools" at its end
+  app.toolRow = keepOneRow($('toolbar'), { more: $('toolbarMore') });
+  $('noticeClose').addEventListener('click', () => { $('notice').hidden = true; focusGrid(); });
   grid = new Grid($('gridHost'), app);
   app.grid = grid;
   editor = new Editor(app);

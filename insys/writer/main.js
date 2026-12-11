@@ -72,13 +72,22 @@ const allowed = new Set();   // files the page may write: chosen in a dialog, op
 let win = { dirty: false, closing: false, pending: [], ready: false };
 let quitting = false;
 
+// The colour of the window behind the page. On Windows a hair of it can show between the menu bar and
+// the page, so it is the colour of the row of document tabs (--surface in the suite stylesheet) in the theme in use,
+// and it changes with the theme. (InSys PDF Editor 1.3.2 fixed the dark line this used to draw.)
+function windowBackground() { return nativeTheme.shouldUseDarkColors ? '#1a1a19' : '#f4f4f1'; }
+function paintWindows() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setBackgroundColor(windowBackground());
+}
+nativeTheme.on('updated', paintWindows);
+
 function createWindow(files = []) {
   win = { dirty: false, closing: false, pending: [...files], ready: false };
   const b = TEST_HOME ? null : readState().bounds;
   mainWindow = new BrowserWindow({
     width: (b && b.width) || 1440, height: (b && b.height) || 920, minWidth: 900, minHeight: 560,
     title: 'InSys Writer',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d0d' : '#f9f9f7',
+    backgroundColor: windowBackground(),
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
   });
@@ -170,7 +179,7 @@ function buildMenu() {
         item('New Document', 'new', 'CmdOrCtrl+N'), item('New from a Template…', 'new-template'), sep,
         item('Open…', 'open', 'CmdOrCtrl+O'), { label: 'Open Recent', submenu: recentItems }, sep,
         item('Save', 'save', 'CmdOrCtrl+S'), item('Save As…', 'save-as', 'CmdOrCtrl+Shift+S'), item('Save as a Template…', 'save-template'),
-        { label: 'Export', submenu: [item('PDF…', 'export-pdf'), item('Web Page (.html)…', 'export-html'), item('Markdown (.md)…', 'export-md'), item('Plain Text (.txt)…', 'export-txt')] }, sep,
+        { label: 'Export', submenu: [item('PDF…', 'export-pdf'), item('PDF of a Range of Pages…', 'export-pdf-pages'), item('Web Page (.html)…', 'export-html'), item('Markdown (.md)…', 'export-md'), item('Plain Text (.txt)…', 'export-txt')] }, sep,
         item('Page Setup…', 'page-setup'), item('Print…', 'print', 'CmdOrCtrl+P'), sep,
         item('Document Details…', 'properties'), ...(isMac ? [] : [item('Options…', 'options')]), sep,
         item('Close Document', 'close-doc', 'CmdOrCtrl+W'),
@@ -334,6 +343,13 @@ function registerIpc() {
       mainWindow.setRepresentedFilename(s.path && allowed.has(s.path) ? s.path : '');
     }
   });
+  // The theme chosen in the app also sets how the system treats its windows (title bar, menus), and
+  // the colour of the window behind the page, so that a light window never shows a dark edge.
+  ipcMain.handle('set-theme', (_e, theme) => {
+    if (!['system', 'light', 'dark'].includes(theme)) return;
+    nativeTheme.themeSource = theme;
+    paintWindows();
+  });
   ipcMain.handle('close-now', (e) => { if (fromMain(e)) { win.closing = true; mainWindow.close(); } });
   ipcMain.handle('cancel-close', (e) => { if (fromMain(e)) quitting = false; });
   ipcMain.handle('print', (e) => new Promise((resolve) => {
@@ -346,7 +362,9 @@ function registerIpc() {
     if (res.canceled || !res.filePath) return null;
     lastDir = path.dirname(res.filePath);
     // the page sizes come from the document itself (see "paper" in app/doc.css)
-    const pdf = await e.sender.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+    // `pageRanges` is a list such as "2-5, 8" for a PDF of those pages only; empty means every page
+    const pageRanges = typeof opts.pageRanges === 'string' && /^\d+(-\d+)?(, \d+(-\d+)?){0,199}$/.test(opts.pageRanges) ? opts.pageRanges : '';
+    const pdf = await e.sender.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 }, ...(pageRanges ? { pageRanges } : {}) });
     await writeAtomic(res.filePath, pdf);
     return { path: res.filePath, name: path.basename(res.filePath) };
   });

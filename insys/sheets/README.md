@@ -1,11 +1,33 @@
 # InSys Sheets
 
-Version 1.0. A spreadsheet for Mac and Windows, part of the InSys suite. It
+Version 1.1. A spreadsheet for Mac and Windows, part of the InSys suite. It
 opens and saves Excel workbooks (`.xlsx`) and CSV files, and it runs entirely on
 your own computer: files are never uploaded, and the app makes no network
 requests.
 
 ![The icon family](../design/icons/family.png)
+
+## New in 1.1
+
+Fixes first made in InSys PDF Editor, brought to Sheets.
+
+- **The tool row is always one row.** It used to wrap onto a second row on a
+  window under about 1340 pixels wide and take that height from the cells. Now
+  the tools that do not fit move under a **More tools** button (⋯) at the end
+  of the row. They are the same tools: they show the state of the cell and
+  work as they do in the row.
+- **The note about a file can be dismissed with its x.** When a workbook holds
+  things the app does not keep, the line above the cells says so. Its x sends
+  it away for as long as that workbook is open; it shows again when the file
+  is opened again.
+- **Delete a range of rows or columns.** Data, *Delete a range of rows…* takes
+  row numbers such as `2-5, 8`; *Delete a range of columns…* takes letters such
+  as `B-D, F`. Ranges may be typed loosely (`2 - 5`, `2 to 5`, `2:5`, `7-` for
+  "7 to the last row in use"). Everything goes in one step, and one Undo brings
+  it back. Both are also in the menu of a row or column heading.
+- **No dark line under the menu bar on Windows.** The window behind the page
+  now has the colour of the app bar in the theme in use, and the window
+  follows the theme chosen in the app.
 
 ## What it does
 
@@ -124,7 +146,7 @@ The tests need Playwright, Python with the packages in
   checks the unsaved-changes prompt. Set `INSYS_APP_EXE` to test a packaged
   build.
 
-## Known limits in 1.0
+## Known limits in 1.1
 
 - **Pivot tables are InSys Sheets' own.** A pivot table made here is saved in
   the workbook as its result cells plus its definition, so Excel shows the

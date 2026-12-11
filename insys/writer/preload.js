@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('insysNative', {
   recent: () => ipcRenderer.invoke('recent'),
   setState: (state) => ipcRenderer.invoke('set-state', state),
   closeNow: () => ipcRenderer.invoke('close-now'),
+  setTheme: (theme) => ipcRenderer.invoke('set-theme', theme),
   cancelClose: () => ipcRenderer.invoke('cancel-close'),
   print: () => ipcRenderer.invoke('print'),
   savePdf: (opts) => ipcRenderer.invoke('save-pdf', opts),

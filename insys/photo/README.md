@@ -1,11 +1,27 @@
 # InSys Photo
 
-Version 1.0. A photo editor with layers for Mac and Windows, part of the InSys
+Version 1.0.1. A photo editor with layers for Mac and Windows, part of the InSys
 suite. It opens and saves PNG, JPEG, WebP and Photoshop (`.psd`) files and its
 own project files, and it runs entirely on your own computer: pictures are
 never uploaded, and the app makes no network requests.
 
 ![The icon family](../design/icons/family.png)
+
+## New in 1.0.1
+
+Fixes first made in InSys PDF Editor, brought to Photo.
+
+- **The menus stay in reach on a narrow window.** Under about 1000 pixels wide
+  the menus at the right of the top bar (Adjust, Filter, View and ⋯) slid out
+  of sight. Now the buttons at the left drop their words, and under 850 pixels
+  the app's name, so every menu is on view down to the smallest window.
+- **Tool options never slide off the edge.** The options of the tool in use
+  that do not fit move under a **More options** button (⋯) at the end of the
+  row, in place of a row that had to be scrolled sideways with nothing to show
+  that it could be.
+- **No dark line under the menu bar on Windows.** The window behind the page
+  now has the colour of the app bar in the theme in use, and the window
+  follows the theme chosen in the app.
 
 ## What it does
 
