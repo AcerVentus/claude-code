@@ -44,11 +44,20 @@ function clearRecent() {
 }
 
 // ---- windows ----------------------------------------------------------------
+// The colour of the window behind the page. On Windows a hair of it can show between the menu bar and
+// the page, so it is the colour of the app bar (--raised in the suite stylesheet) in the theme in use,
+// and it changes with the theme. (InSys PDF Editor 1.3.2 fixed the dark line this used to draw.)
+function windowBackground() { return nativeTheme.shouldUseDarkColors ? '#222221' : '#ffffff'; }
+function paintWindows() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setBackgroundColor(windowBackground());
+}
+nativeTheme.on('updated', paintWindows);
+
 function createWindow(fileToOpen) {
   const win = new BrowserWindow({
-    width: 1360, height: 880, minWidth: 760, minHeight: 480,
+    width: 1400, height: 880, minWidth: 760, minHeight: 480,
     title: 'InSys Sheets',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1f2227' : '#eef0f3',
+    backgroundColor: windowBackground(),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -214,6 +223,10 @@ function buildMenu() {
         { label: 'Data Validation…', click: send('validation') },
         { label: 'Remove Duplicates…', click: send('remove-duplicates') },
         { label: 'Text to Columns…', click: send('text-to-columns') },
+        { type: 'separator' },
+        { label: 'Delete a Range of Rows…', click: send('delete-row-range') },
+        { label: 'Delete a Range of Columns…', click: send('delete-col-range') },
+        { type: 'separator' },
         { label: 'Named Ranges…', click: send('names') },
       ],
     },
@@ -333,6 +346,13 @@ function registerIpc() {
     }
   });
 
+  // The theme chosen in the app also sets how the system treats its windows (title bar, menus), and
+  // the colour of the window behind the page, so that a light window never shows a dark edge.
+  ipcMain.handle('set-theme', (_e, theme) => {
+    if (!['system', 'light', 'dark'].includes(theme)) return;
+    nativeTheme.themeSource = theme;
+    paintWindows();
+  });
   ipcMain.handle('close-now', (e) => {
     const win = winOf(e);
     if (win) { stateOf(e.sender).closing = true; win.close(); }

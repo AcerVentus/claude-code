@@ -10,6 +10,8 @@ This folder is the source of that look:
 | File | What it is |
 |---|---|
 | `suite.css` | Colours, sizes, the window layout and the common controls. Every app links it. |
+| `js/overflow.js` | `keepOneRow`: a row of tools that stays one row, with a "More tools" tray for what does not fit. Apps copy it into `app/vendor/suite`. |
+| `js/ranges.js` | Number ranges as people type them (`2-5, 8`): `parseRanges`, `parseGroups`, `formatRanges`. For pages, rows and anything else that is counted. |
 | `icons/build.mjs` | The icon recipe. One entry per app; run it to produce every icon file. |
 | `icons/<app>/` | The finished icons: `icon.svg`, `icon-small.svg`, `icon-windows.svg`, and for shipping apps `icon.png`, `icon.icns` (macOS), `icon.ico` (Windows). |
 | `icons/family.png` | The picture above. |
@@ -91,16 +93,20 @@ Every InSys app lays its window out the same way, top to bottom:
 | Document tabs  [ report.pdf x ][ form.pdf x ] +                    |  36px
 +--------------------------------------------------------------------+
 | App bar      [icon] Name | file actions | navigation     search, menus |  44px
-+--------------------------------------------------------------------+
-| Tool strip   tools ...                      options for the current tool |  54px
-+----------------+---------------------------------------------------+
-| Side panel     |  Stage                                            |
-| tabs on top,   |  the document, or the app's main content,         |
-| 232px wide     |  on the "sunken" background                       |
-+----------------+---------------------------------------------------+
++----+----------------+----------------------------------------------+
+| T  | Side panel     |  Stage                                       |
+| o  | tabs on top,   |  the document, or the app's main content,    |
+| o  | 232px wide     |  on the "sunken" background                  |
+| l  |                |                                              |
+| s  |                |        ( options for the tool in use )       |
++----+----------------+----------------------------------------------+
 | Status bar   what to do next                       facts about the file |  26px
 +--------------------------------------------------------------------+
 ```
+
+The document is what the window is for, so nothing but the tabs and the app bar
+sits above it. (Manu, 2026-12-08: a tool ribbon across the top "cuts a good
+part of the document"; tools go at the left.)
 
 - **Document tabs.** For apps that keep several documents open in one window.
   One tab per document in a row at the very top, shown only while something is
@@ -114,9 +120,44 @@ Every InSys app lays its window out the same way, top to bottom:
 - **App bar.** Starts with the app's small icon and its short name ("PDF
   Editor"), then what you do to the whole file (Open, Save, Print, Undo, Redo),
   then moving around in it. Search and menus sit at the right end.
-- **Tool strip.** Present only in apps that have tools. Tools on the left with
-  a small label under each icon; the options of the tool in use on the right.
-  The tool in use is tinted with the app's colour.
+- **Tool rail.** Present only in apps that have tools. A slim column of icons
+  at the left edge (`.ix-rail`, 45px wide), from the app bar down to the status
+  bar. A button shows its name and one line on what it does beside the rail as
+  soon as it is pointed at (`.ix-tip`), so no labels are needed. A thin line
+  starts each group of tools. The tool in use is tinted with the app's colour.
+  The rail is always one column and never grows wider (Manu, 2026-12-10: the
+  column splitting in two "takes double the normal tool space"). When the
+  window is too short the buttons get smaller (`.tight`), and if that is not
+  enough the last tools move under a "More tools" button at the foot of the
+  rail (see `fitRail` in InSys PDF Editor).
+  Do not put tools in a row across the top: it takes height from the document.
+  (`.ix-strip`, the old row, is still in the stylesheet for apps not yet moved.)
+- **A row of tools is one row.** The same rule on its side, for every row of
+  tools across the top (the app bar, and `.ix-strip` where an app still has
+  one): it never wraps onto a second line and nothing slides out of reach off
+  its edge. Give the row `.ix-fit` through `keepOneRow` in `js/overflow.js`:
+  the tools that do not fit move, last ones first, into a tray (`.ix-tray`)
+  that opens under a "More tools" button at the end of the row. The tray holds
+  the same controls, so they keep their state. (InSys Sheets 1.1 was the first:
+  its tool row used to wrap onto a second line on a window under about 1340
+  pixels wide.)
+- **Notices.** A message about the document (`.ix-notice`, under the app bar)
+  always has an x that dismisses it; it then stays away for as long as that
+  document is open. Nothing that takes room from the document is permanent.
+- **The window behind the page.** On Windows a one-pixel strip of the window
+  itself can show between the native menu bar and the page. Give the window
+  the colour of the topmost row of the page in the theme in use (`--raised`
+  where the app bar is on top, `--surface` where a row of document tabs is),
+  repaint it when the theme changes, and have the window follow the theme
+  chosen in the app (`windowBackground`, `paintWindows` and the `set-theme`
+  message in each app's `main.js`). Otherwise a light window in a dark system
+  shows a dark line across its top.
+- **Tool options.** What can be set for the tool in use, or for the selected
+  item, floats in a small bar at the foot of the stage (`.ix-float`). It lies
+  over the stage rather than taking a row, so the document does not move when
+  it comes and goes, and it is hidden while there is nothing to set. Leave room
+  under the last page so the page can be scrolled clear of it. Menus opened
+  from it open upwards.
 - **Side panel.** Navigation within the file, as tabs. It can be hidden.
 - **Stage.** The one place where the work happens. With nothing open it shows
   a centred card: the large icon, the app's name, one line on what it does, and

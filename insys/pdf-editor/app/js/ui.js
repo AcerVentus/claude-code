@@ -53,19 +53,23 @@ export function showMenu(anchor, items) {
   }
   document.getElementById('menus').append(menu);
   const r = anchor instanceof Element ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, bottom: anchor.y, top: anchor.y };
-  const mw = menu.offsetWidth, mh = menu.offsetHeight;
-  menu.style.left = `${Math.max(6, Math.min(r.left, innerWidth - mw - 6))}px`;
-  menu.style.top = `${Math.max(6, Math.min(r.bottom + 4, innerHeight - mh - 6))}px`;
+  place(menu, r);
   openMenu = menu;
   return menu;
+}
+/** Put a menu under the thing it belongs to, or above it when there is no room below, and keep it on screen. */
+function place(panel, r) {
+  const w = panel.offsetWidth, ht = panel.offsetHeight;
+  const below = r.bottom + 4, above = r.top - 4 - ht;
+  const top = below + ht <= innerHeight - 6 || above < 6 ? below : above;
+  panel.style.left = `${Math.max(6, Math.min(r.left, innerWidth - w - 6))}px`;
+  panel.style.top = `${Math.max(6, Math.min(top, innerHeight - ht - 6))}px`;
 }
 /** Show any panel the way a menu is shown: under its button, kept on screen, closed by a click elsewhere or Escape. */
 export function showPopover(anchor, panel) {
   closeMenu();
   document.getElementById('menus').append(panel);
-  const r = anchor.getBoundingClientRect();
-  panel.style.left = `${Math.max(6, Math.min(r.left, innerWidth - panel.offsetWidth - 6))}px`;
-  panel.style.top = `${Math.max(6, Math.min(r.bottom + 4, innerHeight - panel.offsetHeight - 6))}px`;
+  place(panel, anchor.getBoundingClientRect());
   openMenu = panel;
   openMenu.anchor = anchor;
   return panel;
@@ -73,6 +77,38 @@ export function showPopover(anchor, panel) {
 export const menuOpenFor = (anchor) => !!openMenu && openMenu.anchor === anchor;
 document.addEventListener('pointerdown', (e) => { if (openMenu && !openMenu.contains(e.target) && !(openMenu.anchor && openMenu.anchor.contains(e.target))) closeMenu(); }, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+
+// ---- names for icon-only buttons ------------------------------------------------
+/**
+ * Buttons that show only an icon say what they are as soon as they are pointed at or reached
+ * with the keyboard: their name, and one line on what they do, beside the button.
+ * Give each button data-name and, if there is more to say, data-tip.
+ */
+export function installTips(root, side = 'right') {
+  let tip = null, timer = 0;
+  const hide = () => { clearTimeout(timer); if (tip) { tip.remove(); tip = null; } };
+  const show = (el) => {
+    hide();
+    timer = setTimeout(() => {
+      if (!el.isConnected || !el.matches(':hover, :focus-visible')) return;
+      const more = el.dataset.tip && el.dataset.tip.toLowerCase() !== el.dataset.name.toLowerCase() ? el.dataset.tip : '';
+      tip = h('div', { class: 'ix-tip', role: 'tooltip' }, h('b', {}, el.dataset.name), more ? h('span', {}, more) : null);
+      document.body.append(tip);
+      const r = el.getBoundingClientRect();
+      const left = side === 'right' ? r.right + 8 : r.left + r.width / 2 - tip.offsetWidth / 2;
+      const top = side === 'right' ? r.top + r.height / 2 - tip.offsetHeight / 2 : r.bottom + 8;
+      tip.style.left = `${Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, left))}px`;
+      tip.style.top = `${Math.max(4, Math.min(innerHeight - tip.offsetHeight - 4, top))}px`;
+    }, 90);
+  };
+  const named = (e) => (e.target instanceof Element ? e.target.closest('[data-name]') : null);
+  root.addEventListener('pointerover', (e) => { const el = named(e); if (el && !el.contains(e.relatedTarget)) show(el); });
+  root.addEventListener('pointerout', (e) => { const el = named(e); if (el && !el.contains(e.relatedTarget)) hide(); });
+  root.addEventListener('focusin', (e) => { const el = named(e); if (el) show(el); });
+  root.addEventListener('focusout', hide);
+  root.addEventListener('pointerdown', hide);
+  window.addEventListener('blur', hide);
+}
 
 // ---- dialogs ------------------------------------------------------------------
 /**
@@ -128,7 +164,13 @@ export const confirmBox = (title, text, okLabel = 'OK', cancelLabel = 'Cancel') 
 export async function formDialog({ title, fields, okLabel = 'OK', validate, wide }) {
   const inputs = {};
   const err = h('div', { class: 'error' });
+  const shown = [];
   const rows = fields.map((f) => {
+    const row = fieldRow(f);
+    if (f.show) shown.push([row, f.show]);
+    return row;
+  });
+  function fieldRow(f) {
     if (f.type === 'info') return h('p', {}, f.text);
     if (f.type === 'checkbox') {
       const input = h('input', { type: 'checkbox', checked: !!f.value, name: f.name });
@@ -154,10 +196,15 @@ export async function formDialog({ title, fields, okLabel = 'OK', validate, wide
     }
     inputs[f.name] = () => (f.type === 'number' ? Number(input.value) : input.value);
     return h('label', { class: 'field' }, h('span', {}, f.label), input);
-  });
+  }
   const read = () => Object.fromEntries(Object.entries(inputs).map(([k, fn]) => [k, fn()]));
+  // a field with `show` is on view only while the answers so far call for it
+  const body = h('div', {}, rows, err);
+  const reveal = () => { const x = read(); for (const [row, show] of shown) row.hidden = !show(x); };
+  body.addEventListener('change', reveal);
+  reveal();
   const ok = await dialog({
-    title, wide, content: h('div', {}, rows, err),
+    title, wide, content: body,
     buttons: [{ label: 'Cancel', value: false }, {
       label: okLabel, value: true, primary: true,
       validate: async () => { const msg = validate ? await validate(read()) : null; err.textContent = msg || ''; return !msg; },

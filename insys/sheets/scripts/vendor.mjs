@@ -23,4 +23,6 @@ mkdirSync(join(out, 'suite'), { recursive: true });
 cpSync(join(design, 'suite.css'), join(out, 'suite', 'suite.css'));
 cpSync(join(design, 'icons', 'sheets', 'icon.svg'), join(out, 'suite', 'icon.svg'));
 cpSync(join(design, 'icons', 'sheets', 'icon-small.svg'), join(out, 'suite', 'icon-small.svg'));
+// The suite's shared scripts: a tool row that stays one row, and number ranges such as "2-5, 8".
+for (const f of ['overflow.js', 'ranges.js']) cpSync(join(design, 'js', f), join(out, 'suite', f));
 console.log('vendor: copied libraries and the suite look to app/vendor');

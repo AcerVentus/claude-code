@@ -55,12 +55,21 @@ const allowed = new Set();   // files the page may write: chosen in a dialog or 
 const backedUp = new Set();  // workspace files already copied to .bak in this run
 let win = { dirty: false, closing: false, pendingFile: null };
 
+// The colour of the window behind the page. On Windows a hair of it can show between the menu bar and
+// the page, so it is the colour of the app bar (--raised in the suite stylesheet) in the theme in use,
+// and it changes with the theme. (InSys PDF Editor 1.3.2 fixed the dark line this used to draw.)
+function windowBackground() { return nativeTheme.shouldUseDarkColors ? '#222221' : '#ffffff'; }
+function paintWindows() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setBackgroundColor(windowBackground());
+}
+nativeTheme.on('updated', paintWindows);
+
 function createWindow(fileToOpen) {
   win = { dirty: false, closing: false, pendingFile: fileToOpen || null };
   mainWindow = new BrowserWindow({
     width: 1440, height: 900, minWidth: 880, minHeight: 540,
     title: 'InSys Tracker',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d0d' : '#f9f9f7',
+    backgroundColor: windowBackground(),
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
   });
@@ -302,6 +311,13 @@ function registerIpc() {
       mainWindow.setDocumentEdited(!!s.dirty);
       mainWindow.setRepresentedFilename(s.path && allowed.has(s.path) ? s.path : '');
     }
+  });
+  // The theme chosen in the app also sets how the system treats its windows (title bar, menus), and
+  // the colour of the window behind the page, so that a light window never shows a dark edge.
+  ipcMain.handle('set-theme', (_e, theme) => {
+    if (!['system', 'light', 'dark'].includes(theme)) return;
+    nativeTheme.themeSource = theme;
+    paintWindows();
   });
   ipcMain.handle('close-now', (e) => { if (fromMain(e)) { win.closing = true; mainWindow.close(); } });
   ipcMain.handle('show-in-folder', (e, p) => { if (fromMain(e) && allowed.has(p)) shell.showItemInFolder(p); });

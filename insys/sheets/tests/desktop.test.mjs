@@ -58,7 +58,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the workbook named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.state.path);
-  assert.equal(await state(() => window.insysApp.version), '1.0.0');
+  assert.equal(await state(() => window.insysApp.version), '1.1.0');
   assert.equal(await state(() => window.insysApp.state.path), docPath);
   assert.deepEqual(await state(() => window.insysApp.wb().sheets.map((s) => s.name)), ['Sales', 'Notes & more']);
   assert.equal(await cell('A1'), 74.25);
@@ -67,6 +67,35 @@ test('the desktop app starts, reports its version and opens the workbook named o
   assert.equal(await page.evaluate(() => location.protocol), 'insys:');
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined', 'the page has no access to Node');
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined');
+});
+
+test('the theme chosen in the app is also the theme of the window itself, and no dark line can show under the menu bar', { skip }, async () => {
+  const source = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  const usesDark = () => app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+  // On Windows a hair of the window can show between the menu bar and the page: it has the colour of the app bar.
+  const behind = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase());
+  const topBar = () => page.evaluate(() => {
+    const [r, g, b] = getComputedStyle(document.querySelector('#topbar')).backgroundColor.match(/\d+/g).map(Number);
+    return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  });
+  // The test driver pins the page to a light colour scheme unless told to leave it to the window.
+  await page.emulateMedia({ colorScheme: null });
+  await page.evaluate(() => window.insysApp.run('theme-dark'));
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await page.waitForTimeout(200);
+  assert.equal(await source(), 'dark');
+  assert.equal(await usesDark(), true);
+  assert.equal(await behind(), await topBar(), 'in the dark theme the window behind the page has the colour of the app bar');
+  await page.evaluate(() => window.insysApp.run('theme-light'));
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.waitForTimeout(200);
+  assert.equal(await source(), 'light');
+  assert.equal(await usesDark(), false);
+  assert.equal(await behind(), await topBar(), 'in the light theme the window behind the page has the colour of the app bar');
+  assert.equal(await behind(), '#ffffff');
+  await page.evaluate(() => window.insysApp.run('theme-system'));
+  await page.waitForTimeout(100);
+  assert.equal(await source(), 'system');
 });
 
 test('the native menu drives the app (View, Zoom In; Insert, New Sheet; Edit, Undo)', { skip }, async () => {

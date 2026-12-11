@@ -133,6 +133,14 @@ export const insertRows = (wb, sheet, at, n = 1) => wb.transact(n === 1 ? 'Inser
 export const deleteRows = (wb, sheet, at, n = 1) => wb.transact(n === 1 ? 'Delete row' : 'Delete rows', () => structure(wb, sheet, 'delRows', at, n));
 export const insertCols = (wb, sheet, at, n = 1) => wb.transact(n === 1 ? 'Insert column' : 'Insert columns', () => structure(wb, sheet, 'insCols', at, n));
 export const deleteCols = (wb, sheet, at, n = 1) => wb.transact(n === 1 ? 'Delete column' : 'Delete columns', () => structure(wb, sheet, 'delCols', at, n));
+/** Delete several blocks of rows or columns as one step (one Undo brings them all back).
+ *  `blocks` are [first, last] pairs, zero-based, that do not overlap. */
+export function deleteBlocks(wb, sheet, kind, blocks) {
+  const rows = kind === 'rows';
+  const fromTheEnd = [...blocks].sort((a, b) => b[0] - a[0]); // so that the numbers of the earlier blocks stay true
+  const count = blocks.reduce((n, [a, b]) => n + b - a + 1, 0);
+  return wb.transact(`Delete ${rows ? 'row' : 'column'}${count === 1 ? '' : 's'}`, () => { for (const [a, b] of fromTheEnd) structure(wb, sheet, rows ? 'delRows' : 'delCols', a, b - a + 1); });
+}
 
 export function setColWidths(wb, sheet, cols, width) {
   wb.transact('Column width', () => { wb.touchMeta(sheet); for (const c of cols) { if (width == null) sheet.colWidths.delete(c); else sheet.colWidths.set(c, Math.max(0, Math.min(2000, Math.round(width)))); sheet.hiddenCols.delete(c); } });

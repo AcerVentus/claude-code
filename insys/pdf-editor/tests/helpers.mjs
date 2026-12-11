@@ -126,10 +126,11 @@ export async function pagePoint(page, pageNumber, x, y) {
     const box = window.insysApp.viewer.container;
     const s = view.viewport.scale;
     // bring the point into the middle of the visible area if it is not already comfortably inside
+    // (the foot of the page area is where the options for the tool in use float, so stay clear of it)
     let r = view.div.getBoundingClientRect();
     const c = box.getBoundingClientRect();
     const py = r.top + y * s;
-    if (py < c.top + 40 || py > c.bottom - 40) { box.scrollTop += py - (c.top + c.height / 2); r = view.div.getBoundingClientRect(); }
+    if (py < c.top + 40 || py > c.bottom - 100) { box.scrollTop += py - (c.top + c.height / 2); r = view.div.getBoundingClientRect(); }
     return { x: r.left + x * s, y: r.top + y * s };
   }, { pageNumber, x, y });
 }
@@ -142,7 +143,7 @@ export async function drag(page, pageNumber, x1, y1, x2, y2, steps = 8) {
     let r = view.div.getBoundingClientRect();
     const c = box.getBoundingClientRect();
     const top = r.top + Math.min(y1, y2) * s, bottom = r.top + Math.max(y1, y2) * s;
-    if (top < c.top + 40 || bottom > c.bottom - 40) { box.scrollTop += (top + bottom) / 2 - (c.top + c.height / 2); r = view.div.getBoundingClientRect(); }
+    if (top < c.top + 40 || bottom > c.bottom - 100) { box.scrollTop += (top + bottom) / 2 - (c.top + c.height / 2); r = view.div.getBoundingClientRect(); }
     return [{ x: r.left + x1 * s, y: r.top + y1 * s }, { x: r.left + x2 * s, y: r.top + y2 * s }];
   }, { pageNumber, x1, y1, x2, y2 });
   await page.mouse.move(a.x, a.y);

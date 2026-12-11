@@ -1,11 +1,28 @@
 # InSys Writer
 
-Version 1.0. A word processor for Mac and Windows, part of the InSys suite:
+Version 1.1. A word processor for Mac and Windows, part of the InSys suite:
 letters, reports and long documents on real pages, with Word files (.docx) in
 and out. It runs entirely on your own computer: a document is one file, nothing
 is uploaded, and the app makes no network requests.
 
 ![The Writer icon](../design/icons/writer/icon-512.png)
+
+## New in 1.1
+
+Fixes first made in InSys PDF Editor, brought to Writer.
+
+- **A PDF of a range of pages.** File, Export, *PDF of a range of pages…* takes
+  pages such as `2-5, 8` and saves a PDF of those pages only. Ranges may be
+  typed loosely (`2 - 5`, `2 to 5`, `7-` for "7 to the last page"). Pages are
+  counted from the first page of the document. The document is not changed.
+- **The top bar stays one row with nothing cut off.** On the smallest window
+  the buttons at the right (Print, PDF) were cut off. Now the app's name goes
+  and the tabs stand closer on a narrow window, and when a tab for a table, a
+  picture or headers still needs the room, the buttons at the right move under
+  a **More** button (⋯) at the end of the bar.
+- **No dark line under the menu bar on Windows.** The window behind the page
+  now has the colour of the row of tabs in the theme in use, and the window
+  follows the theme chosen in the app.
 
 ## What it does
 

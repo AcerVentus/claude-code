@@ -9,7 +9,7 @@ import { Overlay, selectionRects, bbox, translate, rotateWithPage, newId } from 
 import { installFeatures } from './features.js';
 import { initFonts, loadSystemFonts, onFontsChanged, fontName, fontKnown, cssFamily } from './fonts.js';
 import { openFontPicker } from './fontpicker.js';
-import { menuOpenFor } from './ui.js';
+import { menuOpenFor, installTips } from './ui.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 const { EventBus, PDFViewer, PDFLinkService, PDFFindController, LinkTarget } = await import('../vendor/pdfjs/pdf_viewer.mjs');
@@ -58,7 +58,7 @@ const app = {
   // `docs` is every open document, one per tab; `doc` is the one on screen. `sel` and `selPages`
   // belong to the document on screen and are put away with it when another tab is shown.
   doc: null, docs: [], tool: 'select', sel: null, selPages: new Set(), viewer, eventBus, store, toolProps,
-  actions: {}, version: '1.2.0', platform: 'web', windowId: 0,
+  actions: {}, version: '1.4.0', platform: 'web', windowId: 0,
 };
 window.insysApp = app;
 
@@ -272,13 +272,15 @@ async function afterOpen(d) {
   if (!d.locked) importComments(d).catch((err) => console.warn('comment import skipped', err));
 }
 
-/** The line under the bars. It belongs to the document on screen and comes back with its tab. */
+/** The line under the bars. It belongs to the document on screen and comes back with its tab,
+ *  until it is dismissed with its x; then it stays away for as long as the document is open. */
 function setNotice(text) {
   if (app.doc) app.doc.notice = text || '';
   $('notice').hidden = !text;
-  $('notice').textContent = text || '';
+  $('noticeText').textContent = text || '';
 }
 app.setNotice = setNotice;
+$('noticeClose').addEventListener('click', () => setNotice(''));
 
 // ---- tabs: several documents in one window ---------------------------------------------------------
 /** Where the document handed to the viewer should come up once its pages are laid out. */
@@ -758,6 +760,7 @@ function setTool(tool) {
   app.tool = tool;
   document.body.dataset.tool = tool;
   for (const b of document.querySelectorAll('#toolbar .tool[data-tool]')) b.classList.toggle('active', b.dataset.tool === tool);
+  markRailMore();
   container.classList.toggle('hand', tool === 'hand');
   if (tool !== 'select') app.sel = null;
   hideSelBar();
@@ -768,6 +771,54 @@ function setTool(tool) {
   if (MARK_TOOLS.has(tool) && selectionRects(overlay)) applyMarkup(tool);
 }
 app.setTool = setTool;
+
+// ---- the tool column at the left ---------------------------------------------------------------------
+/** The tools show only their icons; each says its name and what it does beside the column when pointed at. */
+function wireRail() {
+  const rail = $('toolbar');
+  for (const b of rail.querySelectorAll('.tool')) {
+    const name = b.querySelector('span').textContent;
+    b.dataset.name = name;
+    b.dataset.tip = b.title;
+    b.setAttribute('aria-label', b.title && b.title.toLowerCase() !== name.toLowerCase() ? `${name}: ${b.title}` : name);
+    b.removeAttribute('title'); // the name shown beside the column replaces the slow system tooltip
+  }
+  installTips(rail);
+  $('railMore').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const away = [...rail.querySelectorAll('.tool:not(.more)')].filter((b) => b.hidden);
+    const r = $('railMore').getBoundingClientRect();
+    showMenu({ x: r.right + 2, y: r.top - 4 }, away.map((b) => ({ label: b.dataset.name, id: b.dataset.tool || b.dataset.action, fn: () => b.click() })));
+  });
+  const watch = new ResizeObserver(fitRail);
+  watch.observe($('workspace'));
+  watch.observe(rail); // it appears when the first document opens
+}
+/** The tools always stand in one column, which never grows wider. When the window is too short for
+ *  them the buttons are made smaller, and if that is not enough the last ones move under "More tools". */
+function fitRail() {
+  const rail = $('toolbar');
+  if (!rail.offsetParent) return;
+  const tools = [...rail.querySelectorAll('.tool:not(.more)')];
+  const more = $('railMore');
+  const fits = () => rail.scrollHeight <= rail.clientHeight + 1;
+  for (const b of tools) b.hidden = false;
+  more.hidden = true;
+  rail.classList.remove('tight');
+  if (!fits()) {
+    rail.classList.add('tight');
+    if (!fits()) {
+      more.hidden = false;
+      for (let i = tools.length - 1; i > 0 && !fits(); i--) tools[i].hidden = true;
+    }
+  }
+  markRailMore();
+}
+/** "More tools" is lit while the tool in use is one of those it holds. */
+function markRailMore() {
+  const more = $('railMore');
+  more.classList.toggle('active', !more.hidden && !!document.querySelector('#toolbar .tool.active[hidden]'));
+}
 
 function select(id, pageIndex) {
   app.sel = id ? { id, pageIndex } : null;
@@ -1219,18 +1270,49 @@ async function rotatePages(delta) {
   });
 }
 
+/** Delete the page on screen, or the pages picked in the thumbnails. */
 async function deletePages() {
   if (!app.doc) return;
   const indices = targetPages();
   const n = app.doc.pdf.numPages;
   if (indices.length >= n) { toast('A document needs at least one page.', { error: true }); return; }
-  const label = indices.length === 1 ? `page ${indices[0] + 1}` : `${indices.length} pages`;
+  const label = indices.length === 1 ? `page ${indices[0] + 1}` : `${indices.length} pages (${ops.formatRanges(indices)})`;
   if (!(await confirmBox('Delete pages', `Delete ${label}? You can undo this until you close the document.`, 'Delete'))) return;
+  await removePages(indices);
+}
+
+/** Delete the pages typed as a range, such as 2-5, 8. */
+async function deleteRange() {
+  if (!app.doc) return;
+  if (app.doc.locked) { lockedNotice(); return; }
+  const n = app.doc.pdf.numPages;
+  if (n < 2) { toast('A document needs at least one page.', { error: true }); return; }
+  const v = await formDialog({
+    title: 'Delete a range of pages',
+    fields: [
+      { name: 'pages', label: `Pages to delete (1 to ${n}), for example 2-5, 8`, value: ops.formatRanges(targetPages()) },
+      { type: 'info', text: 'You can undo this until you close the document.' },
+    ],
+    okLabel: 'Delete',
+    validate: (x) => {
+      const pages = ops.parseRanges(x.pages, n);
+      if (!pages) return `Enter page numbers between 1 and ${n}, such as 2-5, 8.`;
+      return pages.length >= n ? 'A document needs at least one page. Leave at least one page out.' : null;
+    },
+  });
+  if (!v) return;
+  const indices = ops.parseRanges(v.pages, n);
+  if (await removePages(indices)) toast(indices.length === 1 ? `Deleted page ${indices[0] + 1}.` : `Deleted ${indices.length} pages (${ops.formatRanges(indices)}).`);
+}
+
+async function removePages(indices) {
+  const n = app.doc.pdf.numPages;
   const order = [];
   for (let i = 0; i < n; i++) if (!indices.includes(i)) order.push(i);
   const objs = app.doc.objs;
   const ok = await structural('Deleting pages…', async (bytes, pw) => ({ bytes: await ops.reorderPages(bytes, pw, order), objs: order.map((i) => objs[i]) }));
   if (ok) { app.selPages = new Set(); markCurrentThumb(); }
+  return ok;
 }
 
 async function insertAt(at, make, text) {
@@ -1273,12 +1355,16 @@ const pageMenuItems = () => {
   return [
     { label: `Rotate ${which} left`, fn: () => rotatePages(-90) },
     { label: `Rotate ${which} right`, fn: () => rotatePages(90) },
-    { label: `Delete ${which}`, fn: deletePages },
+    '-',
+    { label: `Delete ${which}`, id: 'delete-pages', fn: deletePages },
+    { label: 'Delete a range of pages…', id: 'delete-range', fn: deleteRange },
     '-',
     { label: 'Insert pages from a file…', fn: insertFromFiles },
     { label: 'Insert a blank page', fn: insertBlank },
-    { label: `Extract ${which} to a new PDF…`, fn: () => app.actions['extract-pages']() },
-    { label: 'Split the document…', fn: () => app.actions.split() },
+    '-',
+    { label: `Extract ${which} to a new PDF…`, id: 'extract-selected', fn: () => app.actions['extract-selected']() },
+    { label: 'Extract a range of pages…', id: 'extract-pages', fn: () => app.actions['extract-pages']() },
+    { label: 'Split the document…', id: 'split', fn: () => app.actions.split() },
     '-',
     { label: 'Select all pages', fn: () => { app.selPages = new Set(Array.from({ length: app.doc.pdf.numPages }, (_, i) => i)); if ($('sidebar').hidden) toggleSidebar(true); markCurrentThumb(); } },
   ];
@@ -1386,10 +1472,14 @@ app.updateStatus = updateStatus;
 function applyTheme(theme) {
   if (theme) store.set('theme', theme);
   const t = store.get('theme', 'system');
+  // The desktop window is told the theme too, so the system's own parts of it match what is shown.
+  if (native && native.setTheme) native.setTheme(t).catch(() => {});
   const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
+// a theme chosen in another window of the app applies here as well
+window.addEventListener('storage', (e) => { if (e.key === 'insys.pdf.theme') applyTheme(); });
 
 // ---- actions --------------------------------------------------------------------------------------------
 async function openDialog() {
@@ -1426,7 +1516,7 @@ Object.assign(app.actions, {
   'toggle-sidebar': () => toggleSidebar(),
   'theme-system': () => applyTheme('system'), 'theme-light': () => applyTheme('light'), 'theme-dark': () => applyTheme('dark'),
   'rotate-left': () => rotatePages(-90), 'rotate-right': () => rotatePages(90),
-  'delete-pages': deletePages, 'insert-file': insertFromFiles, 'insert-blank': insertBlank,
+  'delete-pages': deletePages, 'delete-range': deleteRange, 'insert-file': insertFromFiles, 'insert-blank': insertBlank,
   'delete-selected': deleteSelected,
 });
 const DOC_FREE = new Set(['open', 'images-to-pdf', 'about', 'theme-system', 'theme-light', 'theme-dark', 'toggle-sidebar', 'close-tab', 'save-and-close', 'review-and-close']);
@@ -1543,6 +1633,7 @@ window.addEventListener('beforeunload', (e) => { if (!native && app.docs.some((d
 // ---- start ---------------------------------------------------------------------------------------------------
 installFeatures(app, { overlay, viewer, structural, buildOutput, commit, stem, lockedNotice, openFile, setTool, refresh });
 applyIcons();
+wireRail();
 wireProps();
 wireTabs();
 // Fonts arrive after the window is up (the included ones are files, the computer's own come from a query):

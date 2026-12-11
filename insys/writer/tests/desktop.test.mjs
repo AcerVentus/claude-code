@@ -105,7 +105,7 @@ test('the desktop app starts on its first screen, sandboxed, and reports its ver
   assert.equal(await state(() => window.insys.app.version), version);
   assert.equal(await state(() => typeof window.require), 'undefined', 'the page has no access to Node');
   assert.equal(await state(() => typeof window.process), 'undefined');
-  assert.deepEqual(await state(() => Object.keys(window.insysNative).sort()), ['cancelClose', 'clearRecovery', 'closeNow', 'onMenu', 'onOpenFile', 'openDialog', 'openExternal', 'openPath', 'pathOf', 'print', 'ready', 'recent', 'saveDialog', 'savePdf', 'saveRecovery', 'setSpellLanguage', 'setState', 'writeFile']);
+  assert.deepEqual(await state(() => Object.keys(window.insysNative).sort()), ['cancelClose', 'clearRecovery', 'closeNow', 'onMenu', 'onOpenFile', 'openDialog', 'openExternal', 'openPath', 'pathOf', 'print', 'ready', 'recent', 'saveDialog', 'savePdf', 'saveRecovery', 'setSpellLanguage', 'setState', 'setTheme', 'writeFile']);
   const prefs = await app.evaluate(({ BrowserWindow }) => { const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(); return { sandbox: p.sandbox, contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration }; });
   assert.deepEqual(prefs, { sandbox: true, contextIsolation: true, nodeIntegration: false });
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()), 'InSys Writer');
@@ -126,6 +126,8 @@ test('the menu bar has the usual menus, and its entries work the window', opts, 
   await menuClick(['Review', 'Track Changes']);
   await page.waitForFunction(() => document.getElementById('stTrack').textContent === 'Track changes: on');
   await menuClick(['Review', 'Track Changes']);
+  // the menu entry reaches the page a moment later: wait for it, or it lands after the key below and undoes it
+  await page.waitForFunction(() => document.getElementById('stTrack').textContent === 'Track changes: off');
   // one key press acts once, although the window and the menu both know the key
   await page.keyboard.press(`${mod}+b`); await page.keyboard.type(' bold');
   await page.keyboard.press(`${mod}+b`); await page.keyboard.type(' plain');
@@ -194,6 +196,71 @@ test('a PDF is exported with the pages of the document', opts, async () => {
   const count = (bytes.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
   assert.equal(count, 1, 'a one-page letter makes a one-page PDF');
   assert.match(bytes.toString('latin1'), /\/MediaBox\s*\[\s*0 0 612 792\s*\]/, 'on US Letter paper');
+});
+
+test('a PDF of a range of pages holds those pages only', opts, async () => {
+  // a document of four pages, each with its own word
+  await state(() => window.insys.act('new'));
+  await settle();
+  await state(() => { const ed = window.insys.mainEd(); ed.focus(); });
+  for (const [i, word] of ['Alpha', 'Bravo', 'Charlie', 'Delta'].entries()) {
+    if (i) await page.keyboard.press(`${mod}+Enter`);
+    await page.keyboard.type(`${word} page`);
+  }
+  await settle();
+  assert.equal(await state(() => window.insys.mainEd().layout.total), 4);
+  const pdf = path.join(tmp, 'Range.pdf');
+  await answerDialog('save', pdf);
+  await menuClick(['File', 'Export', 'PDF of a Range of Pages…']);
+  await page.waitForSelector('#dialogs .dlg [name="pages"]');
+  assert.equal(await page.inputValue('#dialogs .dlg [name="pages"]'), '4', 'the page the cursor is on is offered');
+  await page.fill('#dialogs .dlg [name="pages"]', '2, 4');
+  await page.click('#dialogs .backdrop:last-child .dlg button.primary');
+  await page.waitForFunction(() => !document.querySelector('#dialogs .dlg'));
+  await page.waitForFunction(() => document.getElementById('busy').hidden, null, { timeout: 60000 });
+  for (let i = 0; i < 100 && !fs.existsSync(pdf); i++) await new Promise((r) => setTimeout(r, 100));
+  const bytes = fs.readFileSync(pdf);
+  assert.equal(bytes.subarray(0, 5).toString('latin1'), '%PDF-');
+  const count = (bytes.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+  assert.equal(count, 2, 'pages 2 and 4 of four make a PDF of two pages');
+  const read = spawnSync('pdftotext', ['-layout', pdf, '-'], { encoding: 'utf8' });
+  if (read.status === 0) {
+    assert.match(read.stdout, /Bravo page[\s\S]*Delta page/, 'the second and the fourth page, in that order');
+    assert.doesNotMatch(read.stdout, /Alpha|Charlie/);
+  }
+  assert.equal(await state(() => window.insys.mainEd().layout.total), 4, 'the document is not changed');
+  // leave things as the tests after this one expect: this document closed without a question
+  await state(async () => { const d = window.insys.app.doc; d.dirty = false; await window.insys.docs.closeDoc(d); });
+  await drawn();
+});
+
+test('the theme chosen in the app is also the theme of the window itself, and no dark line can show under the menu bar', opts, async () => {
+  const source = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  const usesDark = () => app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+  // On Windows a hair of the window can show between the menu bar and the page: it has the colour of the row of tabs.
+  const behind = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase());
+  const tabRow = () => page.evaluate(() => {
+    const [r, g, b] = getComputedStyle(document.querySelector('#doctabs')).backgroundColor.match(/\d+/g).map(Number);
+    return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  });
+  // The test driver pins the page to a light colour scheme unless told to leave it to the window.
+  await page.emulateMedia({ colorScheme: null });
+  await state(() => window.insys.act('theme-dark'));
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await page.waitForTimeout(200);
+  assert.equal(await source(), 'dark');
+  assert.equal(await usesDark(), true);
+  assert.equal(await behind(), await tabRow(), 'in the dark theme the window behind the page has the colour of the row of tabs');
+  await state(() => window.insys.act('theme-light'));
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.waitForTimeout(200);
+  assert.equal(await source(), 'light');
+  assert.equal(await usesDark(), false);
+  assert.equal(await behind(), await tabRow(), 'in the light theme the window behind the page has the colour of the row of tabs');
+  assert.equal(await behind(), '#f4f4f1');
+  await state(() => window.insys.act('theme-system'));
+  await page.waitForTimeout(100);
+  assert.equal(await source(), 'system');
 });
 
 test('the right-click menu offers what fits the place', opts, async () => {

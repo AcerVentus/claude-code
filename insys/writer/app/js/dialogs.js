@@ -8,7 +8,7 @@ import { fitImage } from './editor/view.js';
 import { PAGE_SIZES, MARGIN_PRESETS, pageSizeName, THEMES, applyTheme, effectivePara, resolveStyle, newStyleId, defaultStyles, TABLE_LOOK, headingLevel, round2 } from './core/model.js';
 import { DATE_PICTURES, TIME_PICTURES, formatDate } from './core/fields.js';
 import { NUMBER_FORMATS } from './core/numbering.js';
-import { pickFiles } from './platform.js';
+import { pickFiles, native } from './platform.js';
 import { TEMPLATES } from './templates.js';
 import { openFontPicker } from './fontpicker.js';
 
@@ -703,6 +703,8 @@ export async function optionsDialog() {
 }
 export function applyWindowTheme() {
   const t = app.settings.theme;
+  // The desktop window is told the theme too, so the system's own parts of it match what is shown.
+  if (native && native.setTheme) native.setTheme(t).catch(() => {});
   const dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 }

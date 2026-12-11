@@ -12,6 +12,7 @@ import { hasEffects } from './core/effects.js';
 import { Bitmap } from './core/pixels.js';
 import { toHex } from './core/color.js';
 import { drawHistogram, openAdjustLayerPanel } from './dialogs.js';
+import { keepOneRow } from '../vendor/suite/overflow.js';
 
 const $ = (id) => document.getElementById(id);
 const mac = () => app.platform === 'darwin';
@@ -85,6 +86,7 @@ const OPTIONS = {
   zoom: { buttons: [['zoom-fit', 'Fit the window'], ['zoom-100', 'Actual size'], ['zoom-in', 'Zoom in'], ['zoom-out', 'Zoom out']] },
   transform: { note: 'Drag the box on the picture.', buttons: [['transform-apply', 'Apply', true], ['tool-cancel', 'Cancel']] },
 };
+let optionsRow = null;
 export function renderToolOptions() {
   const box = $('toolOptions'), spec = OPTIONS[app.tool] || {}, o = app.opts[spec.group || app.tool] || {};
   const kids = [h('b', { class: 'toolname' }, tools[app.tool].label)];
@@ -112,7 +114,9 @@ export function renderToolOptions() {
   if (spec.note) kids.push(h('span', { class: 'opt note' }, spec.note));
   if (app.tool === 'clone' || app.tool === 'heal') kids.push(h('span', { class: 'opt note' }, `${mac() ? 'Option' : 'Alt'}-click sets where to copy from.`));
   for (const b of spec.buttons || []) kids.push(h('button', { class: `optbtn${b[2] ? ' primary' : ''}`, dataset: { action: b[0] } }, b[1]));
-  box.replaceChildren(...kids);
+  // the row is one row: the options a narrow window cannot show go under "More options" at its end
+  if (!optionsRow) optionsRow = keepOneRow(box, { more: $('optionsMore'), sep: '.none' });
+  optionsRow.set(kids);
 }
 export function renderColors() {
   $('fgColor').style.background = toHex(app.fg); $('bgColor').style.background = toHex(app.bg);

@@ -374,56 +374,91 @@ export function installFeatures(app, { overlay, viewer, structural, buildOutput,
   };
 
   // ---- pages to new files ------------------------------------------------------------------------------
-  A['extract-pages'] = async () => {
+  /** Save the given pages (zero-based, in order) as a new PDF, with the edits made to them. */
+  async function extractTo(order) {
     const d = app.doc;
-    const n = d.pdf.numPages;
-    const v = await formDialog({
-      title: 'Extract pages to a new PDF',
-      fields: [{ name: 'pages', label: `Pages to extract (1 to ${n}), for example 1-3, 5`, value: ops.formatRanges(app.targetPages()) }],
-      okLabel: 'Extract…',
-      validate: (x) => (ops.parseRanges(x.pages, n) ? null : `Enter page numbers between 1 and ${n}, such as 1-3, 5.`),
-    });
-    if (!v) return;
-    const order = ops.parseRanges(v.pages, n);
     let out = null;
     await busy('Extracting pages…', async () => {
       const full = await buildOutput({ security: null });
       out = await ops.reorderPages(full, null, order);
       if (d.security) out = await ops.protect(out, d.security);
     });
-    const res = await saveFile({ data: out, defaultName: `${stem()}-pages-${v.pages.replace(/[^\d-]+/g, '_')}.pdf`, kind: 'pdf', title: 'Save the extracted pages' });
+    const name = `${stem()}-pages-${ops.formatRanges(order).replace(/[^\d-]+/g, '_')}.pdf`;
+    const res = await saveFile({ data: out, defaultName: name, kind: 'pdf', title: 'Save the extracted pages' });
     if (res) toast(`Saved ${order.length === 1 ? '1 page' : `${order.length} pages`} to a new PDF.`, native && res.path ? { action: { label: 'Show in folder', fn: () => native.showInFolder(res.path) } } : {});
+  }
+
+  /** The page on screen, or the pages picked in the thumbnails, straight to a new PDF. */
+  A['extract-selected'] = () => extractTo(app.targetPages());
+
+  /** Pages typed as a range, such as 1-3, 5. */
+  A['extract-pages'] = async () => {
+    const n = app.doc.pdf.numPages;
+    const v = await formDialog({
+      title: 'Extract a range of pages to a new PDF',
+      fields: [
+        { name: 'pages', label: `Pages to extract (1 to ${n}), for example 1-3, 5`, value: ops.formatRanges(app.targetPages()) },
+        { type: 'info', text: 'The open document is not changed.' },
+      ],
+      okLabel: 'Extract…',
+      validate: (x) => (ops.parseRanges(x.pages, n) ? null : `Enter page numbers between 1 and ${n}, such as 1-3, 5.`),
+    });
+    if (!v) return;
+    await extractTo(ops.parseRanges(v.pages, n));
   };
 
   A.split = async () => {
     const d = app.doc;
     const n = d.pdf.numPages;
     if (n < 2) { toast('This document has only one page.'); return; }
+    const half = Math.ceil(n / 2);
     const v = await formDialog({
       title: 'Split the document',
       fields: [
         { type: 'info', text: `This saves the ${n} pages as several smaller PDFs in a folder you choose. The open document is not changed.` },
-        { name: 'size', label: 'Pages in each file', type: 'number', value: 1, min: 1, max: n - 1 },
+        { name: 'mode', type: 'radio', value: 'size', options: [
+          { value: 'size', label: 'The same number of pages in each file', desc: 'For example every page on its own, or every 10 pages.' },
+          { value: 'ranges', label: 'At the page ranges I give', desc: 'Each range becomes one file. Pages you leave out are not saved.' },
+        ] },
+        { name: 'size', label: 'Pages in each file', type: 'number', value: 1, min: 1, max: n - 1, show: (x) => x.mode === 'size' },
+        { name: 'ranges', label: `Page ranges (1 to ${n}), one file each, for example 1-${half}, ${half + 1}-${n}`, value: `1-${half}, ${half + 1}-${n}`, show: (x) => x.mode === 'ranges' },
       ],
       okLabel: 'Split…',
-      validate: (x) => (!(x.size >= 1 && x.size < n) ? `Enter a number from 1 to ${n - 1}.` : null),
+      validate: (x) => {
+        if (x.mode === 'ranges') return ops.parseGroups(x.ranges, n) ? null : `Enter page ranges between 1 and ${n} with commas between them, such as 1-${half}, ${half + 1}-${n}.`;
+        return !(x.size >= 1 && x.size < n) ? `Enter a number from 1 to ${n - 1}.` : null;
+      },
     });
     if (!v) return;
-    const size = Math.floor(v.size);
-    const groups = [];
-    for (let i = 0; i < n; i += size) groups.push(Array.from({ length: Math.min(size, n - i) }, (_, k) => i + k));
+    let groups = [];
+    let names = [];
+    if (v.mode === 'ranges') {
+      groups = ops.parseGroups(v.ranges, n);
+      // each file is named after its pages; the same range asked for twice gets a number after it
+      const seen = new Map();
+      names = groups.map((g) => {
+        const base = `${stem()}-pages-${ops.formatRanges(g).replace(/[^\d-]+/g, '_')}`;
+        const k = (seen.get(base) || 0) + 1;
+        seen.set(base, k);
+        return `${base}${k > 1 ? `-${k}` : ''}.pdf`;
+      });
+    } else {
+      const size = Math.floor(v.size);
+      for (let i = 0; i < n; i += size) groups.push(Array.from({ length: Math.min(size, n - i) }, (_, k) => i + k));
+      const width = String(groups.length).length;
+      names = groups.map((_, i) => `${stem()}-part${String(i + 1).padStart(width, '0')}.pdf`);
+    }
     let files = [];
     await busy('Splitting…', async () => {
       const full = await buildOutput({ security: null });
       const parts = await ops.splitDoc(full, null, groups);
-      const width = String(groups.length).length;
       for (let i = 0; i < parts.length; i++) {
         const data = d.security ? await ops.protect(parts[i], d.security) : parts[i];
-        files.push({ name: `${stem()}-part${String(i + 1).padStart(width, '0')}.pdf`, data });
+        files.push({ name: names[i], data });
       }
     });
     const res = await saveMany(files, { title: 'Choose a folder for the split files' });
-    if (res) toast(`Saved ${files.length} files.`, native && res.first ? { action: { label: 'Show in folder', fn: () => native.showInFolder(res.first) } } : {});
+    if (res) toast(files.length === 1 ? 'Saved 1 file.' : `Saved ${files.length} files.`, native && res.first ? { action: { label: 'Show in folder', fn: () => native.showInFolder(res.first) } } : {});
   };
 
   A['images-to-pdf'] = async () => {

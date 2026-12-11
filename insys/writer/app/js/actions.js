@@ -137,6 +137,7 @@ export const ACTIONS = {
   'save-as': needDoc(() => docs.saveDoc(app.doc, { as: true })),
   'save-template': needDoc(() => docs.saveDoc(app.doc, { template: true })),
   'export-pdf': needDoc(() => docs.printDoc({ pdf: true })),
+  'export-pdf-pages': needDoc(() => docs.exportPdfPages()),
   'export-html': needDoc(() => docs.exportAs('html')),
   'export-md': needDoc(() => docs.exportAs('md')),
   'export-txt': needDoc(() => docs.exportAs('txt')),

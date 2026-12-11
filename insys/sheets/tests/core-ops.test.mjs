@@ -6,6 +6,7 @@ import { formatValue, changeDecimals, editText } from '../app/js/core/numfmt.js'
 import { parseInput } from '../app/js/core/values.js';
 import { shiftFormula, cycleAbsolute } from '../app/js/core/formula.js';
 import { book, type, val, fx, rng, grid, column } from './helpers-core.mjs';
+import { parseRanges, parseGroups, formatRanges, toBlocks } from '../app/vendor/suite/ranges.js';
 
 test('typing: numbers, dates, percentages, text and formulas', () => {
   const wb = book({ A1: '12', A2: '1,234.5', A3: '25%', A4: '2024-02-29', A5: '3/15/2024', A6: '6:30 PM', A7: "'007", A8: 'hello', A9: 'TRUE', A10: '=A1*2', A11: '$1,200', A12: '1e3', A13: '-5', A14: '(5)', A15: '1/2' });
@@ -324,4 +325,42 @@ test('wrong formulas are refused with a reason, and the cell keeps what it had',
   wb.transact('t', () => { res = wb.enter(wb.sheet, 0, 0, '=NOPE(1)'); });
   assert.equal(res.ok, true);
   assert.equal(val(wb, 'A1'), '#NAME?');
+});
+
+test('ranges as people type them: 2-5, 8 (the suite\'s shared reader)', () => {
+  const R = (t, n = 10) => parseRanges(t, n);
+  assert.deepEqual(R('2-5, 8'), [1, 2, 3, 4, 7]);
+  assert.deepEqual(R('8, 2-3, 3, 2'), [1, 2, 7], 'sorted, each number once');
+  assert.deepEqual(R('1 - 3'), [0, 1, 2]);
+  assert.deepEqual(R('1\u20133; 5 to 6'), [0, 1, 2, 4, 5]);
+  assert.deepEqual(R('2:4'), [1, 2, 3], 'the colon of a spreadsheet range is understood');
+  assert.deepEqual(R('9-'), [8, 9]);
+  assert.deepEqual(R('-2'), [0, 1]);
+  for (const bad of ['', ' ', '0', '11', '5-2', 'x', '1-2-3', '-', '2,,x']) assert.equal(R(bad), null, `"${bad}" is not a range`);
+  assert.deepEqual(parseGroups('1-3, 3-4, 9', 10), [[0, 1, 2], [2, 3], [8]]);
+  assert.equal(parseGroups('1-30', 10), null);
+  assert.equal(formatRanges([0, 1, 2, 4, 7, 8]), '1-3, 5, 8-9');
+  assert.deepEqual(toBlocks([0, 1, 2, 4, 7, 8]), [[0, 2], [4, 4], [7, 8]]);
+  assert.deepEqual(toBlocks([]), []);
+});
+
+test('several blocks of rows or columns are deleted as one step', () => {
+  const wb = book({ A1: 'r1', A2: 'r2', A3: 'r3', A4: 'r4', A5: 'r5', A6: 'r6', B1: '=A6', C1: 'c', D1: 'd', E1: '=SUM(C1:D1)&A1' });
+  const steps = wb.undoStack.length;
+  ops.deleteBlocks(wb, wb.sheet, 'rows', [[1, 2], [4, 4]]);
+  assert.deepEqual(column(wb, 'A1:A6'), ['r1', 'r4', 'r6', null, null, null]);
+  assert.equal(fx(wb, 'B1'), 'A3', 'a formula follows the cell it points at');
+  assert.equal(wb.undoStack.length, steps + 1, 'one step to undo');
+  assert.equal(wb.undoStack[wb.undoStack.length - 1].label, 'Delete rows');
+  wb.undo();
+  assert.deepEqual(column(wb, 'A1:A6'), ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']);
+  assert.equal(fx(wb, 'B1'), 'A6');
+  // the order the blocks are given in does not matter
+  ops.deleteBlocks(wb, wb.sheet, 'cols', [[3, 3], [0, 1]]);
+  assert.equal(val(wb, 'A1'), 'c');
+  assert.equal(val(wb, 'B1'), '#REF!');
+  wb.undo();
+  assert.equal(val(wb, 'E1'), '0r1');
+  ops.deleteBlocks(wb, wb.sheet, 'rows', [[5, 5]]);
+  assert.equal(wb.undoStack[wb.undoStack.length - 1].label, 'Delete row');
 });

@@ -14,6 +14,7 @@ import { avatar, fmtDate } from './widgets.js';
 import { renderDetail } from './detail.js';
 import * as dialogs from './dialogs.js';
 import { openPalette } from './palette.js';
+import { keepOneRow } from '../vendor/suite/overflow.js';
 import { overview } from './views/overview.js';
 import { list } from './views/list.js';
 import { board } from './views/board.js';
@@ -30,6 +31,8 @@ const LOCAL_KEY = 'insys-tracker-workspace';
 // ---- theme ---------------------------------------------------------------------
 const dark = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme() {
+  // The desktop window is told the theme too, so the system's own parts of it match what is shown.
+  if (native && native.setTheme) native.setTheme(app.prefs.theme).catch(() => {});
   const t = app.prefs.theme === 'system' ? (dark.matches ? 'dark' : 'light') : app.prefs.theme;
   document.documentElement.dataset.theme = t;
 }
@@ -193,23 +196,29 @@ function renderSidebar() {
   ));
 }
 
+let optsRow = null;
 function renderToolbar(view) {
   $('viewtools').replaceChildren(...VIEWS.map((v) => h('button', {
     class: `tool${v.id === view.id ? ' active' : ''}`, title: v.hint, dataset: { view: v.id }, onclick: () => app.setView(v.id),
   }, iconEl(v.icon), h('span', {}, v.name))));
-  const opts = $('viewopts');
+  // The options are built aside and then handed to the row, which keeps them on one line: the ones a narrow
+  // window cannot show go under "More options" at its end. The name of the place and the filter box always stay.
+  if (!optsRow) optsRow = keepOneRow($('viewopts'), { more: $('optsMore'), keep: 2 });
+  const opts = document.createElement('div');
   const keep = document.activeElement && document.activeElement.id === 'filterBox';
   const sel = keep ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
-  opts.replaceChildren(h('b', { class: 'scope-title', id: 'scopeTitle' }, scopeTitle()));
+  opts.append(h('b', { class: 'scope-title', id: 'scopeTitle' }, scopeTitle()));
+  let box = null;
   if (view.filterable !== false) {
     let timer;
-    const box = h('input', { type: 'search', id: 'filterBox', placeholder: 'Filter: words, @person, #label, due:week, is:overdue', value: app.filterText, title: 'Filter the tasks shown (F)',
+    box = h('input', { type: 'search', id: 'filterBox', placeholder: 'Filter: words, @person, #label, due:week, is:overdue', value: app.filterText, title: 'Filter the tasks shown (F)',
       oninput: () => { clearTimeout(timer); timer = setTimeout(() => { app.filterText = box.value; app.render(); }, 180); } });
     opts.append(box);
     if (app.filterText) opts.append(h('button', { class: 'tb', title: 'Keep this filter in the side panel', dataset: { action: 'save-filter' }, onclick: () => dialogs.saveFilter() }, 'Save filter'));
-    if (keep) { box.focus(); box.setSelectionRange(sel[0], sel[1]); }
   }
   if (view.options) view.options(opts);
+  optsRow.set([...opts.children]);
+  if (keep && box) { box.focus(); box.setSelectionRange(sel[0], sel[1]); }
 }
 
 function renderStatus(view) {
