@@ -1,6 +1,6 @@
 # InSys PDF Editor
 
-Version 1.2. A PDF viewer and editor for Mac and Windows, part of the InSys
+Version 1.4. A PDF viewer and editor for Mac and Windows, part of the InSys
 suite. It runs entirely on your own computer: files are never uploaded, and the
 app makes no network requests.
 
@@ -11,6 +11,19 @@ app makes no network requests.
 **View.** Continuous scrolling, zoom and fit, page thumbnails, bookmarks, text
 search, text selection and copy, light and dark themes, printing,
 password-protected files, fillable forms.
+
+**Room for the page.** The tools stand in a slim column at the left edge and
+name themselves when pointed at; the options for the tool in use float at the
+foot of the page and are hidden while you read. Above the document there are
+only the tabs and one bar. The tool column is always one column wide: on a
+short window its buttons get smaller, and if they still do not fit, the last
+ones move under a More tools button. A warning about the document (signed,
+locked by its author) shows under the bar and can be dismissed with its x.
+
+**Pointers you can see.** Over the page the app draws its own pointers (the
+text bar, the hands, the crosshair, move and resize): dark with a white edge,
+so they show on white paper, on dark pages and on pictures alike, whatever
+theme the computer is in.
 
 **Tabs.** Every PDF you open gets a tab along the top of the window, so
 several files stay open side by side and one click switches between them. Each
@@ -31,9 +44,12 @@ existing text (the old words are covered and your new words are written in
 their place). Whiteout. Redaction in any colour that really removes what is
 under it. Move, resize, restyle, copy, paste, undo and redo.
 
-**Pages.** Reorder by dragging thumbnails, rotate, delete, insert blank pages,
-insert other PDFs or pictures, extract pages, split into several files, combine
-pictures into a PDF.
+**Pages.** Reorder by dragging thumbnails, rotate, insert blank pages, insert
+other PDFs or pictures, combine pictures into a PDF. Delete or extract the page
+on screen (or the pages picked in the thumbnails), or type a range such as
+`2-5, 8` to delete or extract many pages in one go. Split a document into files
+of the same number of pages, or at the ranges you give (`1-3, 4-10, 11-`), one
+file for each range.
 
 **Sign.** Draw, type or import a signature and place it on the page. Sign with
 a certificate (a `.p12` or `.pfx` digital ID) so that others can check the file
@@ -111,7 +127,7 @@ passwords and signatures back. `tests/desktop.test.mjs` starts the real
 desktop app, opens a file, edits it, saves through the menu and checks the
 file on disk.
 
-## Known limits in 1.2
+## Known limits in 1.4
 
 - **Edits become part of the page.** After saving, added text, shapes and
   pictures cannot be picked up and moved again (comments can). Undo works until

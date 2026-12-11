@@ -82,8 +82,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 /* ---- window layout ---------------------------------------------------------------
    top    document tabs (apps that keep several documents open; hidden while none is)
           app bar (identity, file actions, navigation, menus)
-          tool strip (tools on the left, options for the current tool on the right)
-   middle side panel (tabs) | stage (the document or main content)
+   middle tool rail (tools, one slim column) | side panel (tabs) | stage (the document or main content)
+          options for the tool in use float at the foot of the stage, only while there are any
    bottom status bar (what is happening on the left, facts on the right)            */
 .ix-top { background: var(--raised); border-bottom: 1px solid var(--line); flex: none; z-index: 20; }
 .ix-bar { display: flex; align-items: center; gap: 2px; padding: 0 8px; height: var(--bar-h); overflow-x: auto; scrollbar-width: none; }
@@ -122,12 +122,52 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .ix-doctab.drop-before::after { left: -2px; }
 .ix-doctab.drop-after::after { right: -2px; }
 @media (prefers-reduced-motion: reduce) { .ix-doctab, .ix-doctab .x { transition: none; } }
+/* Tool rail: the app's tools as icons in a slim column at the left edge, so that they take no
+   height from the document. Each button names itself beside the rail when pointed at (.ix-tip).
+   A line marks where a group of tools starts. The rail is always one column and never grows
+   wider: when the window is too short the app adds .tight (smaller buttons), and if that is
+   not enough it moves the last tools under a "More tools" button (see fitRail in InSys PDF
+   Editor). */
+.ix-rail {
+  flex: none; display: grid; grid-template-columns: 34px; grid-auto-rows: max-content; align-content: start;
+  gap: 2px; padding: 5px; background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none;
+}
+.ix-rail::-webkit-scrollbar { display: none; }
+.ix-rail .tool { width: 34px; height: 34px; min-width: 0; padding: 0; justify-content: center; }
+.ix-rail .tool > span { display: none; }
+.ix-rail .tool svg { width: 20px; height: 20px; }
+.ix-rail .tool.grp { margin-top: 7px; position: relative; }
+.ix-rail.tight { gap: 1px; padding-top: 3px; padding-bottom: 3px; }
+.ix-rail.tight .tool { height: 28px; min-height: 0; }
+.ix-rail.tight .tool.grp { margin-top: 5px; }
+.ix-rail.tight .tool.grp::before { top: -4px; }
+.ix-rail .tool.grp::before { content: ""; position: absolute; left: 4px; right: 4px; top: -6px; height: 1px; background: var(--line-strong); pointer-events: none; }
+.ix-tip { position: fixed; z-index: 95; pointer-events: none; background: #222221; color: #fff; border-radius: var(--r-sm); padding: 5px 9px; font-size: 12px; white-space: nowrap; box-shadow: var(--shadow); }
+.ix-tip b { font-weight: 600; }
+.ix-tip span { opacity: .72; margin-left: 8px; }
+:root[data-theme="dark"] .ix-tip { background: #3a3a37; }
+/* Floating options: what can be set for the tool in use, in a small bar at the foot of the stage.
+   It lies over the stage instead of taking a row of the window, and the app hides it when the
+   tool has nothing to set. */
+.ix-float {
+  position: absolute; left: 12px; right: 12px; bottom: 22px; margin: 0 auto; width: fit-content; max-width: calc(100% - 24px); z-index: 14;
+  display: flex; align-items: center; gap: 6px; padding: 5px 9px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--shadow); white-space: nowrap; overflow-x: auto; scrollbar-width: none;
+}
+.ix-float::-webkit-scrollbar { display: none; }
 .ix-work { flex: 1 1 auto; display: flex; min-height: 0; }
 .ix-side { width: var(--side-w); flex: none; background: var(--raised); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .ix-stage { flex: 1 1 auto; position: relative; min-width: 0; background: var(--sunken); }
 .ix-status { height: var(--status-h); flex: none; display: flex; align-items: center; gap: 14px; padding: 0 10px; background: var(--surface); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
 .ix-status .grow { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
-.ix-notice { padding: 6px 12px; background: var(--warn-soft); color: var(--warn-ink); border-top: 1px solid var(--line); font-size: 12px; -webkit-user-select: text; user-select: text; }
+/* A message about the document, under the bars. It can always be dismissed with its x. */
+.ix-notice { display: flex; align-items: flex-start; gap: 10px; padding: 5px 6px 5px 12px; background: var(--warn-soft); color: var(--warn-ink); border-top: 1px solid var(--line); font-size: 12px; }
+.ix-notice > span { flex: 1 1 auto; min-width: 0; padding: 2px 0; -webkit-user-select: text; user-select: text; }
+.ix-notice .x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; cursor: pointer; transition: background-color var(--ease); }
+.ix-notice .x:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.ix-notice .x:active { background: color-mix(in srgb, currentColor 24%, transparent); }
+.ix-notice .x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ix-notice .x svg { width: 14px; height: 14px; pointer-events: none; }
 
 /* ---- controls --------------------------------------------------------------------- */
 .sep { width: 1px; height: 22px; background: var(--line); margin: 0 6px; flex: none; }

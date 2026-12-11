@@ -10,9 +10,12 @@ body:not(.has-doc) .needs-doc { display: none; }
 .pagebox { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 #pageNumber { width: 46px; text-align: right; }
 #pageCount { color: var(--muted); min-width: 34px; }
-/* The options stay pinned at the right end; on a narrow window the tools scroll underneath them. */
-#props { display: flex; align-items: center; gap: 6px; flex: none; position: sticky; right: -8px; z-index: 2; background: var(--surface); padding: 0 8px 0 10px; margin-right: -8px; align-self: stretch; }
-#props:has(.prop:not([hidden])) { box-shadow: -10px 0 10px -10px rgba(0, 0, 0, .18); }
+/* The options for the tool in use float at the foot of the stage (suite: .ix-float) and are not shown
+   at all while the tool has nothing to set, as when reading with Select or Hand. */
+#props:not(:has(.prop:not([hidden]))) { display: none; }
+body:not(.has-doc) #props { display: none; }
+/* room under the last page, so that it can always be scrolled clear of the options */
+body.has-doc .ix-toasts { bottom: calc(var(--status-h) + 78px); }
 .prop { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
 .prop select { color: var(--ink); }
 .swatches { gap: 3px; }
@@ -63,9 +66,9 @@ body:not(.has-doc) .needs-doc { display: none; }
 
 /* ---- stage ---- */
 #viewerContainer { position: absolute; inset: 0; overflow: auto; outline: none; }
-#viewerContainer.hand { cursor: grab; }
-#viewerContainer.hand.grabbing { cursor: grabbing; }
-.pdfViewer { padding: 6px 0 20px; }
+#viewerContainer.hand, #viewerContainer.hand * { cursor: var(--grab) !important; }
+#viewerContainer.hand.grabbing, #viewerContainer.hand.grabbing * { cursor: var(--grabbing) !important; }
+.pdfViewer { padding: 6px 0 76px; }
 .pdfViewer .page { box-shadow: var(--shadow); border: 0 !important; margin: 14px auto !important; }
 .pdfViewer .textLayer { -webkit-user-select: text; user-select: text; }
 #welcome { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; }
@@ -82,10 +85,17 @@ body.tabover #stage::after { content: "Drop to add as a tab here"; }
 #selbar button { border: 0; background: transparent; color: #fff; padding: 5px 9px; border-radius: var(--r-sm); cursor: pointer; font-size: 12px; }
 #selbar button:hover { background: #45443f; }
 
-/* The app draws its own pointers for drawing, moving and resizing. Each has a light edge, so it
-   stays visible on dark pictures and black boxes, and none of them depends on a pointer that the
-   system may or may not supply. If one fails to load, the system pointer named last is used. */
+/* The app draws its own pointers for everything that happens over the page: drawing, moving,
+   resizing, and also the text bar and the hands. Each is dark with a white edge, so it shows on
+   white paper, on dark pictures and on the dark area around the page alike. The system's own
+   text bar and hands cannot be relied on here: on a Mac they turn white whenever the window is
+   dark (dark theme, or the Mac set to dark), and a white pointer vanishes on a white page.
+   If one fails to load, the system pointer named last is used. */
 :root {
+  --ibeam: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M8.5 4c1.9 0 3.5.8 3.5 2v12c0 1.200-1.600 2-3.500 2M15.500 4c-1.900 0-3.500.800-3.500 2M12 18c0 1.200 1.600 2 3.500 2M10.300 12h3.400' fill='none' stroke='%23fff' stroke-width='3.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8.5 4c1.9 0 3.5.8 3.5 2v12c0 1.200-1.600 2-3.500 2M15.500 4c-1.900 0-3.500.800-3.500 2M12 18c0 1.200 1.600 2 3.500 2M10.300 12h3.400' fill='none' stroke='%23111' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, text;
+  --grab: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M8 12.500V6a1.500 1.500 0 0 1 3 0v-1a1.500 1.500 0 0 1 3 0v1a1.500 1.500 0 0 1 3 0v1.500a1.500 1.500 0 0 1 3 0V14c0 4.500-3 8-7.500 8-3.200 0-4.900-1.400-6.400-3.900L4 14.500a1.600 1.600 0 0 1 2.700-1.700z' fill='%23fff' stroke='%23fff' stroke-width='3.4' stroke-linejoin='round'/%3E%3Cpath d='M8 12.500V6a1.500 1.500 0 0 1 3 0v-1a1.500 1.500 0 0 1 3 0v1a1.500 1.500 0 0 1 3 0v1.500a1.500 1.500 0 0 1 3 0V14c0 4.500-3 8-7.500 8-3.200 0-4.900-1.400-6.400-3.900L4 14.500a1.600 1.600 0 0 1 2.700-1.700z' fill='%23fff' stroke='%23111' stroke-width='1.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M11 6v5.500M14 6v5.500M17 7.500V12' fill='none' stroke='%23111' stroke-width='1.200' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, grab;
+  --grabbing: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M8 12V9.500a1.500 1.500 0 0 1 3 0V9a1.500 1.500 0 0 1 3 0v.500a1.500 1.500 0 0 1 3 0v.800a1.500 1.500 0 0 1 3 0V14c0 4.500-3 8-7.500 8-3.200 0-5-1.400-6.200-3.800L5 15.500a1.600 1.600 0 0 1 3-1.300z' fill='%23fff' stroke='%23fff' stroke-width='3.4' stroke-linejoin='round'/%3E%3Cpath d='M8 12V9.500a1.500 1.500 0 0 1 3 0V9a1.500 1.500 0 0 1 3 0v.500a1.500 1.500 0 0 1 3 0v.800a1.500 1.500 0 0 1 3 0V14c0 4.500-3 8-7.500 8-3.200 0-5-1.400-6.200-3.800L5 15.500a1.600 1.600 0 0 1 3-1.300z' fill='%23fff' stroke='%23111' stroke-width='1.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M11 9.500V12M14 9.500V12M17 10.300V12.500' fill='none' stroke='%23111' stroke-width='1.200' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, grabbing;
+  --hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M8 13.500V4a1.500 1.500 0 0 1 3 0v6.200a1.500 1.500 0 0 1 3 0v.500a1.500 1.500 0 0 1 3 0v.800a1.500 1.500 0 0 1 3 0V15c0 4-3 7-7.500 7-3.200 0-4.900-1.400-6.400-3.900L4 15a1.600 1.600 0 0 1 2.700-1.700z' fill='%23fff' stroke='%23fff' stroke-width='3.4' stroke-linejoin='round'/%3E%3Cpath d='M8 13.500V4a1.500 1.500 0 0 1 3 0v6.200a1.500 1.500 0 0 1 3 0v.500a1.500 1.500 0 0 1 3 0v.800a1.500 1.500 0 0 1 3 0V15c0 4-3 7-7.500 7-3.200 0-4.900-1.400-6.400-3.900L4 15a1.600 1.600 0 0 1 2.700-1.700z' fill='%23fff' stroke='%23111' stroke-width='1.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M11 10.200V13M14 10.700V13M17 11.500V13.500' fill='none' stroke='%23111' stroke-width='1.200' stroke-linecap='round'/%3E%3C/svg%3E") 9 3, pointer;
   --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M12 2v7M12 15v7M2 12h7M15 12h7' fill='none' stroke='%23fff' stroke-width='3.6' stroke-linecap='round'/%3E%3Cpath d='M12 2v7M12 15v7M2 12h7M15 12h7' fill='none' stroke='%23111' stroke-width='1.4' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='1' fill='%23111' stroke='%23fff' stroke-width='.8'/%3E%3C/svg%3E") 12 12, crosshair;
   --move: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M12 1.500l3.500 3.500h-2.500v6h6V8.500l3.500 3.500-3.500 3.500V13h-6v6h2.500L12 22.500 8.500 19H11v-6H5v2.500L1.500 12 5 8.500V11h6V5H8.500z' fill='%23111' stroke='%23fff' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, move;
   --nwse: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M4 4h7.500L9 6.500l8.500 8.500 2.500-2.500V20h-7.500l2.500-2.500L6.500 9 4 11.500z' fill='%23111' stroke='%23fff' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") 12 12, nwse-resize;
@@ -96,13 +106,18 @@ body.tabover #stage::after { content: "Drop to add as a tab here"; }
 .objLayer { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: visible; }
 .objLayer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .objLayer .obj { pointer-events: auto; cursor: var(--move); }
-.objLayer .obj.markup { cursor: pointer; }
+.objLayer .obj.markup { cursor: var(--hand); }
 .objLayer .handle { pointer-events: auto; fill: #fff; stroke: #1f6feb; vector-effect: non-scaling-stroke; stroke-width: 1.5; }
 .objLayer .selbox { fill: none; stroke: #1f6feb; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; stroke-width: 1.2; pointer-events: none; }
 body[data-tool]:not([data-tool="select"]):not([data-tool="hand"]) .objLayer { pointer-events: auto; cursor: var(--cross); }
-body[data-tool="text"] .objLayer { cursor: text !important; }
+body[data-tool="text"] .objLayer { cursor: var(--ibeam) !important; }
 body[data-tool="edittext"] .objLayer, body[data-tool="highlight"] .objLayer, body[data-tool="underline"] .objLayer, body[data-tool="strikeout"] .objLayer { pointer-events: none !important; }
-body[data-tool="edittext"] .textLayer span:hover { outline: 1px dashed #1f6feb; cursor: text; background: rgba(31, 111, 235, .08); }
+body[data-tool="edittext"] .textLayer span:hover { outline: 1px dashed #1f6feb; background: rgba(31, 111, 235, .08); }
+/* text on the page, the box being typed in, and what a PDF's own links and form fields show */
+.pdfViewer .textLayer :is(span, br), .textEditor, .pdfViewer .annotationLayer :is(input[type="text"], input:not([type]), textarea) { cursor: var(--ibeam); }
+.pdfViewer .annotationLayer :is(a, .linkAnnotation > a, .buttonWidgetAnnotation > a, input[type="checkbox"], input[type="radio"], select, .popupTriggerArea) { cursor: var(--hand); }
+/* small white pages elsewhere in the window get the same hand */
+.thumb, .sigitem { cursor: var(--hand); }
 body[data-tool="hand"] .textLayer, body[data-tool="hand"] .annotationLayer { pointer-events: none; }
 body[data-tool]:not([data-tool="select"]):not([data-tool="hand"]):not([data-tool="edittext"]):not([data-tool="highlight"]):not([data-tool="underline"]):not([data-tool="strikeout"]) .objLayer .obj { cursor: var(--cross); }
 body.placing .objLayer { pointer-events: auto !important; cursor: copy !important; }

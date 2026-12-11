@@ -192,4 +192,117 @@ test('a document can be split into several files', async () => {
   assert.deepEqual(got.map((g) => markers(g.file)), [[1, 2], [3, 4], [5]]);
 });
 
+test('a range of pages can be deleted in one go, and undone', async () => {
+  await fresh();
+  await stamp();
+  await app(() => { window.insysApp.run('delete-range'); });
+  await s.page.waitForSelector('.dlg input[name="pages"]');
+  assert.equal(await s.page.inputValue('.dlg input[name="pages"]'), '1', 'it starts from the page on screen');
+  // not a page of this document
+  await s.page.fill('.dlg input[name="pages"]', '2-9');
+  await s.page.click('.dlg button.primary');
+  assert.match(await s.page.locator('.dlg .error').textContent(), /between 1 and 5/);
+  // every page: refused, a document needs one
+  await s.page.fill('.dlg input[name="pages"]', '1-5');
+  await s.page.click('.dlg button.primary');
+  assert.match(await s.page.locator('.dlg .error').textContent(), /at least one page/);
+  assert.equal(await app(() => window.insysApp.viewer.pagesCount), 5);
+  // a range and a single page, typed loosely
+  await s.page.fill('.dlg input[name="pages"]', '1 - 2, 4');
+  await s.page.click('.dlg button.primary');
+  await idle();
+  assert.equal(await app(() => window.insysApp.viewer.pagesCount), 2);
+  await s.page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => /Deleted 3 pages \(1-2, 4\)/.test(t.textContent)));
+  assert.equal((await objs(s.page, 0))[0].text, 'ON-PAGE-THREE', 'the text added to old page 3 is now on page 1');
+  const file = await save('pages-range-deleted.pdf');
+  assert.deepEqual(markers(file), [3, 5]);
+  for (const gone of ['UNIQUE-MARKER-001', 'UNIQUE-MARKER-002', 'UNIQUE-MARKER-004']) assert.equal(holds(file, gone), false, `${gone} is not left behind inside the file`);
+  // one undo brings all three back
+  await s.page.click('[data-action="undo"]'); await idle();
+  assert.deepEqual(markers(await save('pages-range-undeleted.pdf')), [1, 2, 3, 4, 5]);
+});
+
+test('the Pages menu offers the page on screen and a range, for deleting and for extracting', async () => {
+  await fresh();
+  await s.page.click('[data-menu="pagesMenu"]');
+  const labels = await s.page.locator('#menus .menu button').allTextContents();
+  for (const want of ['Delete page', 'Delete a range of pages…', 'Extract page to a new PDF…', 'Extract a range of pages…', 'Split the document…']) assert.ok(labels.includes(want), `${want} in ${JSON.stringify(labels)}`);
+  // "Extract page" saves the page on screen straight away, with no questions
+  await app(() => { window.insysApp.viewer.currentPageNumber = 4; });
+  const d = await download(() => s.page.click('#menus .menu button[data-id="extract-selected"]'));
+  assert.equal(d.name, 'basic-pages-4.pdf');
+  assert.deepEqual(markers(d.file), [4]);
+  // with pages picked in the thumbnails it is those pages
+  await s.page.locator('#thumbs .thumb').nth(1).click();
+  await s.page.locator('#thumbs .thumb').nth(2).click({ modifiers: ['Shift'] });
+  await s.page.click('[data-menu="pagesMenu"]');
+  assert.ok((await s.page.locator('#menus .menu button').allTextContents()).includes('Extract 2 pages to a new PDF…'));
+  const d2 = await download(() => s.page.click('#menus .menu button[data-id="extract-selected"]'));
+  assert.equal(d2.name, 'basic-pages-2-3.pdf');
+  assert.deepEqual(markers(d2.file), [2, 3]);
+  // and the range dialog starts from them
+  await s.page.click('[data-menu="pagesMenu"]');
+  await s.page.click('#menus .menu button[data-id="extract-pages"]');
+  await s.page.waitForSelector('.dlg input[name="pages"]');
+  assert.equal(await s.page.inputValue('.dlg input[name="pages"]'), '2-3');
+  await s.page.fill('.dlg input[name="pages"]', '4-');
+  const d3 = await download(() => s.page.click('.dlg button.primary'));
+  assert.equal(d3.name, 'basic-pages-4-5.pdf');
+  assert.deepEqual(markers(d3.file), [4, 5]);
+  assert.equal(await app(() => window.insysApp.viewer.pagesCount), 5, 'the open document is unchanged');
+});
+
+test('a document can be split at page ranges, one file for each range', async () => {
+  await fresh();
+  await stamp();
+  await app(() => { window.insysApp.run('split'); });
+  await s.page.waitForSelector('.dlg input[name="size"]');
+  // the range box is on view only once "at the page ranges I give" is chosen
+  assert.equal(await s.page.locator('.dlg input[name="ranges"]').isVisible(), false);
+  await s.page.check('.dlg input[name="mode"][value="ranges"]');
+  assert.equal(await s.page.locator('.dlg input[name="ranges"]').isVisible(), true);
+  assert.equal(await s.page.locator('.dlg input[name="size"]').isVisible(), false);
+  assert.equal(await s.page.inputValue('.dlg input[name="ranges"]'), '1-3, 4-5');
+  await s.page.fill('.dlg input[name="ranges"]', '1-2, 7');
+  await s.page.click('.dlg button.primary');
+  assert.match(await s.page.locator('.dlg .error').textContent(), /between 1 and 5/);
+  await s.page.fill('.dlg input[name="ranges"]', '1-2, 3, 4-');
+  const got = [];
+  const onDownload = async (d) => { got.push({ name: d.suggestedFilename(), file: writeOut(`dl-${d.suggestedFilename()}`, readFileSync(await d.path())) }); };
+  s.page.on('download', onDownload);
+  await s.page.click('.dlg button.primary');
+  await s.page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => /Saved 3 files/.test(t.textContent)));
+  await s.page.waitForTimeout(500);
+  s.page.off('download', onDownload);
+  got.sort((a, b) => a.name.localeCompare(b.name));
+  assert.deepEqual(got.map((g) => g.name), ['basic-pages-1-2.pdf', 'basic-pages-3.pdf', 'basic-pages-4-5.pdf']);
+  assert.deepEqual(got.map((g) => markers(g.file)), [[1, 2], [3], [4, 5]]);
+  assert.match(pdfText(got[1].file, 0), /ON-PAGE-THREE/, 'edits go with their page');
+  assert.equal(holds(got[1].file, 'UNIQUE-MARKER-001'), false, 'a file holds only its own pages');
+  assert.equal(await app(() => window.insysApp.viewer.pagesCount), 5, 'the open document is unchanged');
+});
+
+test('page ranges are understood however they are typed, and bad ones are refused', async () => {
+  const r = await app(async () => {
+    const ops = await import('./js/pdfops.js');
+    const R = (t, n = 10) => ops.parseRanges(t, n), G = (t, n = 10) => ops.parseGroups(t, n);
+    return {
+      plain: R('1-3, 5'), spaced: R('1 - 3 ,5'), dash: R('1–3; 5'), words: R('1 to 3, 5'), open: R('8-'), upTo: R('-2'), twice: R('2, 2, 1-2'),
+      bad: [R(''), R('0'), R('11'), R('5-3'), R('a'), R('1-2-3'), R('-')],
+      groups: G('1-3, 4-10'), overlap: G('1-2, 2-3'), order: G('5, 1'), badGroups: [G(''), G('1-3, 12'), G('x')],
+      back: ops.formatRanges([0, 1, 2, 4, 7, 8]),
+    };
+  });
+  for (const k of ['plain', 'spaced', 'dash', 'words']) assert.deepEqual(r[k], [0, 1, 2, 4], k);
+  assert.deepEqual(r.open, [7, 8, 9]);
+  assert.deepEqual(r.upTo, [0, 1]);
+  assert.deepEqual(r.twice, [0, 1]);
+  assert.deepEqual(r.bad, [null, null, null, null, null, null, null]);
+  assert.deepEqual(r.groups, [[0, 1, 2], [3, 4, 5, 6, 7, 8, 9]]);
+  assert.deepEqual(r.overlap, [[0, 1], [1, 2]]);
+  assert.deepEqual(r.order, [[4], [0]]);
+  assert.deepEqual(r.badGroups, [null, null, null]);
+  assert.equal(r.back, '1-3, 5, 8-9');
+});
+
 test('no unexpected errors were logged', () => { assert.deepEqual(s.errors.filter((e) => !/protected with a password/.test(e)), []); });
