@@ -715,7 +715,9 @@ export function updateAsScheduled(doc, date, ids = null) {
     if (r.finish <= status) { if (!t.actualStart) t.actualStart = iso(r.start); t.actualFinish = iso(r.finish); t.percent = 100; t.resume = null; count++; }
     else if (r.start < status) {
       const all = cal.work(r.start, r.finish), done = cal.work(r.start, status);
-      const p = all > 0 ? Math.min(99, Math.max(0, Math.round((done / all) * 100))) : 0;
+      // the exact share, not a whole percent: the part that is done then ends on the date itself, and the earned
+      // value of a plan that is followed to the letter equals its planned value
+      const p = all > 0 ? Math.min(99.99, Math.max(0, (done / all) * 100)) : 0;
       if (p > t.percent) { if (!t.actualStart) t.actualStart = iso(r.start); t.percent = p; count++; }
     }
   });

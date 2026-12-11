@@ -12,9 +12,10 @@ import { parseXml } from '../app/js/core/xml.js';
 import { parseProject, serialise } from '../app/js/core/model.js';
 import { outline } from '../app/js/core/outline.js';
 import * as ops from '../app/js/core/ops.js';
+import { parseMoment } from '../app/js/core/time.js';
 
 const skip = mpxjSkip();
-const NOW = new Date(2026, 2, 30, 9, 0);
+const NOW = parseMoment('2026-03-30T09:00'); // the current time is a moment, as the window gives it
 function sample(opts) {
   const { doc } = sampleProject('2026-03-09', opts);
   const sched = schedule(doc), fig = figures(doc, sched);
@@ -131,6 +132,15 @@ test('Primavera XER: written and read back gives the same dates for every task',
   assert.equal(back.tasks.find((t) => t.name === 'Final inspection').deadline, '2026-06-05T17:00');
   assert.equal(back.resources.length, doc.resources.length - 1, 'all but the cost resource');
   assert.equal(back.settings.statusDate, doc.settings.statusDate);
+});
+
+test('both writers stamp the file with the current time they are given', () => {
+  const { doc, sched, fig } = sample();
+  assert.match(toMspdi(doc, sched, fig, { now: NOW }), /<CurrentDate>2026-03-30T09:00:00<\/CurrentDate>/);
+  const head = (text) => text.split('\r\n')[0].split('\t');
+  assert.equal(head(toXer(doc, sched, fig, { now: NOW }).text)[2], '2026-03-30');
+  assert.equal(head(toXer(doc, sched, fig, { now: new Date(2026, 2, 30, 9, 0) }).text)[2], '2026-03-30', 'a Date is taken too');
+  assert.match(head(toXer(doc, sched, fig).text)[2], /^\d{4}-\d\d-\d\d$/, 'and without one, the clock is read');
 });
 
 test('Primavera XER: the calendar text is read and written the same', () => {

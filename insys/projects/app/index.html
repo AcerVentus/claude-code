@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InSys Projects</title>
+<link rel="icon" type="image/svg+xml" href="vendor/suite/icon-small.svg">
+<link rel="stylesheet" href="vendor/suite/suite.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="ix-app">
+<header id="topbar" class="ix-top">
+  <div class="ix-bar" id="mainbar" role="toolbar" aria-label="Tools">
+    <span class="ix-mark" title="InSys Projects"><img src="vendor/suite/icon-small.svg" alt=""><span>Projects</span></span>
+    <button class="tb" data-menu="file" id="btnFile" title="New, open, save, export and print"><span>File</span></button>
+    <span class="sep needs-doc"></span>
+    <button class="tb needs-doc" data-action="undo" data-icon="undo" title="Undo (Ctrl+Z)" id="btnUndo"></button>
+    <button class="tb needs-doc" data-action="redo" data-icon="redo" title="Redo (Ctrl+Y)" id="btnRedo"></button>
+    <span class="sep needs-doc for-tasks"></span>
+    <button class="tb needs-doc for-tasks" data-action="new-task" data-icon="plus" title="New task (Insert)" id="btnNewTask"><span>Task</span></button>
+    <button class="tb needs-doc for-tasks" data-action="new-milestone" data-icon="diamond" title="New milestone" id="btnMilestone"></button>
+    <button class="tb needs-doc for-tasks" data-action="delete-task" data-icon="trash" title="Delete the selected tasks" id="btnDelete"></button>
+    <span class="sep needs-doc for-tasks"></span>
+    <button class="tb needs-doc for-tasks" data-action="outdent" data-icon="outdent" title="Outdent (Alt+Shift+Left)" id="btnOutdent"></button>
+    <button class="tb needs-doc for-tasks" data-action="indent" data-icon="indent" title="Indent: put under the task above (Alt+Shift+Right)" id="btnIndent"></button>
+    <button class="tb needs-doc for-tasks" data-action="link" data-icon="link" title="Link the selected tasks, each after the one before (Ctrl+L)" id="btnLink"></button>
+    <button class="tb needs-doc for-tasks" data-action="unlink" data-icon="unlink" title="Remove the links of the selected tasks" id="btnUnlink"></button>
+    <button class="tb needs-doc for-tasks" data-action="task-info" data-icon="info" title="Task information (Shift+F2)" id="btnInfo"></button>
+    <button class="tb needs-doc for-tasks" data-action="assign" data-icon="assign" title="Assign resources" id="btnAssign"></button>
+    <button class="tb needs-doc for-resources" data-action="new-resource" data-icon="plus" title="New resource" id="btnNewResource"><span>Resource</span></button>
+    <button class="tb needs-doc for-resources" data-action="delete-resource" data-icon="trash" title="Delete the selected resources" id="btnDeleteResource"></button>
+    <span class="sep needs-doc for-time"></span>
+    <button class="tb needs-doc for-time" data-action="zoom-out" data-icon="zoomout" title="Zoom out: show more time (Ctrl+-)" id="btnZoomOut"></button>
+    <button class="tb needs-doc for-time" data-action="zoom-in" data-icon="zoomin" title="Zoom in: show less time (Ctrl+=)" id="btnZoomIn"></button>
+    <button class="tb needs-doc for-time" data-action="zoom-fit" data-icon="fit" title="Fit the whole project in the window (Ctrl+0)" id="btnFit"></button>
+    <button class="tb needs-doc for-time" data-action="goto-today" data-icon="today" title="Go to today" id="btnToday"></button>
+    <span class="sep needs-doc for-tasks"></span>
+    <button class="tb toggle needs-doc for-chart" data-action="toggle-critical" data-icon="bolt" title="Show the critical path in red" id="btnCritical"><span>Critical</span></button>
+    <select class="needs-doc for-filter" id="filterSelect" title="Which tasks to show" aria-label="Which tasks to show"></select>
+    <input type="search" class="needs-doc for-filter" id="filterText" placeholder="Find" title="Show only the rows whose name holds this text" aria-label="Find rows by name" autocomplete="off" spellcheck="false">
+    <button class="tb needs-doc" data-menu="view" id="btnView" title="Columns, dates and theme"><span>View</span></button>
+    <button class="tb more" id="barMore" data-icon="more" title="The tools that do not fit in the window" aria-label="More tools" hidden></button>
+  </div>
+  <div class="ix-notice" id="notice" role="status" hidden>
+    <span id="noticeText"></span>
+    <button class="x" id="noticeClose" data-icon="close" title="Close this message" aria-label="Close this message"></button>
+  </div>
+</header>
+<main class="ix-work" id="workspace">
+  <nav class="ix-rail needs-doc" id="rail" role="toolbar" aria-orientation="vertical" aria-label="Views and project tools">
+    <button class="tool" data-view="gantt" data-icon="gantt" data-tip="Gantt chart" data-key="Ctrl+1" aria-label="Gantt chart"></button>
+    <button class="tool" data-view="tracking" data-icon="tracking" data-tip="Tracking Gantt" data-key="Ctrl+2" aria-label="Tracking Gantt"></button>
+    <button class="tool" data-view="network" data-icon="network" data-tip="Network diagram" data-key="Ctrl+3" aria-label="Network diagram"></button>
+    <button class="tool" data-view="task-usage" data-icon="taskusage" data-tip="Task usage" data-key="Ctrl+4" aria-label="Task usage"></button>
+    <button class="tool grp" data-view="resources" data-icon="people" data-tip="Resource sheet" data-key="Ctrl+5" aria-label="Resource sheet"></button>
+    <button class="tool" data-view="resource-usage" data-icon="resusage" data-tip="Resource usage" data-key="Ctrl+6" aria-label="Resource usage"></button>
+    <button class="tool" data-view="graph" data-icon="graph" data-tip="Resource graph" data-key="Ctrl+7" aria-label="Resource graph"></button>
+    <button class="tool" data-view="reports" data-icon="report" data-tip="Reports" data-key="Ctrl+8" aria-label="Reports"></button>
+    <button class="tool grp" data-action="project-info" data-icon="project" data-tip="Project information" aria-label="Project information"></button>
+    <button class="tool" data-action="calendars" data-icon="calendar" data-tip="Working time and calendars" aria-label="Working time and calendars"></button>
+    <button class="tool" data-action="baseline" data-icon="baseline" data-tip="Set or clear a baseline" aria-label="Set or clear a baseline"></button>
+    <button class="tool" data-action="update-project" data-icon="update" data-tip="Update progress to a date" aria-label="Update progress to a date"></button>
+    <button class="tool" data-action="level" data-icon="level" data-tip="Level resources" aria-label="Level resources"></button>
+    <button class="tool more" id="railMore" data-icon="more" data-tip="More tools" aria-label="More tools" hidden></button>
+  </nav>
+  <section id="stage" class="ix-stage">
+    <div id="view" tabindex="-1"></div>
+    <div id="welcome" hidden>
+      <div class="card">
+        <div class="logo"><img src="vendor/suite/icon.svg" alt=""></div>
+        <h1>InSys Projects</h1>
+        <p>Plan a project: tasks, links, the critical path, people, costs and baselines.</p>
+        <div class="row">
+          <button class="primary" data-action="new">New project</button>
+          <button data-action="open">Open…</button>
+          <button data-action="sample">See a sample</button>
+        </div>
+        <div id="recent" hidden></div>
+        <p class="hint">Opens its own .isproj plans, Microsoft Project XML and Primavera XER files.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="ix-status">
+  <span id="statusHint" class="grow"></span>
+  <span id="statusFacts"></span>
+  <span id="statusSaved"></span>
+</footer>
+<div id="busy" class="ix-busy" hidden><div class="spinner"></div><div id="busyText">Working…</div></div>
+<div id="toasts" class="ix-toasts" aria-live="polite"></div>
+<div id="menus"></div>
+<div id="dialogs"></div>
+<div id="printRoot" aria-hidden="true"></div>
+<input type="file" id="filePicker" hidden>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -57,9 +57,11 @@ function calendarData(week, exceptions) {
  * The project as a Primavera XER file. Returns { text, notes }.
  */
 export function toXer(doc, sched, fig, opts = {}) {
-  const now = opts.now || new Date();
-  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const stampNow = `${today} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  // `now` is a moment, as everywhere else in the engine; a Date is taken too
+  let stampNow;
+  if (typeof opts.now === 'number') stampNow = iso(opts.now).replace('T', ' ');
+  else { const now = opts.now instanceof Date ? opts.now : new Date(); stampNow = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`; }
+  const today = stampNow.slice(0, 10);
   const S = doc.settings, o = sched.outline, notes = [];
   const out = [`ERMHDR\t20.12\t${today}\tProject\tadmin\tadmin\tdbxDatabaseNoName\tProject Management\t${clean(S.currencyCode || 'USD')}`];
   out.push(table('CURRTYPE', [{ curr_id: 1, curr_symbol: S.currency || '$', curr_type: S.currencyCode || 'Currency', curr_short_name: S.currencyCode || 'USD' }]));

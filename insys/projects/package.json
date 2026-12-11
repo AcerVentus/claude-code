@@ -1,0 +1,51 @@
+{
+  "name": "insys-projects",
+  "productName": "InSys Projects",
+  "version": "1.0.0",
+  "description": "InSys Projects: project scheduling with Gantt charts, critical path, resources, costs and baselines, on your own computer.",
+  "author": "InSys",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "postinstall": "node scripts/vendor.mjs",
+    "vendor": "node scripts/vendor.mjs",
+    "start": "electron .",
+    "serve": "node scripts/serve.mjs",
+    "test": "node --test --test-concurrency=1 \"tests/*.test.mjs\"",
+    "test:core": "node --test --test-concurrency=1 \"tests/core-*.test.mjs\"",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.insys.projects",
+    "productName": "InSys Projects",
+    "artifactName": "InSys-Projects-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "dist", "buildResources": "build", "app": "." },
+    "files": ["main.js", "preload.js", "app/**/*", "!app/vendor/**/*.map", "!node_modules/**/*"],
+    "asar": true,
+    "publish": null,
+    "fileAssociations": [
+      { "ext": "isproj", "name": "InSys Projects Plan", "role": "Editor", "mimeType": "application/x-insys-projects" }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }],
+      "icon": "build/icon.icns",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
+      "icon": "build/icon.ico"
+    },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true },
+    "portable": { "artifactName": "InSys-Projects-${version}-portable.${ext}" },
+    "linux": { "target": ["AppImage"], "category": "Office", "icon": "build/icon.png", "syncDesktopName": true }
+  }
+}
