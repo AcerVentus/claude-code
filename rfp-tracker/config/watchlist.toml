@@ -473,7 +473,7 @@ aliases = ["GS E&C", "GS Engineering"]
 [[contractor]]
 name = "Kalpataru"
 type = "epc"
-aliases = ["Kalpataru"]
+aliases = ["Kalpataru", "cs:KPIL"]
 
 [[contractor]]
 name = "Subsea7"

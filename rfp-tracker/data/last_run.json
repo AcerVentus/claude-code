@@ -1,63 +1,67 @@
 {
- "date": "2026-12-06",
- "digest": "digests/2026-12-06.md",
+ "date": "2026-12-12",
+ "digest": "digests/2026-12-12.md",
  "new_opportunities": [
   {
    "filed": true,
-   "id": "p-hail-ghasha-sour-gas-development",
-   "name": "Hail & Ghasha sour gas development",
-   "stage": "execution"
-  },
-  {
-   "filed": false,
-   "id": "s-916348d9fb22",
-   "name": "Major Boost in UAE EPC Activity Driven by ADNOC Offshore Awards",
-   "stage": "awarded"
-  },
-  {
-   "filed": false,
-   "id": "s-7cfc8414db94",
-   "name": "Adnoc strategic expansion project moves closer to contract award",
+   "id": "p-jebel-dhanna-fujairah-terminals-and-crude-pipelines",
+   "name": "Jebel Dhanna / Fujairah terminals and crude pipelines",
    "stage": "bid_evaluation"
+  },
+  {
+   "filed": false,
+   "id": "s-7ee5b74463b9",
+   "name": "Borouge butene-1 expansion tender shelved after bids came in",
+   "stage": "planned"
   }
  ],
- "newly_named_firms": [],
- "opportunities_active": 30,
+ "newly_named_firms": [
+  {
+   "added": [
+    "Kalpataru"
+   ],
+   "id": "p-habshan-to-al-nouf-gas-pipeline-ewec-mirfa-relocation-and-ai"
+  }
+ ],
+ "opportunities_active": 32,
  "signals_new": 6,
- "signals_total": 149,
+ "signals_total": 155,
  "source_health": {
   "bing-news": {
-   "errors": [],
-   "items": 71,
-   "kept": 8,
-   "ok": 8,
+   "errors": [
+    "ADNOC bids submitted contractors: not well-formed (invalid token): line 1, column 41",
+    "ADNOC PMC OR \"engineering services\" contract: not well-formed (invalid token): line 1, column 41"
+   ],
+   "items": 52,
+   "kept": 3,
+   "ok": 6,
    "requests": 8
   },
   "google-news": {
    "errors": [],
-   "items": 146,
-   "kept": 6,
+   "items": 298,
+   "kept": 3,
    "ok": 18,
    "requests": 18
   },
   "inbox": {
    "errors": [],
-   "items": 2,
-   "kept": 2,
+   "items": 3,
+   "kept": 3,
    "ok": 1,
    "requests": 1
   },
   "linkedin-jobs": {
-   "adverts_listed": 86,
-   "adverts_read": 2,
+   "adverts_listed": 84,
+   "adverts_read": 0,
    "errors": [
-    "68 adverts left for the next run: the daily limit on adverts or minutes was reached"
+    "62 adverts left for the next run: the daily limit on adverts or minutes was reached"
    ],
    "items": 0,
    "kept": 0,
-   "left_for_next_run": 68,
-   "ok": 14,
-   "requests": 14
+   "left_for_next_run": 62,
+   "ok": 12,
+   "requests": 12
   }
  },
  "stage_changes": []
