@@ -170,10 +170,10 @@ def cmd_status(args) -> int:
     release = find_release(tag)
     missing = None if release is None else missing_platforms(pin, asset_names(release))
     if args.no_retry and (release is None or missing):
-        # For a look that must not start a build: every try builds all three
-        # platforms, which takes hours.
+        # Every try builds all three platforms, which takes hours. The update job
+        # asks at every check, and tries again only at some of them.
         what = "There is no release yet" if release is None else f"There is no package for {', '.join(missing)} yet"
-        print(f"{tag}: {what}. Not asking for a build.")
+        print(f"{tag}: {what}. Not this time: another build is tried a few times a day.")
         upstream.write_outputs({"build": "false", "ref": ""})
         return 0
     if release is None:
