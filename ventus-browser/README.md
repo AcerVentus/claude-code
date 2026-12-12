@@ -5,8 +5,8 @@ A browser with Arc's layout, built on Firefox.
 Ventus is a fork of Firefox: it is compiled from Mozilla's source code with its own
 name, its own interface on top, and security settings turned up. It keeps Firefox's
 engine, its extensions and its sync. A job checks Mozilla for a new Firefox release
-every two hours and rebuilds Ventus on it, so that Mozilla's security fixes reach
-Ventus the same day, usually within about five hours.
+once a day and rebuilds Ventus on it, so that Mozilla's security fixes reach Ventus
+within a day, usually the same evening.
 
 Builds are made for Windows (64-bit) and macOS (Apple silicon and Intel).
 
@@ -187,7 +187,7 @@ number alone tells you which of Mozilla's security fixes you have. A second Vent
 release on the same Firefox (`scripts/upstream.py bump-build`) gets a suffix:
 153.8.0esr-2.
 
-Every two hours, [`ventus-upstream-sync.yml`](../.github/workflows/ventus-upstream-sync.yml):
+Once a day, at 16:23 UTC, [`ventus-upstream-sync.yml`](../.github/workflows/ventus-upstream-sync.yml):
 
 1. asks Mozilla which release is the latest on the channel;
 2. if it is newer, downloads the release's checksums and checks that they are signed
@@ -200,16 +200,19 @@ Every two hours, [`ventus-upstream-sync.yml`](../.github/workflows/ventus-upstre
 
 If step 3 fails because Firefox changed something Ventus depends on, nothing is
 committed and the run fails, which GitHub reports to the repository owner by email.
-It fails again at each check until Ventus is fixed.
+It fails again each day until Ventus is fixed.
 
 In step 5 each platform is on its own. A package is published as soon as it has passed
 its tests, so a platform that fails, or that GitHub has no machine free to test (it is
 often short of Apple silicon Macs), does not keep a security fix from the others. The
 release notes then list what is missing, and each following day's run builds the same
 commit again and adds the missing package once it passes
-([`scripts/release.py`](scripts/release.py)). Two things to know about the schedule:
-GitHub only runs it from the `main` branch, and it pauses scheduled jobs in a
-repository that has had no activity for 60 days (it emails first; one click resumes them).
+([`scripts/release.py`](scripts/release.py)). Three things to know about the schedule:
+GitHub only runs it from the `main` branch; it pauses scheduled jobs in a repository
+that has had no activity for 60 days (it emails first; one click resumes them); and it
+does not promise to start a scheduled run at all, and skips them more often in a fork.
+The job can be started by hand as well (*Run workflow* on its page, or GitHub's API)
+and does the same then, so a missed day can be made up at any time.
 
 ## Install
 

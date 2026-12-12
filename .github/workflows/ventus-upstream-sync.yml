@@ -1,25 +1,29 @@
 name: Ventus upstream sync
 
-# Every two hours, asks Mozilla whether a newer Firefox release is out on the channel
+# Once a day, asks Mozilla whether a newer Firefox release is out on the channel
 # Ventus follows (ventus-browser/upstream.json). If there is one, checks Mozilla's
 # signature on it, checks that Ventus still fits it, moves the pin on the main branch
 # and builds and publishes the new Ventus.
 #
 # If Ventus does not fit the new release, nothing is committed and the run fails, so
-# that GitHub notifies the repository's owner. It fails again at every check until Ventus
+# that GitHub notifies the repository's owner. It fails again each day until Ventus
 # is fixed: the browser is behind on security fixes for as long as this is red.
 #
 # It also builds when the pinned version has no Ventus release yet, or a release that
 # lacks a platform's package, so a build that failed for a passing reason (GitHub out
-# of Mac runners, a download that timed out) is tried again within six hours instead of
+# of Mac runners, a download that timed out) is tried again the next day instead of
 # being forgotten. A release is completed from the commit it was made from.
+#
+# GitHub does not promise to start a scheduled run, and skips them more often in a
+# fork. The job can be started by hand as well ("Run workflow", or GitHub's API), and
+# does the same then. A check that finds nothing new takes under a minute.
 
 on:
   schedule:
-    # Every two hours, so that a security release from Mozilla is built, tested and
-    # published as Ventus within about five hours, the same day. A check that finds
-    # nothing new takes a minute.
-    - cron: "17 */2 * * *"
+    # Once a day at 16:23 UTC. Mozilla publishes its releases in the early afternoon
+    # UTC, so a security release is usually built, tested and published as Ventus the
+    # same evening. One published later in the day is picked up the next day.
+    - cron: "23 16 * * *"
   workflow_dispatch:
 
 permissions:
@@ -77,17 +81,10 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          UPDATED: ${{ steps.bump.outputs.updated }}
-          EVENT: ${{ github.event_name }}
         # A new Firefox release is built at once. With nothing new from Mozilla, a
-        # release that is missing or lacks a platform's package is built again at
-        # every third check (every six hours), not at each: a try builds everything.
-        run: |
-          retry=()
-          if [ "$UPDATED" != true ] && [ "$EVENT" = schedule ] && [ $(( 10#$(date -u +%H) / 2 % 3 )) -ne 2 ]; then
-            retry=(--no-retry)
-          fi
-          python3 ventus-browser/scripts/release.py status "${retry[@]}"
+        # release that is missing or lacks a platform's package is built again, so
+        # once at each day's check.
+        run: python3 ventus-browser/scripts/release.py status
 
   build:
     name: Build and release

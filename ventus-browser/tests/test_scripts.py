@@ -439,8 +439,8 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.main(["status"]), 0)
         self.assertEqual(self.outputs, {"build": "false", "ref": ""})
 
-    def test_status_between_tries(self):
-        """Most checks only look for a new Firefox, and leave an unfinished release for later."""
+    def test_status_without_a_build(self):
+        """A look that must not start a build leaves an unfinished release as it is."""
         self.assertEqual(release.main(["status", "--no-retry"]), 0)
         self.assertEqual(self.outputs, {"build": "false", "ref": ""})
 
@@ -448,7 +448,7 @@ class ReleaseTest(unittest.TestCase):
         self.outputs.clear()
         self.assertEqual(release.main(["status", "--no-retry"]), 0)
         self.assertEqual(self.outputs, {"build": "false", "ref": ""})
-        # The try that is due still asks for the build.
+        # Without the option the build is asked for.
         self.assertEqual(release.main(["status"]), 0)
         self.assertEqual(self.outputs, {"build": "true", "ref": self.TAG})
 
