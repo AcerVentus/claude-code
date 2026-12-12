@@ -115,6 +115,7 @@ export class VentusWindow {
     this._initShortcuts();
     this._initTabs();
     this._initTabDragging();
+    this._initSwipes();
 
     this._observe(VentusSpaces.TOPIC_CHANGED, () => this._onSpacesChanged());
     this.sidebarCollapsed = this._initialSidebarCollapsed();
@@ -273,6 +274,68 @@ export class VentusWindow {
     this._listen(hotzone, "mouseenter", () => this._setPeek(true));
     this._listen(this.win, "mousemove", event => this._onMouseMove(event));
     this._listen(this.doc, "mouseleave", () => this._schedulePeekEnd());
+  }
+
+  /**
+   * Two fingers swiped sideways on the trackpad go back and forward. Firefox listens
+   * for that on the page alone, so with the pointer anywhere else (the sidebar, slid in
+   * or not, the strip above the page, the gap at the window's edge) a swipe did
+   * nothing. Hand those to Firefox's own handler as well: a swipe then means the same
+   * wherever in the window the pointer is.
+   */
+  _initSwipes() {
+    const { win } = this;
+    const types = ["MayStart", "Start", "Update", "End", ""].map(type => "MozSwipeGesture" + type);
+    const handled = new WeakSet();
+    const handle = event => {
+      const gestures = win.gGestureSupport;
+      // Firefox's listener has the ones on the page.
+      if (!gestures || handled.has(event) || win.gBrowser.tabbox.contains(event.target)) {
+        return;
+      }
+      handled.add(event);
+      gestures.handleEvent(event);
+    };
+    for (const type of types) {
+      this._listen(win, type, handle, true);
+    }
+
+    // These events do not leave a shadow tree, and much of the sidebar is inside one:
+    // the empty part of the tab list, for a start. So listen in each shadow tree the
+    // pointer comes over. A swipe goes to what is under the pointer.
+    const watched = new WeakSet();
+    this._listen(
+      win,
+      "mouseover",
+      event => {
+        let root = event.originalTarget?.getRootNode?.();
+        while (root && root.host && !watched.has(root)) {
+          watched.add(root);
+          for (const type of types) {
+            this._listen(root, type, handle, true);
+          }
+          root = root.host.getRootNode();
+        }
+      },
+      true
+    );
+
+    // A list that scrolls up and down takes every wheel event for itself once it is
+    // long enough to scroll, sideways ones included, and Firefox then sees no swipe.
+    // Keep the sideways ones from it: it has no use for them.
+    this._listen(
+      win,
+      "wheel",
+      event => {
+        if (
+          Math.abs(event.deltaX) > Math.abs(event.deltaY) &&
+          event.target.closest?.("arrowscrollbox")?.getAttribute("orient") == "vertical"
+        ) {
+          event.stopPropagation();
+        }
+      },
+      true
+    );
   }
 
   _buildToast() {

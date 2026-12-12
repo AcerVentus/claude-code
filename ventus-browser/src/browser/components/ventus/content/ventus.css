@@ -655,6 +655,9 @@
 
 :root[ventus] #tabs-newtab-button {
   margin-inline: var(--ventus-gap) !important;
+  /* Firefox gives it the width of the list. With the margins it then reached past the
+   * list's edge by the width of one margin. */
+  width: auto !important;
   border-radius: 8px;
   color: var(--ventus-fg-muted);
 }

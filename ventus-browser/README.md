@@ -46,6 +46,10 @@ rounded card.
   edge, the sidebar snaps shut (drag back out before letting go to keep it). Escape
   gives up a drag, and a double-click on the edge gives the usual width. The width
   is kept per window as well.
+- **Swipe back and forward.** Two fingers swiped sideways on the trackpad go back
+  and forward, with the pointer anywhere in the window: on the page, on the sidebar
+  (open, or slid in over the page) or at the window's edge. Firefox takes the swipe
+  on the page only.
 - **Split view.** Firefox's own: select two tabs, right-click, *Add Split View*.
 - **Reader View.** On an article, a page icon appears at the end of the address field:
   it shows the article alone, without the page around it. Also in the Library menu.
