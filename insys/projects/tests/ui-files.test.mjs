@@ -101,7 +101,7 @@ test('Primavera XER goes out and comes back in with the same dates', async (t) =
   // what the format cannot carry is said at once, in a message that can be closed
   const said = await page.textContent('#noticeText');
   assert.match(said, /^Exported Office fit-out\.xer\./);
-  assert.match(said, /1 cost resource was left out/);
+  assert.match(said, /Fixed costs and cost resources were written as expenses/);
   assert.match(said, /Links on summary tasks were moved to the tasks under them/);
   await page.click('#noticeClose');
   assert.equal(await page.locator('#notice').isHidden(), true);
@@ -128,6 +128,7 @@ test('Primavera XER goes out and comes back in with the same dates', async (t) =
 });
 
 test('files that cannot be opened are refused in a sentence, and the plan in the window stays', async () => {
+  // (this is the browser build, which has no file reader: .mpp and Primavera XML are for the desktop app, see desktop.test.mjs)
   await fresh();
   const tryOpen = async (name, data) => {
     await choose(page, () => menu('Open…'), tmpFile(name, data));
@@ -136,9 +137,9 @@ test('files that cannot be opened are refused in a sentence, and the plan in the
     await dialogGone(page);
     return text;
   };
-  assert.match(await tryOpen('Plan.mpp', Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0])), /Plan\.mpp: This is a Microsoft Project \.mpp file, which InSys Projects cannot open\. In Microsoft Project, use File, Save As and choose "XML Format"/);
-  assert.match(await tryOpen('P6.xml', '<?xml version="1.0"?>\n<APIBusinessObjects xmlns="http://xmlns.oracle.com/Primavera/P6/V8.3/API/BusinessObjects"><Project/></APIBusinessObjects>'), /Primavera P6 XML file, which InSys Projects cannot open yet\. In Primavera, export the project as XER/);
-  assert.match(await tryOpen('notes.xml', 'just some words'), /not an InSys Projects plan, a Microsoft Project XML file or a Primavera XER file/);
+  assert.match(await tryOpen('Plan.mpp', Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0])), /Plan\.mpp: This is a Microsoft Project file\. Opening it needs the InSys Projects desktop app\./);
+  assert.match(await tryOpen('P6.xml', '<?xml version="1.0"?>\n<APIBusinessObjects xmlns="http://xmlns.oracle.com/Primavera/P6/V8.3/API/BusinessObjects"><Project/></APIBusinessObjects>'), /P6\.xml: This is a Primavera P6 XML file\. Opening it needs the InSys Projects desktop app\./);
+  assert.match(await tryOpen('notes.xml', 'just some words'), /not an InSys Projects plan, a Microsoft Project file or a Primavera file/);
   assert.match(await tryOpen('broken.isproj', '{"app":"InSys Projects","tasks":"none"'), /broken\.isproj: /);
   assert.match(await tryOpen('other.xml', '<?xml version="1.0"?><html><body/></html>'), /other\.xml: /);
   assert.equal((await tasks(page)).length, 23);

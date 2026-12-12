@@ -130,7 +130,8 @@ test('Primavera XER: written and read back gives the same dates for every task',
     if (!sched.rows[i].summary) assert.deepEqual(fileDates.get(back.tasks[i].id), { start: iso(sched.rows[i].actualStart ?? sched.rows[i].es) , finish: iso(sched.rows[i].actualFinish ?? sched.rows[i].ef) }, `${t.name}: the dates the file gives`);
   });
   assert.equal(back.tasks.find((t) => t.name === 'Final inspection').deadline, '2026-06-05T17:00');
-  assert.equal(back.resources.length, doc.resources.length - 1, 'all but the cost resource');
+  assert.equal(back.resources.length, doc.resources.length, 'the cost resource too: it travels as an expense');
+  assert.equal(figures(back, s2).total.cost, fig.total.cost);
   assert.equal(back.settings.statusDate, doc.settings.statusDate);
 });
 

@@ -7,12 +7,13 @@ const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
+const { spawn } = require('node:child_process');
 
 const APP_DIR = path.join(__dirname, 'app');
 const isMac = process.platform === 'darwin';
 const MAX_RECENT = 12;
 const NAME = 'InSys Projects';
-const OPENS = /\.(isproj|xml|xer)$/i;
+const OPENS = /\.(isproj|xml|xer|mpp|mpt|mpx|pmxml)$/i;
 
 // Tests point the app at a throwaway folder so they never touch the real list of recent files.
 const TEST_HOME = process.env.INSYS_PROJECTS_DATA || '';
@@ -139,6 +140,56 @@ async function openPath(filePath) {
 
 const fileArgs = (argv) => argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith('-') && OPENS.test(a));
 
+// ---- the file reader ----------------------------------------------------------
+// Microsoft Project .mpp files and Primavera P6 XML are read by a small Java program that ships with the
+// app (reader/README.md): it turns such a file into Microsoft Project XML or Primavera XER, which the page
+// reads itself. It runs on its own trimmed Java runtime, so nothing needs to be installed, and it is
+// started only when such a file is opened or written.
+const READER_FORMATS = new Set(['mspdi', 'xer', 'pmxml']);
+const READER_TIME = 180000; // milliseconds a file may take
+const launch = require('./reader/launch.cjs');
+const readerPaths = () => launch.readerPaths(app.isPackaged ? path.join(process.resourcesPath, 'reader') : path.join(__dirname, 'reader', 'dist'), { packaged: app.isPackaged });
+function runReader(java, args, cwd) {
+  return new Promise((resolve) => {
+    let child;
+    try { child = spawn(java, args, { cwd, env: launch.javaEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (err) { resolve({ ok: false, code: 'failed', error: String(err.message || err) }); return; }
+    let out = '', err = '', done = false;
+    const finish = (res) => { if (done) return; done = true; clearTimeout(timer); resolve(res); };
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* already gone */ } finish({ ok: false, code: 'timeout' }); }, READER_TIME);
+    child.stdout.on('data', (d) => { if (out.length < 64e6) out += d.toString('utf8'); });
+    child.stderr.on('data', (d) => { if (err.length < 20000) err += d.toString('utf8'); });
+    child.on('error', (e) => finish({ ok: false, code: 'failed', error: String(e.message || e) }));
+    child.on('close', () => {
+      finish(launch.readAnswer(out) || { ok: false, code: 'failed', error: err.trim().split(/\r?\n/).filter((l) => !/^Picked up /.test(l)).slice(0, 3).join(' ').slice(0, 400) });
+    });
+  });
+}
+/** Turn a file's bytes into another format: { ok: true, info, data } or { ok: false, code, error }. */
+async function convertFile(req = {}) {
+  const to = String(req.to || '');
+  if (!READER_FORMATS.has(to) || !req.data) return { ok: false, code: 'usage' };
+  const { lib, java } = readerPaths();
+  if (!fs.existsSync(java) || !fs.existsSync(path.join(lib, 'insys-reader.jar'))) return { ok: false, code: 'missing', built: app.isPackaged };
+  const dir = await fsp.mkdtemp(path.join(app.getPath('temp'), 'insys-projects-'));
+  try {
+    const ext = path.extname(cleanName(req.name || '')).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 8);
+    const src = path.join(dir, `in${ext}`), out = path.join(dir, 'out');
+    await fsp.writeFile(src, Buffer.from(req.data.buffer, req.data.byteOffset, req.data.byteLength));
+    // a second file: the project's baseline, to go into a Primavera XML file beside the project
+    const extra = [];
+    if (req.baseline && to === 'pmxml') {
+      const base = path.join(dir, 'baseline.xer');
+      await fsp.writeFile(base, Buffer.from(req.baseline.buffer, req.baseline.byteOffset, req.baseline.byteLength));
+      extra.push('--baseline', base);
+    }
+    const answer = await runReader(java, launch.javaArgs(lib, ['--in', src, '--out', out, '--to', to, ...extra]), dir);
+    if (!answer.ok) return { ok: false, code: String(answer.code || 'failed'), error: String(answer.error || '').slice(0, 400) };
+    return { ok: true, info: answer, data: await fsp.readFile(out) };
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 // ---- menu ---------------------------------------------------------------------
 const send = (action) => (_item, fromWindow) => {
   const win = fromWindow || BrowserWindow.getFocusedWindow();
@@ -167,6 +218,8 @@ function buildMenu() {
         { label: 'Export', submenu: [
           item('Microsoft Project XML…', 'export-mspdi'),
           item('Primavera XER…', 'export-xer'),
+          item('Primavera P6 XML…', 'export-pmxml'),
+          item('Baseline as Primavera XER…', 'export-xer-baseline'),
           item('This Table as CSV…', 'export-csv'),
           item('PDF…', 'export-pdf'),
         ] },
@@ -263,10 +316,17 @@ function buildMenu() {
 // ---- IPC ------------------------------------------------------------------------
 const winOf = (e) => BrowserWindow.fromWebContents(e.sender);
 const FILTERS = {
-  open: [{ name: 'Projects', extensions: ['isproj', 'xml', 'xer'] }],
+  open: [
+    { name: 'Project files', extensions: ['isproj', 'mpp', 'mpt', 'mpx', 'xml', 'xer', 'pmxml'] },
+    { name: 'InSys Projects plan', extensions: ['isproj'] },
+    { name: 'Microsoft Project', extensions: ['mpp', 'mpt', 'mpx', 'xml'] },
+    { name: 'Primavera', extensions: ['xer', 'xml', 'pmxml'] },
+    { name: 'All files', extensions: ['*'] },
+  ],
   isproj: [{ name: 'InSys Projects plan', extensions: ['isproj'] }],
   mspdi: [{ name: 'Microsoft Project XML', extensions: ['xml'] }],
   xer: [{ name: 'Primavera XER', extensions: ['xer'] }],
+  pmxml: [{ name: 'Primavera P6 XML', extensions: ['xml'] }],
   csv: [{ name: 'CSV file', extensions: ['csv'] }],
   pdf: [{ name: 'PDF', extensions: ['pdf'] }],
 };
@@ -369,6 +429,7 @@ function registerIpc() {
     await writeAtomic(res.filePath, pdf);
     return { path: res.filePath, name: path.basename(res.filePath) };
   });
+  ipcMain.handle('convert', (_e, req) => convertFile(req));
   ipcMain.handle('new-window', () => { createWindow(); });
   ipcMain.handle('open-recent', (e, p) => { if (typeof p === 'string' && readRecent().includes(p)) openPath(p); });
   ipcMain.handle('recent', () => readRecent().filter((p) => fs.existsSync(p)).map((p) => ({ path: p, name: path.basename(p) })));

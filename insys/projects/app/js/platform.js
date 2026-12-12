@@ -2,8 +2,8 @@
 // plain browser (development, tests) it falls back to a file input and downloads.
 export const native = window.insysNative || null;
 
-const ACCEPT = { open: '.isproj,.xml,.xer', isproj: '.isproj', mspdi: '.xml', xer: '.xer', csv: '.csv' };
-const MIME = { isproj: 'application/json', mspdi: 'application/xml', xer: 'text/plain', csv: 'text/csv', pdf: 'application/pdf' };
+const ACCEPT = { open: '.isproj,.xml,.xer,.mpp,.mpt,.mpx,.pmxml', isproj: '.isproj', mspdi: '.xml', xer: '.xer', pmxml: '.xml', csv: '.csv' };
+const MIME = { isproj: 'application/json', mspdi: 'application/xml', xer: 'text/plain', pmxml: 'application/xml', csv: 'text/csv', pdf: 'application/pdf' };
 
 /** Ask the user for a file. Returns [{ name, path, data: Uint8Array }] (empty when they changed their mind). */
 export async function pickFiles({ kind = 'open', title } = {}) {

@@ -3,7 +3,7 @@
 // was and gives the window a sentence to show.
 import { newTask, newLink, newResource, newAssignment, newCalendar, nowStamp, BASELINES, CONSTRAINTS, TASK_TYPES, ACCRUALS, RESOURCE_TYPES } from './model.js';
 import { outline, isAbove } from './outline.js';
-import { schedule, findCycle } from './schedule.js';
+import { schedule, findCycle, buildCalendars } from './schedule.js';
 import { figures } from './cost.js';
 import { parseMoment, iso, DAY, dayOf, timeOf } from './time.js';
 import { parseLinks, parseDuration, formatLink } from './duration.js';
@@ -180,6 +180,7 @@ export function setTask(doc, id, patch) {
       case 'name': t.name = String(value ?? '').slice(0, 1000); break;
       case 'notes': t.notes = String(value ?? '').slice(0, 20000); break;
       case 'wbs': t.wbs = String(value ?? '').trim().slice(0, 80) || null; break;
+      case 'code': t.code = String(value ?? '').trim().slice(0, 80); break;
       case 'collapsed': t.collapsed = !!value; break;
       case 'priority': { const n = Math.round(Number(value)); if (!Number.isFinite(n) || n < 0 || n > 1000) fail('Priority is a number from 0 to 1000.'); t.priority = n; break; }
       case 'fixedCost': { const n = Number(value); if (!Number.isFinite(n) || n < 0) fail('A cost cannot be less than nothing.'); t.fixedCost = n; break; }
@@ -692,6 +693,120 @@ export function setBaseline(doc, number, ids = null) {
   if (!count) fail('There are no tasks to save a baseline for.');
   doc.baselineInfo[number] = { savedAt: nowStamp() };
   return count;
+}
+/** A summary's baseline, from the baselines of the tasks under it. */
+function rollUpBaseline(doc, number) {
+  const o = outline(doc.tasks);
+  const cal = buildCalendars(doc).get(doc.settings.calendar);
+  for (let i = doc.tasks.length - 1; i >= 0; i--) {
+    if (!o.summary[i]) continue;
+    let start = null, finish = null, work = 0, cost = doc.tasks[i].fixedCost || 0, any = false;
+    for (const k of o.children[i]) {
+      const b = doc.tasks[k].baselines[number];
+      if (!b) continue;
+      any = true;
+      if (start == null || b.start < start) start = b.start;
+      if (finish == null || b.finish > finish) finish = b.finish;
+      work += b.work || 0; cost += b.cost || 0;
+    }
+    if (!any) { delete doc.tasks[i].baselines[number]; continue; }
+    let duration = 0;
+    try { duration = cal ? cal.work(parseMoment(start), parseMoment(finish)) : 0; } catch { duration = 0; }
+    doc.tasks[i].baselines[number] = { start, finish, duration, work, cost };
+  }
+}
+/**
+ * Take baseline `number` from another project: a baseline schedule sent as a file of its own, as is
+ * usual with Primavera. Each task here takes the dates, work and cost of the task there with the
+ * same activity ID, or, failing that, the same name where that name is used once in both. Tasks
+ * with no partner lose that baseline. The dates are the ones the file itself gives (`fileDates`, by
+ * task id, as the file readers return them) where it gives them to the minute: they are what the
+ * other program showed. Otherwise they are the dates worked out here. Returns { matched, tasks }.
+ */
+export function baselineFrom(doc, other, number = 0, fileDates = null) {
+  if (!Number.isInteger(number) || number < 0 || number >= BASELINES) fail('Baselines are numbered 0 to 10.');
+  const sched = schedule(other), fig = figures(other, sched), o2 = sched.outline, o = outline(doc.tasks);
+  const key = (t) => String(t.name || '').trim().toLowerCase();
+  const byCode = new Map(), byName = new Map(), twice = new Set(), mine = new Map();
+  other.tasks.forEach((t, i) => {
+    if (o2.summary[i]) return;
+    if (t.code && !byCode.has(t.code)) byCode.set(t.code, i);
+    const n = key(t);
+    if (n) { if (byName.has(n)) twice.add(n); else byName.set(n, i); }
+  });
+  doc.tasks.forEach((t, i) => { if (!o.summary[i]) mine.set(key(t), (mine.get(key(t)) || 0) + 1); });
+  let matched = 0, tasks = 0;
+  const found = new Map();
+  doc.tasks.forEach((t, i) => {
+    if (o.summary[i]) return;
+    tasks++;
+    let k = t.code ? byCode.get(t.code) : undefined;
+    if (k == null) { const n = key(t); if (n && !twice.has(n) && mine.get(n) === 1) k = byName.get(n); }
+    if (k != null) { found.set(i, k); matched++; }
+  });
+  if (!matched) fail('No task in that file has the same activity ID or the same name as a task here, so no baseline was taken.');
+  // a file that gives days without hours (every date at midnight) is no use to the minute
+  const timed = fileDates instanceof Map && fileDates.size > 0 && [...fileDates.values()].some((d) => !/T00:00$/.test(d.start) || !/T00:00$/.test(d.finish));
+  doc.tasks.forEach((t, i) => {
+    const k = found.get(i);
+    if (k == null) { delete t.baselines[number]; return; }
+    const r = sched.rows[k];
+    const given = timed ? fileDates.get(other.tasks[k].id) : null;
+    const start = given ? parseMoment(given.start) : null, finish = given ? parseMoment(given.finish) : null;
+    const use = start != null && finish != null && finish >= start;
+    t.baselines[number] = { start: iso(use ? start : r.start), finish: iso(use ? finish : r.finish), duration: r.duration, work: fig.rows[k].work, cost: fig.rows[k].cost };
+  });
+  rollUpBaseline(doc, number);
+  doc.baselineInfo[number] = { savedAt: nowStamp() };
+  return { matched, tasks };
+}
+/**
+ * A baseline that came inside a Primavera XML file, as rows { id, start, finish, hours, work, cost }
+ * by activity ID (hours and work in hours). Returns the number of tasks that took one.
+ */
+export function baselineFromRows(doc, rows, number = 0) {
+  const byCode = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) if (row && typeof row.id === 'string' && !byCode.has(row.id)) byCode.set(row.id, row);
+  const o = outline(doc.tasks);
+  let count = 0;
+  doc.tasks.forEach((t, i) => {
+    if (o.summary[i] || !t.code) return;
+    const row = byCode.get(t.code);
+    const start = row ? parseMoment(row.start) : null, finish = row ? parseMoment(row.finish) : null;
+    if (start == null || finish == null || finish < start) return;
+    const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+    t.baselines[number] = { start: iso(start), finish: iso(finish), duration: Math.round(n(row.hours) * 60), work: Math.round(n(row.work) * 60), cost: n(row.cost) };
+    count++;
+  });
+  if (!count) return 0;
+  rollUpBaseline(doc, number);
+  doc.baselineInfo[number] = { savedAt: nowStamp() };
+  return count;
+}
+/**
+ * The project as it stood when baseline `number` was kept: a copy without progress in which every task
+ * that has the baseline sits on its baseline dates. Returns { doc, sched, fig } for the file writers,
+ * or null when no task has that baseline. (In Primavera a baseline is a project of its own.)
+ */
+export function baselineSnapshot(doc, number = 0) {
+  const o = outline(doc.tasks);
+  if (!doc.tasks.some((t, i) => !o.summary[i] && t.baselines && t.baselines[number])) return null;
+  const copy = structuredClone(doc);
+  copy.baselineInfo = {};
+  copy.tasks.forEach((t, i) => {
+    Object.assign(t, { percent: 0, actualStart: null, actualFinish: null, resume: null, levelDelay: 0, baselines: {} });
+    const b = doc.tasks[i].baselines[number];
+    if (b && !o.summary[i] && !t.elapsed && b.duration >= 0) t.duration = b.duration;
+  });
+  const sched = schedule(copy);
+  copy.tasks.forEach((t, i) => {
+    const b = doc.tasks[i].baselines[number], r = sched.rows[i];
+    if (!b) return;
+    const start = parseMoment(b.start), finish = parseMoment(b.finish);
+    if (start == null || finish == null) return;
+    Object.assign(r, { start, finish, es: start, ef: finish });
+  });
+  return { doc: copy, sched, fig: figures(copy, sched) };
 }
 export function clearBaseline(doc, number, ids = null) {
   const want = ids ? new Set(ids) : null;

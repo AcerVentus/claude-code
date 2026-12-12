@@ -19,6 +19,7 @@ const hours = (minutes) => String(Math.round((minutes / 60) * 100) / 100);
 const money = (n) => (Number(n) || 0).toFixed(4);
 const clean = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
 
+const FIXED_COST = 'Fixed cost'; // the name of the expense a task's fixed cost is written as
 const CONSTRAINT_OUT = { snet: 'CS_MSOA', snlt: 'CS_MSOB', fnet: 'CS_MEOA', fnlt: 'CS_MEOB', mso: 'CS_MANDSTART', mfo: 'CS_MANDFIN', alap: 'CS_ALAP' };
 const CONSTRAINT_IN = { CS_MSOA: 'snet', CS_MSOB: 'snlt', CS_MEOA: 'fnet', CS_MEOB: 'fnlt', CS_MANDSTART: 'mso', CS_MSO: 'mso', CS_MANDFIN: 'mfo', CS_MEO: 'mfo', CS_ALAP: 'alap' };
 
@@ -33,6 +34,8 @@ const TABLES = {
   RSRCRATE: 'rsrc_rate_id rsrc_id max_qty_per_hr=1 cost_per_qty=0.0000 start_date shift_period_id cost_per_qty2=0.0000 cost_per_qty3=0.0000 cost_per_qty4=0.0000 cost_per_qty5=0.0000',
   TASK: 'task_id proj_id wbs_id clndr_id phys_complete_pct=0 rev_fdbk_flag=N est_wt=1 lock_plan_flag=N auto_compute_act_flag=Y complete_pct_type=CP_Drtn task_type=TT_Task duration_type=DT_FixedRate status_code=TK_NotStart task_code task_name rsrc_id total_float_hr_cnt free_float_hr_cnt remain_drtn_hr_cnt=0 act_work_qty=0 remain_work_qty=0 target_work_qty=0 target_drtn_hr_cnt=0 target_equip_qty=0 act_equip_qty=0 remain_equip_qty=0 cstr_date act_start_date act_end_date late_start_date late_end_date expect_end_date early_start_date early_end_date restart_date reend_date target_start_date target_end_date rem_late_start_date rem_late_end_date cstr_type priority_type=PT_Normal suspend_date resume_date float_path float_path_order guid tmpl_guid cstr_date2 cstr_type2 driving_path_flag=N act_this_per_work_qty=0 act_this_per_equip_qty=0 external_early_start_date external_late_end_date create_date update_date create_user update_user location_id',
   TASKPRED: 'task_pred_id task_id pred_task_id proj_id pred_proj_id pred_type=PR_FS lag_hr_cnt=0 comments float_path aref arls',
+  COSTTYPE: 'cost_type_id seq_num cost_type',
+  PROJCOST: 'cost_item_id acct_id pobs_id cost_type_id proj_id task_id cost_name po_number vendor_name act_cost=0.0000 cost_per_qty=0.0000 remain_cost=0.0000 target_cost=0.0000 cost_load_type=CL_Uniform auto_compute_act_flag=Y target_qty=1 qty_name cost_descr contract_manager_import',
   TASKRSRC: 'taskrsrc_id task_id proj_id cost_qty_link_flag=Y role_id acct_id rsrc_id pobs_id skill_level remain_qty=0 target_qty=0 remain_qty_per_hr=0 target_lag_drtn_hr_cnt=0 target_qty_per_hr=0 act_ot_qty=0 act_reg_qty=0 relag_drtn_hr_cnt ot_factor cost_per_qty target_cost=0.0000 act_reg_cost=0.0000 act_ot_cost=0.0000 remain_cost=0.0000 act_start_date act_end_date restart_date reend_date target_start_date target_end_date rem_late_start_date rem_late_end_date rollup_dates_flag=Y target_crv remain_crv actual_crv ts_pend_act_end_flag=N guid rate_type=COST_PER_QTY act_this_per_cost=0.0000 act_this_per_qty=0 curv_id rsrc_type=RT_Labor cost_per_qty_source_type=ST_Rsrc create_user create_date has_rsrchours taskrsrc_sum_id',
 };
 function table(name, rows) {
@@ -98,16 +101,13 @@ export function toXer(doc, sched, fig, opts = {}) {
   // resources
   const resNo = new Map();
   const resRows = [], rateRows = [];
-  let costRes = 0;
   for (const r of doc.resources) {
-    if (r.type === 'cost') { costRes++; continue; }
+    if (r.type === 'cost') continue; // (cost resources are written as expenses, further down)
     const id = resRows.length + 1;
     resNo.set(r.id, id);
     resRows.push({ rsrc_id: id, clndr_id: calNo.get(r.calendar || S.calendar), rsrc_seq_num: id, email_addr: r.email, employee_code: r.code, rsrc_name: r.name, rsrc_short_name: (r.initials || r.name).slice(0, 20) || `R${id}`, rsrc_type: r.type === 'material' ? 'RT_Mat' : 'RT_Labor', rsrc_notes: r.notes });
     rateRows.push({ rsrc_rate_id: id, rsrc_id: id, max_qty_per_hr: String(r.type === 'work' ? r.max : 1), cost_per_qty: money(r.rate), start_date: '1984-01-01 00:00' });
   }
-  if (costRes) notes.push(`${costRes} cost ${costRes === 1 ? 'resource was' : 'resources were'} left out: Primavera keeps such costs as expenses, which this file does not carry.`);
-  if (doc.tasks.some((t) => t.fixedCost > 0)) notes.push('Fixed costs on tasks were left out for the same reason.');
   if (resRows.length) { out.push(table('RSRC', resRows)); out.push(table('RSRCRATE', rateRows)); }
 
   // tasks
@@ -115,6 +115,18 @@ export function toXer(doc, sched, fig, opts = {}) {
   const taskRows = [];
   const priority = (p) => (p >= 900 ? 'PT_Top' : p >= 700 ? 'PT_High' : p >= 400 ? 'PT_Normal' : p >= 200 ? 'PT_Low' : 'PT_Lowest');
   let manual = 0;
+  // Every activity needs an ID of its own. A task keeps the one it has; one that has none, or shares
+  // its ID with a task further up, is given the next free one in Primavera's usual style.
+  const codes = new Map(), taken = new Set();
+  doc.tasks.forEach((t, i) => { const c = clean(t.code).trim().slice(0, 40); if (!o.summary[i] && c && !taken.has(c)) { taken.add(c); codes.set(i, c); } });
+  let nextCode = 1000;
+  const codeFor = (i) => {
+    if (codes.has(i)) return codes.get(i);
+    let c;
+    do { nextCode += 10; c = `A${nextCode}`; } while (taken.has(c));
+    taken.add(c);
+    return c;
+  };
   doc.tasks.forEach((t, i) => {
     if (o.summary[i]) return;
     const r = sched.rows[i], f = fig.rows[i], p = sched.scheduler.p[i];
@@ -131,7 +143,7 @@ export function toXer(doc, sched, fig, opts = {}) {
       task_type: point ? (sched.scheduler.preds[i].length ? 'TT_FinMile' : 'TT_Mile') : p.spans.some((x) => x.clock !== p.cal) ? 'TT_Rsrc' : 'TT_Task',
       duration_type: t.type === 'duration' ? 'DT_FixedDrtn' : t.type === 'work' ? 'DT_FixedQty' : 'DT_FixedRate',
       status_code: done ? 'TK_Complete' : started ? 'TK_Active' : 'TK_NotStart',
-      task_code: `A${1000 + 10 * (i + 1)}`, task_name: t.name || `Task ${i + 1}`,
+      task_code: codeFor(i), task_name: t.name || `Task ${i + 1}`,
       total_float_hr_cnt: done ? '' : hours(r.totalSlack), free_float_hr_cnt: done ? '' : hours(r.freeSlack),
       remain_drtn_hr_cnt: hours(left), target_drtn_hr_cnt: hours(t.duration),
       act_work_qty: hours(f.actualWork), remain_work_qty: hours(f.work - f.actualWork), target_work_qty: hours(f.work),
@@ -189,7 +201,32 @@ export function toXer(doc, sched, fig, opts = {}) {
     });
   }
   if (asgRows.length) out.push(table('TASKRSRC', asgRows));
-  if (Object.keys(doc.baselineInfo || {}).length) notes.push('Baselines were left out: an XER file holds one project without its baselines.');
+
+  // Costs that are not paid by the hour. Primavera keeps them as expenses on an activity: a task's fixed
+  // cost becomes one expense, and each cost resource on it another, under a category with the resource's name.
+  const load = (accrual) => (accrual === 'start' ? 'CL_Start' : accrual === 'end' ? 'CL_End' : 'CL_Uniform');
+  const typeRows = [], costRows = [], typeNo = new Map();
+  const expense = (i, name, amount, actual, accrual, typeId) => costRows.push({
+    cost_item_id: costRows.length + 1, cost_type_id: typeId || '', proj_id: 1, task_id: taskNo.get(i), cost_name: name,
+    act_cost: money(actual), cost_per_qty: money(amount), remain_cost: money(amount - actual), target_cost: money(amount), cost_load_type: load(accrual),
+  });
+  let summaryCosts = 0;
+  doc.tasks.forEach((t, i) => {
+    if (!(t.fixedCost > 0)) return;
+    if (o.summary[i]) { summaryCosts++; return; }
+    expense(i, FIXED_COST, t.fixedCost, fig.rows[i].actualCost - fig.rows[i].resources.reduce((sum, a) => sum + (fig.assignments.get(a.id) ? fig.assignments.get(a.id).actualCost : 0), 0), t.fixedAccrual);
+  });
+  for (const a of doc.assignments) {
+    const i = o.index.get(a.task), f = fig.assignments.get(a.id);
+    if (i == null || !f || f.type !== 'cost' || !taskNo.has(i)) continue;
+    const res = doc.resources.find((r) => r.id === a.resource);
+    if (!typeNo.has(res.id)) { typeNo.set(res.id, typeRows.length + 1); typeRows.push({ cost_type_id: typeRows.length + 1, seq_num: typeRows.length + 1, cost_type: res.name }); }
+    expense(i, res.name, f.cost, f.actualCost, res.accrual, typeNo.get(res.id));
+  }
+  if (typeRows.length) out.push(table('COSTTYPE', typeRows));
+  if (costRows.length) { out.push(table('PROJCOST', costRows)); notes.push('Fixed costs and cost resources were written as expenses, which is how Primavera keeps costs that are not paid by the hour.'); }
+  if (summaryCosts) notes.push(`${summaryCosts === 1 ? 'A fixed cost on a summary task was' : `Fixed costs on ${summaryCosts} summary tasks were`} left out: in Primavera only activities carry expenses.`);
+  if (Object.keys(doc.baselineInfo || {}).length) notes.push('Baselines are not part of an XER file, which holds one project. File, Export, "Baseline as Primavera XER" writes the baseline as a file of its own, which Primavera can attach to the project as its baseline.');
   out.push('%E');
   return { text: out.join('\r\n') + '\r\n', notes };
 }
@@ -339,7 +376,7 @@ export function fromXer(text) {
     const type = t.task_type;
     const mins = Math.round(numIn(t.target_drtn_hr_cnt) * 60);
     const point = type === 'TT_Mile' || type === 'TT_FinMile' || mins === 0;
-    const task = newTask({ name: t.task_name || t.task_code, level, duration: point ? 0 : mins, unit: mins % perDay === 0 ? 'd' : 'h' });
+    const task = newTask({ name: t.task_name || t.task_code, code: (t.task_code || '').trim(), level, duration: point ? 0 : mins, unit: mins % perDay === 0 ? 'd' : 'h' });
     if (type === 'TT_LOE' || type === 'TT_WBS') levelOfEffort++;
     if (t.clndr_id && calId.has(t.clndr_id) && calId.get(t.clndr_id) !== S.calendar) task.calendar = calId.get(t.clndr_id);
     task.type = t.duration_type === 'DT_FixedDrtn' || t.duration_type === 'DT_FixedDUR2' ? 'duration' : t.duration_type === 'DT_FixedQty' ? 'work' : 'units';
@@ -353,6 +390,9 @@ export function fromXer(text) {
         task.percent = t.complete_pct_type === 'CP_Phys' ? Math.max(0, Math.min(99, numIn(t.phys_complete_pct))) : byTime;
         const resume = dateIn(t.resume_date);
         if (resume && dateIn(t.suspend_date)) task.resume = resume;
+        // Primavera puts what is left of a started activity after the data date, wherever its actual start
+        // was. The file says where that is ("remaining early start"): the rest of the task is taken up there.
+        else { const restart = dateIn(t.restart_date); if (restart && restart > as) task.resume = restart; }
       }
     }
     // "Finish on or before" only limits the late dates in Primavera, which is what a deadline does here
@@ -418,15 +458,16 @@ export function fromXer(text) {
     doc.resources.push(res);
   }
   const seen = new Set();
+  const taskOf = new Map(doc.tasks.map((t) => [t.id, t])), resOf = new Map(doc.resources.map((r) => [r.id, r]));
   for (const a of tables.get('TASKRSRC') || []) {
     if (a.proj_id !== pid) continue;
     const task = taskId.get(a.task_id), res = resId.get(a.rsrc_id);
     if (!task || !res || seen.has(`${task}>${res}`)) continue;
     seen.add(`${task}>${res}`);
-    const r = doc.resources.find((x) => x.id === res);
+    const r = resOf.get(res);
     const qty = numIn(a.target_qty);
     if (r.type === 'work') {
-      const t = doc.tasks.find((x) => x.id === task);
+      const t = taskOf.get(task);
       let units = numIn(a.target_qty_per_hr);
       if (!(units > 0)) units = t.duration > 0 && qty > 0 ? (qty * 60) / t.duration : 1;
       doc.assignments.push(newAssignment({ task, resource: res, units, work: Math.round(qty * 60) }));
@@ -435,13 +476,37 @@ export function fromXer(text) {
   // A Primavera activity keeps the length the file gives. "Resource dependent" activities are worked
   // in their resources' calendars, as tasks are here; the others ignore resource calendars. Where the
   // work does not fit the length (Primavera lets the two differ), the task is fixed-duration.
+  const workOn = new Map(); // task id -> its assignments of people
+  for (const a of doc.assignments) { if (resOf.get(a.resource).type !== 'work') continue; if (!workOn.has(a.task)) workOn.set(a.task, []); workOn.get(a.task).push(a); }
   for (const t of doc.tasks) {
-    const list = doc.assignments.filter((a) => a.task === t.id && doc.resources.find((r) => r.id === a.resource).type === 'work');
-    if (!list.length) continue;
+    const list = workOn.get(t.id);
+    if (!list) continue;
     if (!dependent.has(t.id)) t.ignoreResCal = true;
     if (list.some((a) => !(a.units > 0) || Math.abs(a.work / a.units - t.duration) > 1)) t.type = 'duration';
   }
-  if ((tables.get('PROJCOST') || []).some((c) => c.proj_id === pid)) notes.push('Expenses in the file were left out.');
+  // Expenses. One written from a task's fixed cost comes back as that; any other becomes a cost resource
+  // on the task, named after the expense's category, or after the expense itself where it has none.
+  const accrual = (c) => (c === 'CL_Start' ? 'start' : c === 'CL_End' ? 'end' : 'prorated');
+  const category = new Map((tables.get('COSTTYPE') || []).map((c) => [c.cost_type_id, (c.cost_type || '').trim()]));
+  const costRes = new Map(), costAsg = new Map();
+  let expenses = 0;
+  for (const c of tables.get('PROJCOST') || []) {
+    if (c.proj_id !== pid) continue;
+    const task = taskOf.get(taskId.get(c.task_id));
+    if (!task) continue;
+    const amount = numIn(c.target_cost) || numIn(c.act_cost) + numIn(c.remain_cost);
+    if (!(amount > 0)) continue;
+    const kind = category.get(c.cost_type_id) || '', name = (c.cost_name || '').trim();
+    if (!kind && name === FIXED_COST) { if (!(task.fixedCost > 0)) task.fixedAccrual = accrual(c.cost_load_type); task.fixedCost += amount; continue; }
+    const label = kind || name || 'Expenses';
+    let res = costRes.get(label);
+    if (!res) { res = newResource({ name: label, type: 'cost', accrual: accrual(c.cost_load_type) }); costRes.set(label, res); doc.resources.push(res); }
+    const key = `${task.id}>${res.id}`;
+    if (costAsg.has(key)) costAsg.get(key).cost += amount;
+    else { const a = newAssignment({ task: task.id, resource: res.id, units: 1, cost: amount }); costAsg.set(key, a); doc.assignments.push(a); }
+    expenses++;
+  }
+  if (expenses) notes.push(`${expenses} ${expenses === 1 ? 'expense was' : 'expenses were'} read as cost resources on ${expenses === 1 ? 'its task' : 'their tasks'}, named after the expense category.`);
   notes.push('The dates are worked out again here. Primavera\'s own rules differ in places (for example how progress and the data date push work), so some dates can differ from the file.');
   const cleanDoc = cleanProject(doc);
   return { doc: cleanDoc, notes, fileDates };

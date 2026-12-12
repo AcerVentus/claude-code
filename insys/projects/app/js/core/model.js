@@ -40,7 +40,7 @@ export function newTask(input = {}) {
     type: input.type || 'units', effort: !!input.effort, priority: input.priority ?? 500,
     percent: input.percent || 0, actualStart: input.actualStart || null, actualFinish: input.actualFinish || null, resume: input.resume || null,
     fixedCost: input.fixedCost || 0, fixedAccrual: input.fixedAccrual || 'end',
-    notes: input.notes || '', wbs: input.wbs || null, collapsed: !!input.collapsed, levelDelay: input.levelDelay || 0,
+    notes: input.notes || '', wbs: input.wbs || null, code: input.code || '', collapsed: !!input.collapsed, levelDelay: input.levelDelay || 0,
     baselines: input.baselines || {},
   };
 }
@@ -146,7 +146,7 @@ export function cleanProject(raw) {
       type: oneOf(t.type, TASK_TYPES, 'units'), effort: t.effort === true, priority: Math.round(num(t.priority, 500, 0, 1000)),
       percent: num(t.percent, 0, 0, 100), actualStart: moment(t.actualStart), actualFinish: moment(t.actualFinish), resume: moment(t.resume),
       fixedCost: num(t.fixedCost, 0, 0, 1e15), fixedAccrual: oneOf(t.fixedAccrual, ACCRUALS, 'end'),
-      notes: str(t.notes, 20000), wbs: str(t.wbs, 80) || null, collapsed: t.collapsed === true, levelDelay: Math.round(num(t.levelDelay, 0, 0, 5256000)),
+      notes: str(t.notes, 20000), wbs: str(t.wbs, 80) || null, code: str(t.code, 80).trim(), collapsed: t.collapsed === true, levelDelay: Math.round(num(t.levelDelay, 0, 0, 5256000)),
     });
     if (!['asap', 'alap'].includes(out.constraint) && !out.constraintDate) out.constraint = 'asap';
     if (['asap', 'alap'].includes(out.constraint)) out.constraintDate = null;

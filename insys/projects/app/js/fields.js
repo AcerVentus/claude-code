@@ -44,6 +44,7 @@ export const TASK_FIELDS = {
   id: { title: 'ID', head: '', width: 46, align: 'right', fixed: true, get: (c, i) => String(i + 1) },
   info: { title: 'Indicators', head: '', width: 50, icons: taskIndicators, get: () => '' },
   wbs: { title: 'WBS', width: 70, get: (c, i) => c.o.wbs[i], edit: 'text', set: (c, i, text) => ({ wbs: text }) },
+  code: { title: 'Activity ID', width: 90, get: (c, i) => c.doc.tasks[i].code || '', edit: 'text', set: (c, i, text) => ({ code: text }) },
   name: { title: 'Task name', width: 250, tree: true, get: (c, i) => c.doc.tasks[i].name, edit: 'text', set: (c, i, text) => ({ name: text }) },
   duration: {
     title: 'Duration', width: 82, align: 'right',
@@ -112,7 +113,7 @@ export const TASK_FIELDS = {
 
 /** Columns grouped for the "Columns" dialog. */
 export const TASK_FIELD_GROUPS = [
-  ['Task', ['id', 'info', 'wbs', 'name', 'duration', 'start', 'finish', 'predecessors', 'successors', 'resources', 'notes']],
+  ['Task', ['id', 'info', 'wbs', 'code', 'name', 'duration', 'start', 'finish', 'predecessors', 'successors', 'resources', 'notes']],
   ['Scheduling', ['constraint', 'constraintDate', 'deadline', 'type', 'effort', 'milestone', 'priority', 'calendar', 'critical', 'totalSlack', 'freeSlack', 'earlyStart', 'earlyFinish', 'lateStart', 'lateFinish']],
   ['Progress', ['percent', 'actualStart', 'actualFinish', 'remaining', 'work', 'actualWork', 'remainingWork']],
   ['Cost', ['cost', 'fixedCost', 'actualCost', 'remainingCost']],

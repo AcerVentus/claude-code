@@ -7,7 +7,7 @@ import * as ops from '../core/ops.js';
 import { showMenu } from '../ui.js';
 
 /** Fields that the Delete key empties. */
-const CLEARABLE = new Set(['predecessors', 'successors', 'resources', 'deadline', 'constraintDate', 'notes', 'start', 'finish', 'actualStart', 'actualFinish', 'wbs']);
+const CLEARABLE = new Set(['predecessors', 'successors', 'resources', 'deadline', 'constraintDate', 'notes', 'start', 'finish', 'actualStart', 'actualFinish', 'wbs', 'code']);
 
 /** The columns of a table as the grid wants them, with the widths the user dragged them to. */
 export function gridColumns(table, fields) {

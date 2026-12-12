@@ -77,8 +77,8 @@ test('free slack is never more than total slack, and neither is negative for a t
       assert.ok(r.freeSlack >= 0, `seed ${seed} ${t.name}: free slack ${r.freeSlack}`);
       if (!r.summary) assert.ok(r.freeSlack <= Math.max(0, r.totalSlack), `seed ${seed} ${t.name}: free ${r.freeSlack} total ${r.totalSlack}`);
       assert.ok(r.es <= r.ef && r.start <= r.finish, `seed ${seed} ${t.name}: starts before it ends`);
-      // (a "must" or "no later than" date, or an as-late-as-possible task that is already late, can sit before the project's start)
-      if (!r.summary && ['asap', 'snet', 'fnet'].includes(t.constraint)) assert.ok(r.start >= s.projectStart, `seed ${seed} ${t.name}: not before the project's start`);
+      // (a task with a date of its own can sit before the project's start, and so can the tasks that follow it)
+      if (!r.summary && t.constraint === 'asap' && !t.manual && !s.scheduler.preds[i].length) assert.ok(r.start >= s.projectStart, `seed ${seed} ${t.name}: not before the project's start`);
     });
   }
 });

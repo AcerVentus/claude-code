@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('insysNative', {
   showInFolder: (path) => ipcRenderer.invoke('show-in-folder', path),
   print: () => ipcRenderer.invoke('print'),
   savePdf: (opts) => ipcRenderer.invoke('save-pdf', opts),
+  convert: (req) => ipcRenderer.invoke('convert', req),
   newWindow: () => ipcRenderer.invoke('new-window'),
   recent: () => ipcRenderer.invoke('recent'),
   openRecent: (path) => ipcRenderer.invoke('open-recent', path),

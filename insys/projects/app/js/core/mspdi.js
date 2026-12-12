@@ -9,7 +9,7 @@ import { parseXml, escapeXml } from './xml.js';
 import { newProject, newCalendar, newTask, newLink, newResource, newAssignment, cleanProject, BASELINES, nowStamp } from './model.js';
 import { standardWeek, tidyHours, flattenExceptions, wholeWeek, allExceptions } from './calendar.js';
 import { outline } from './outline.js';
-import { findCycle } from './schedule.js';
+import { findCycle, buildCalendars } from './schedule.js';
 import { variance, earnedValue } from './cost.js';
 
 const LINK = { FF: 0, FS: 1, SF: 2, SS: 3 };
@@ -299,7 +299,7 @@ function exceptionDays(ex, from, to) {
 }
 
 /**
- * Reads Microsoft Project XML. Returns { doc, notes }: the project, and what could not be
+ * Reads Microsoft Project XML. Returns { doc, notes, fileDates }: the project, and what could not be
  * carried over, in plain words. Throws when the text is not a Project XML file.
  */
 export function fromMspdi(text) {
@@ -347,13 +347,21 @@ export function fromMspdi(text) {
     }
     const exs = c.child('Exceptions');
     if (exs) {
+      // Where exceptions share a day, Project takes the one that repeats least: a single date first, then
+      // daily, yearly, monthly and weekly ones. Here the exception further down the list wins, so they
+      // are listed the other way round.
+      const ranked = [];
       for (const ex of exs.all('Exception')) {
         const tp = ex.child('TimePeriod');
         const from = tp && parseMoment(tp.val('FromDate')), to = tp && parseMoment(tp.val('ToDate'));
         if (from == null || to == null || to < from) continue;
         const hours = ex.bool('DayWorking') ? hoursOf(ex) : [];
-        for (const [a, b] of exceptionDays(ex, dayOf(from), dayOf(to))) exceptions.push({ name: ex.val('Name') || '', from: isoDay(a), to: isoDay(b), hours });
+        const type = ex.num('Type') ?? 1;
+        const rank = dayOf(from) === dayOf(to) ? 4 : type === 6 ? 0 : type === 4 || type === 5 ? 1 : type === 2 || type === 3 ? 2 : 3;
+        for (const [a, b] of exceptionDays(ex, dayOf(from), dayOf(to))) ranked.push({ rank, ex: { name: ex.val('Name') || '', from: isoDay(a), to: isoDay(b), hours } });
       }
+      ranked.sort((x, y) => x.rank - y.rank); // (a stable sort: the file's order is kept within a kind)
+      for (const r of ranked) exceptions.push(r.ex);
     } else exceptions.push(...legacy);
     if (!hasBase) { const std = standardWeek(); for (let d = 0; d < 7; d++) if (week[d] == null) week[d] = std[d]; }
     return { week, exceptions, baseUid: hasBase ? baseUid : null, plain: week.every((h) => h == null) && !exceptions.length, forResource };
@@ -378,7 +386,7 @@ export function fromMspdi(text) {
 
   // tasks
   const taskNodes = root.child('Tasks') ? root.child('Tasks').all('Task') : [];
-  const taskId = new Map();
+  const taskId = new Map(), fileDates = new Map();
   const pending = [];
   let blanks = 0, external = 0, earliest = null;
   const rows = taskNodes.map((n) => ({ n, id: n.num('ID') ?? 0 })).sort((a, b) => a.id - b.id);
@@ -425,6 +433,8 @@ export function fromMspdi(text) {
     }
     taskId.set(u, t.id);
     doc.tasks.push(t);
+    const fs = isoIn(n.val('Start')), ff = isoIn(n.val('Finish'));
+    if (!summary && fs && ff) fileDates.set(t.id, { start: fs, finish: ff });
     for (const l of n.all('PredecessorLink')) pending.push({ to: t.id, l });
   }
   s.start = iso(start ?? earliest ?? parseMoment(s.start));
@@ -481,7 +491,7 @@ export function fromMspdi(text) {
   }
   const summaryIds = new Set(doc.tasks.filter((_, i) => o.summary[i]).map((t) => t.id));
   let onSummary = 0;
-  const seen = new Set();
+  const seen = new Set(), asgDates = new Map(); // (the start and finish the file gives each assignment)
   const resById = new Map(doc.resources.map((r) => [r.id, r]));
   for (const n of root.child('Assignments') ? root.child('Assignments').all('Assignment') : []) {
     const task = taskId.get(n.val('TaskUID')), resource = resId.get(n.val('ResourceUID'));
@@ -489,8 +499,28 @@ export function fromMspdi(text) {
     if (summaryIds.has(task)) { onSummary++; continue; }
     seen.add(`${task}>${resource}`);
     const type = resById.get(resource).type;
-    doc.assignments.push(newAssignment({ task, resource, units: n.num('Units') ?? 1, work: type === 'work' ? parsePt(n.val('Work')) ?? 0 : 0, cost: type === 'cost' ? (n.num('Cost') || 0) / 100 : 0 }));
+    const asg = newAssignment({ task, resource, units: n.num('Units') ?? 1, work: type === 'work' ? parsePt(n.val('Work')) ?? 0 : 0, cost: type === 'cost' ? (n.num('Cost') || 0) / 100 : 0 });
+    doc.assignments.push(asg);
+    const from = parseMoment(n.val('Start')), to = parseMoment(n.val('Finish'));
+    if (from != null && to != null && to > from) asgDates.set(asg.id, [from, to]);
   }
   if (onSummary) notes.push(`${onSummary} ${onSummary === 1 ? 'assignment' : 'assignments'} on summary tasks ${onSummary === 1 ? 'was' : 'were'} left out: here only the tasks under a summary carry resources.`);
-  return { doc: cleanProject(doc), notes };
+  // In Project the work of an assignment need not be spread evenly: it can follow a contour, or hours can
+  // be typed into single days, and the assignment then lasts longer than its work divided by its units.
+  // Here work is spread evenly, so such an assignment is read at its average units over the time the
+  // file gives it: the dates, the work and the cost stay as they are in the file.
+  const cals = buildCalendars(doc);
+  const taskById = new Map(doc.tasks.map((t) => [t.id, t]));
+  let uneven = 0;
+  for (const a of doc.assignments) {
+    const res = resById.get(a.resource), t = taskById.get(a.task), d = asgDates.get(a.id);
+    if (res.type !== 'work' || !(a.units > 0) || !(a.work > 0) || !d || t.elapsed || t.type === 'duration' || t.percent > 0) continue;
+    const clock = (!t.ignoreResCal && res.calendar && cals.get(res.calendar)) || (t.calendar && cals.get(t.calendar)) || cals.get(s.calendar);
+    let time = 0;
+    try { time = clock.work(d[0], d[1]); } catch { continue; } // (a calendar with no working time)
+    if (time - a.work / a.units <= 1) continue;
+    a.units = a.work / time; uneven++;
+  }
+  if (uneven) notes.push(`${uneven} ${uneven === 1 ? 'assignment has' : 'assignments have'} work that is not spread evenly (a work contour, or hours typed into single days). Here ${uneven === 1 ? 'it is' : 'they are'} spread evenly at the average units, which keeps the dates, the work and the cost of the file.`);
+  return { doc: cleanProject(doc), notes, fileDates };
 }

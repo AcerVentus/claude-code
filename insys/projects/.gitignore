@@ -3,3 +3,4 @@ app/vendor/
 dist/
 tests/out/
 *.log
+reader/cache/

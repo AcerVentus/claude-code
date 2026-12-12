@@ -9,6 +9,8 @@ import { Store } from './core/store.js';
 import { newProject, parseProject, serialise, EXT } from './core/model.js';
 import { fromMspdi, toMspdi } from './core/mspdi.js';
 import { fromXer, toXer } from './core/xer.js';
+import { compareDates, datesSentence } from './core/compare.js';
+import { fromConverted } from './core/reader.js';
 import { sampleProject } from './core/sample.js';
 import * as ops from './core/ops.js';
 import { clearLeveling } from './core/level.js';
@@ -81,22 +83,56 @@ function setDoc(doc, { path = null, fileName = null, foreign = null, dirty = fal
 function decode(bytes) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
 }
-/** Read a file's bytes as a project: { doc, foreign, notes }. Throws with a sentence when it is not one. */
-export function readProject(name, bytes) {
-  const text = decode(bytes).replace(/^﻿/, '');
-  const head = text.slice(0, 2000).trimStart();
-  if (head.startsWith('ERMHDR')) {
-    const { doc, notes, fileDates } = fromXer(text);
-    return { doc, foreign: 'xer', notes, fileDates };
-  }
+/** What a file is, by how it begins: 'plan', 'xer', 'mspdi', 'pmxml', or 'other' (something for the file reader to try). */
+function kindOf(bytes) {
+  if (bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) return 'other'; // Microsoft's container: an .mpp
+  const head = decode(bytes.subarray(0, 4096)).replace(/^﻿/, '').trimStart();
+  if (head.startsWith('ERMHDR')) return 'xer';
+  if (head.startsWith('{')) return 'plan';
   if (head.startsWith('<')) {
-    if (/<APIBusinessObjects/.test(head)) throw new Error('This is a Primavera P6 XML file, which InSys Projects cannot open yet. In Primavera, export the project as XER instead.');
-    const { doc, notes } = fromMspdi(text);
-    return { doc, foreign: 'mspdi', notes };
+    if (/<APIBusinessObjects[\s>]/.test(head)) return 'pmxml';
+    if (/<Project[\s>]/.test(head)) return 'mspdi';
   }
-  if (head.startsWith('{')) return { doc: parseProject(text), foreign: null, notes: [] };
-  if (/\.mpp$/i.test(name) || text.startsWith('ÐÏ')) throw new Error('This is a Microsoft Project .mpp file, which InSys Projects cannot open. In Microsoft Project, use File, Save As and choose "XML Format", then open that file here.');
-  throw new Error('This file is not an InSys Projects plan, a Microsoft Project XML file or a Primavera XER file.');
+  return 'other';
+}
+/** Read the bytes of a file this app reads by itself: { doc, foreign, notes, fileDates }. Throws with a sentence when it is not one. */
+export function readProject(name, bytes) {
+  const kind = kindOf(bytes);
+  const text = kind === 'other' || kind === 'pmxml' ? '' : decode(bytes).replace(/^﻿/, '');
+  if (kind === 'xer') { const { doc, notes, fileDates } = fromXer(text); return { doc, foreign: 'xer', from: 'Primavera XER', notes, fileDates }; }
+  if (kind === 'mspdi') { const { doc, notes, fileDates } = fromMspdi(text); return { doc, foreign: 'mspdi', from: 'Microsoft Project XML', notes, fileDates }; }
+  if (kind === 'plan') return { doc: parseProject(text), foreign: null, notes: [] };
+  if (kind === 'pmxml') throw new Error('This is a Primavera P6 XML file. Opening it needs the InSys Projects desktop app.');
+  if (/\.(mpp|mpt|mpx)$/i.test(name) || bytes[0] === 0xd0) throw new Error('This is a Microsoft Project file. Opening it needs the InSys Projects desktop app.');
+  throw new Error(NOT_A_PROJECT);
+}
+const NOT_A_PROJECT = 'This file is not an InSys Projects plan, a Microsoft Project file or a Primavera file.';
+
+function readerProblem(res) {
+  switch (res.code) {
+    case 'missing': return res.built ? 'This copy of InSys Projects is missing its file reader, which opens Microsoft Project .mpp and Primavera P6 XML files. Installing the app again puts it back.' : 'The file reader has not been built. Run "npm run reader" in the app\'s folder, then try again.';
+    case 'password': return 'This file is protected with a password. Open it in Microsoft Project, save it without the password, and open that copy here.';
+    case 'unknown': return NOT_A_PROJECT;
+    case 'memory': return 'This file is too large to read.';
+    case 'timeout': return 'Reading this file took too long and was stopped.';
+    default: return `The file could not be read: it may be damaged, or of a kind that is not supported${res.error ? ` (${String(res.error).slice(0, 200)})` : ''}.`;
+  }
+}
+/**
+ * Read a file of any kind the app opens. Its own plans, Microsoft Project XML and Primavera XER are
+ * read here; anything else goes to the file reader, which hands back one of those two.
+ */
+async function readAny(name, data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  const kind = kindOf(bytes);
+  if (kind !== 'other' && kind !== 'pmxml') return readProject(name, bytes);
+  if (!native || !native.convert) return readProject(name, bytes); // (says that the desktop app is needed)
+  const to = kind === 'pmxml' ? 'xer' : 'mspdi';
+  const res = await native.convert({ name, data: bytes, to });
+  // without the file reader, a file that is plainly no Microsoft Project or Primavera file is simply not a project
+  if (!res.ok && res.code === 'missing' && kind === 'other' && bytes[0] !== 0xd0 && !/\.(mpp|mpt|mpx)$/i.test(name)) throw new Error(NOT_A_PROJECT);
+  if (!res.ok) throw new Error(readerProblem(res));
+  return fromConverted(decode(new Uint8Array(res.data)).replace(/^\uFEFF/, ''), to, res.info || {});
 }
 
 async function openFile(file) {
@@ -104,33 +140,43 @@ async function openFile(file) {
   if (file.error) { await alertBox('Could not open the file', `${file.name}: ${file.error}`); return; }
   let result;
   try {
-    result = await busy('Opening…', async () => readProject(file.name, file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data)));
+    result = await busy('Opening…', async () => readAny(file.name, file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data)));
   } catch (err) {
     await alertBox('Could not open the file', `${file.name}: ${err.message || err}`);
     return;
   }
-  const { doc, foreign, notes, fileDates } = result;
-  if (foreign && (!doc.name || doc.name === 'Project')) doc.name = baseName(file.name) || doc.name;
+  const { doc, foreign, from, notes, fileDates } = result;
+  if (foreign && (!doc.name || doc.name === 'Project' || doc.name === 'Imported project')) doc.name = baseName(file.name) || doc.name;
   setDoc(doc, { path: foreign ? null : file.path, fileName: file.name, foreign });
   if (native && file.path) native.opened(file.path); // it is a project: it goes on the list of recent files
   const lines = [];
-  if (foreign) lines.push(`Opened from a ${foreign === 'xer' ? 'Primavera XER' : 'Microsoft Project XML'} file. Save keeps it as an InSys Projects plan; use File, Export to write that format again.`);
-  if (fileDates) {
-    // say plainly how far the dates worked out here are from the ones in the file
-    let differ = 0, count = 0;
-    app.doc.tasks.forEach((t, i) => {
-      const want = fileDates.get(t.id);
-      if (!want) return;
-      count++;
-      const r = app.sched.rows[i];
-      if ((want.start && iso(r.start) !== want.start) || (want.finish && iso(r.finish) !== want.finish)) differ++;
-    });
-    if (count) lines.push(differ ? `${differ} of ${count} tasks have dates here that differ from the dates in the file.` : `All ${count} tasks have the same dates here as in the file.`);
-  }
+  if (foreign) lines.push(`Opened from a ${from} file. Save keeps it as an InSys Projects plan; use File, Export to write a Microsoft Project or Primavera file again.`);
+  // say plainly how far the dates worked out here are from the ones in the file
+  const told = datesSentence(compareDates(app.doc, app.sched, fileDates));
+  if (told) lines.push(told);
   for (const n of notes || []) lines.push(n);
   for (const w of app.sched.warnings || []) lines.push(w.text);
   app.notice(lines.join(' '));
 }
+
+/**
+ * Take a baseline from another file: a baseline schedule that came as a file of its own, as is usual
+ * with Primavera. Tasks are matched by activity ID, then by name.
+ */
+app.baselineFromFile = async (number = 0) => {
+  if (!app.store) return false;
+  const [file] = await pickFiles({ kind: 'open', title: 'Take the baseline from a file' });
+  if (!file) return false;
+  let other;
+  try { other = await busy('Reading…', async () => readAny(file.name, file.data)); } catch (err) { await alertBox('Could not read the file', `${file.name}: ${err.message || err}`); return false; }
+  let res = null;
+  try { app.commit(`Take ${number ? `baseline ${number}` : 'the baseline'} from a file`, (d) => { res = ops.baselineFrom(d, other.doc, number, other.fileDates); }); } catch (err) { if (!isUserError(err)) throw err; await alertBox('No baseline was taken', err.message); return false; }
+  if (!res) return false;
+  if (app.prefs.baseline !== number) { app.prefs.baseline = number; app.prefsChanged(); app.render(); }
+  const rest = res.tasks - res.matched;
+  app.notice(`${number ? `Baseline ${number}` : 'The baseline'} was taken from ${file.name}: ${res.matched} of ${res.tasks} tasks were matched by activity ID or name.${rest ? ` The other ${rest} ${rest === 1 ? 'has' : 'have'} no baseline.` : ''} The Tracking Gantt and the variance columns compare against it.`);
+  return true;
+};
 
 async function open() {
   if (!(await okToLeave())) return;
@@ -175,14 +221,41 @@ async function save(as = false) {
     return false;
   }
 }
+const EXPORTS = { mspdi: ['xml', 'Export as Microsoft Project XML', ''], xer: ['xer', 'Export as Primavera XER', ''], pmxml: ['xml', 'Export as Primavera P6 XML', ''], 'xer-baseline': ['xer', 'Export the baseline as Primavera XER', ' baseline'] };
+/** The baseline to write to a Primavera file: the one the views compare against if it has been kept, else the lowest kept. */
+function baselineToExport() {
+  const kept = Object.keys(app.doc.baselineInfo || {}).map(Number).filter((n) => Number.isInteger(n)).sort((a, b) => a - b);
+  const number = kept.includes(app.prefs.baseline) ? app.prefs.baseline : kept[0];
+  const snap = number == null ? null : ops.baselineSnapshot(app.doc, number);
+  return snap ? { number, name: number ? `Baseline ${number}` : 'The baseline', ...snap } : null;
+}
 async function exportAs(kind) {
   if (!app.store) return;
   const name = baseName(app.fileName) || app.doc.name || 'Project';
   try {
-    let text, notes = [];
-    if (kind === 'mspdi') text = toMspdi(app.doc, app.sched, app.fig, { now: app.now });
-    else { const out = toXer(app.doc, app.sched, app.fig, { now: app.now }); text = out.text; notes = out.notes; }
-    const target = await saveFile({ data: enc(text), defaultName: `${name}.${kind === 'mspdi' ? 'xml' : 'xer'}`, kind, title: kind === 'mspdi' ? 'Export as Microsoft Project XML' : 'Export as Primavera XER', recent: false });
+    let data, notes = [];
+    if (kind === 'mspdi') data = enc(toMspdi(app.doc, app.sched, app.fig, { now: app.now }));
+    else if (kind === 'xer-baseline') {
+      const base = baselineToExport();
+      if (!base) { await alertBox('There is no baseline to export', 'Keep a baseline first: Project, Set Baseline.'); return; }
+      data = enc(toXer(base.doc, base.sched, base.fig, { now: app.now }).text);
+      notes = [`${base.name} was written as a project of its own, on its baseline dates and with the same activity IDs as the project. In Primavera, import it and attach it to the project as its baseline.`];
+    } else {
+      const out = toXer(app.doc, app.sched, app.fig, { now: app.now });
+      data = enc(out.text); notes = out.notes;
+      if (kind === 'pmxml') {
+        // Primavera's XML holds the same things as its XER file; the file reader writes the one from the other.
+        // Unlike an XER file it can carry the project's baseline, which is a second project inside the file.
+        if (!native || !native.convert) { await alertBox('Could not export', 'Writing Primavera P6 XML needs the InSys Projects desktop app. Primavera also reads XER files, which can be exported here.'); return; }
+        const base = baselineToExport();
+        const res = await busy('Exporting…', () => native.convert({ name: `${name}.xer`, data, to: 'pmxml', baseline: base ? enc(toXer(base.doc, base.sched, base.fig, { now: app.now }).text) : null }));
+        if (!res.ok) { await alertBox('Could not export', readerProblem(res)); return; }
+        data = new Uint8Array(res.data);
+        notes = notes.filter((n) => !/^Baselines are not part of an XER file/.test(n));
+        if (base) notes.push(`${base.name} was written into the file as the project's baseline.`);
+      }
+    }
+    const target = await saveFile({ data, defaultName: `${name}${EXPORTS[kind][2]}.${EXPORTS[kind][0]}`, kind: kind === 'xer-baseline' ? 'xer' : kind, title: EXPORTS[kind][1], recent: false });
     if (!target) return;
     toast(`Exported ${target.name}`);
     if (notes.length) app.notice(`Exported ${target.name}. ${notes.join(' ')}`);
@@ -348,7 +421,7 @@ const actions = {
   new: newDoc, open, sample: openSample,
   save: () => save(false), 'save-as': () => save(true),
   'save-and-close': async () => { if (await save(false)) native.closeNow(); },
-  'export-mspdi': () => exportAs('mspdi'), 'export-xer': () => exportAs('xer'),
+  'export-mspdi': () => exportAs('mspdi'), 'export-xer': () => exportAs('xer'), 'export-pmxml': () => exportAs('pmxml'), 'export-xer-baseline': () => exportAs('xer-baseline'),
   'export-csv': () => exportCsv(), 'export-pdf': () => printDialog({ pdf: true }), print: () => printDialog({}),
   undo: () => { if (app.store.undo()) toast(`Undid: ${app.store.redoLabel}`, { ms: 1800 }); },
   redo: () => { if (app.store.redo()) toast(`Redid: ${app.store.undoLabel}`, { ms: 1800 }); },
@@ -428,6 +501,8 @@ function fileMenu(anchor) {
     { heading: 'Export' },
     { label: 'Microsoft Project XML…', fn: () => app.run('export-mspdi'), disabled: !has },
     { label: 'Primavera XER…', fn: () => app.run('export-xer'), disabled: !has },
+    { label: 'Primavera P6 XML…', fn: () => app.run('export-pmxml'), disabled: !has },
+    { label: 'Baseline as Primavera XER…', fn: () => app.run('export-xer-baseline'), disabled: !has },
     { label: 'This table as CSV…', fn: () => app.run('export-csv'), disabled: !has },
     { label: 'PDF…', fn: () => app.run('export-pdf'), disabled: !has },
     '-',
@@ -632,5 +707,5 @@ async function start() {
 
 // what the tests and the print layout reach for
 // for the tests, and for looking around from the developer tools
-window.insysProjects = { app, run: (a, arg) => app.run(a, arg), setDoc, readProject, openFile, DAY, parseMoment, iso, ops, newProject, sampleProject, serialise, print: () => import('./print.js') };
+window.insysProjects = { app, run: (a, arg) => app.run(a, arg), setDoc, readProject, readAny, openFile, DAY, parseMoment, iso, ops, newProject, sampleProject, serialise, print: () => import('./print.js') };
 start();

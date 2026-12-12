@@ -13,6 +13,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
+import { readerSkip, sampleFile } from './helpers-reader.mjs';
+
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +31,8 @@ const skip = process.platform === 'linux' && !process.env.DISPLAY ? 'no display 
 const opts = { skip, timeout: 120000 }; // a test that hangs fails instead of holding up the run
 const has = (cmd) => { try { execFileSync(cmd, ['-v'], { stdio: 'ignore' }); return true; } catch { return false; } };
 const poppler = has('pdfinfo') && has('pdftotext');
+// Opening .mpp and Primavera XML needs the file reader (npm run reader); a packaged app carries its own.
+const readerOpts = { ...opts, skip: skip || readerSkip() };
 
 async function start(...files) {
   const exe = process.env.INSYS_APP_EXE;
@@ -92,7 +96,7 @@ test('the desktop app starts on the start card, sandboxed, with its own menu', o
   assert.equal(await page.evaluate(() => location.protocol), 'insys:');
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined', 'the page has no access to Node');
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined');
-  assert.deepEqual(await page.evaluate(() => Object.keys(window.insysNative).sort()), ['closeNow', 'newWindow', 'onMenu', 'onOpenFile', 'openDialog', 'openRecent', 'opened', 'print', 'ready', 'recent', 'saveDialog', 'savePdf', 'setState', 'setTheme', 'showInFolder', 'writeFile'], 'the bridge to the system is this short list and nothing else');
+  assert.deepEqual(await page.evaluate(() => Object.keys(window.insysNative).sort()), ['closeNow', 'convert', 'newWindow', 'onMenu', 'onOpenFile', 'openDialog', 'openRecent', 'opened', 'print', 'ready', 'recent', 'saveDialog', 'savePdf', 'setState', 'setTheme', 'showInFolder', 'writeFile'], 'the bridge to the system is this short list and nothing else');
   assert.equal(await title(), 'InSys Projects');
   const prefs = await app.evaluate(({ BrowserWindow }) => { const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(); return { sandbox: p.sandbox, contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration }; });
   assert.deepEqual(prefs, { sandbox: true, contextIsolation: true, nodeIntegration: false });
@@ -341,4 +345,109 @@ test('a Microsoft Project file opens from the command line, and Save keeps it as
   assert.equal(await page.isVisible('#welcome .card'), true);
   await page.waitForSelector('#recent .recent');
   assert.deepEqual(await page.locator('#recent .recent').allTextContents(), ['From Project.isproj', 'out.xml', 'Fit-out plan.isproj'], 'and the start card still lists the recent files, without the one that would not open');
+});
+
+// ---- Microsoft Project .mpp and Primavera P6 XML, through the file reader ------------------------------
+const noticeText = (re) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById('noticeText').textContent), re.source, { timeout: 60000 });
+const openThroughDialog = async (file) => { await answerDialog('open', file); await menuClick(['File', 'Open…']); };
+
+test('a Microsoft Project .mpp file opens from the Open dialog with the dates Project gave it', readerOpts, async () => {
+  await asked();
+  await openThroughDialog(sampleFile('mpxj/task-links-project2013-mpp14.mpp'));
+  await page.waitForSelector('.grid-row');
+  await noticeText(/Opened from a Microsoft Project file/);
+  const notice = await page.textContent('#noticeText');
+  assert.match(notice, /All 16 tasks have the same dates here as in the file\./);
+  assert.match(notice, /Save keeps it as an InSys Projects plan/);
+  assert.equal((await names()).length, 16);
+  assert.equal(await title(), 'task-links-project2013-mpp14 - InSys Projects');
+  assert.deepEqual(await state(() => { const { app, iso } = window.insysProjects; return [iso(app.sched.rows[1].start), iso(app.sched.rows[9].start)]; }), ['2014-10-20T08:00', '2014-11-03T08:00']);
+  const q = await asked();
+  assert.deepEqual(q[0].filters.map((f) => f.name), ['Project files', 'InSys Projects plan', 'Microsoft Project', 'Primavera', 'All files']);
+  assert.ok(q[0].filters[0].extensions.includes('mpp') && q[0].filters[0].extensions.includes('xer'));
+  // Save offers a plan of our own; the .mpp is never written to
+  const before = fs.readFileSync(sampleFile('mpxj/task-links-project2013-mpp14.mpp'));
+  const copy = path.join(work, 'From mpp.isproj');
+  await answerDialog('save', copy);
+  await menuClick(['File', 'Save']);
+  await toast(/Saved From mpp\.isproj/);
+  assert.equal(path.basename((await asked())[0].defaultPath), 'task-links-project2013-mpp14.isproj');
+  assert.equal(JSON.parse(fs.readFileSync(copy, 'utf8')).tasks.length, 16);
+  assert.deepEqual(fs.readFileSync(sampleFile('mpxj/task-links-project2013-mpp14.mpp')), before);
+  // the older formats open the same way
+  await page.click('#noticeClose');
+  await openThroughDialog(sampleFile('tika/testPROJECT2003.mpp'));
+  await noticeText(/All 3 tasks have the same dates/);
+  assert.deepEqual(await names(), ['Aquire fox', 'Obtain Dog', 'Fox does his jump']);
+});
+
+test('a file with a password is refused in words, and the plan in the window stays', readerOpts, async () => {
+  await openThroughDialog(sampleFile('mpxj/password-protected-mpp9.mpp'));
+  await page.waitForSelector('#dialogs .dlg');
+  assert.match(await page.textContent('#dialogs .dlg'), /password-protected-mpp9\.mpp: This file is protected with a password\. Open it in Microsoft Project, save it without the password/);
+  await page.click('#dialogs .dlg button.primary');
+  await page.waitForSelector('#dialogs .dlg', { state: 'detached' });
+  assert.deepEqual(await names(), ['Aquire fox', 'Obtain Dog', 'Fox does his jump']);
+});
+
+test('Primavera P6 XML opens, and a plan is written as P6 XML and opens again as the same plan', readerOpts, async () => {
+  await openThroughDialog(sampleFile('mpxj/percent-complete-8.4.pmxml'));
+  await noticeText(/Opened from a Primavera P6 XML file/);
+  assert.match(await page.textContent('#noticeText'), /3 of 12 tasks have dates here that differ from the dates in the file/);
+  assert.equal(await title(), 'percent-complete-8.4 - InSys Projects');
+  assert.deepEqual(await state(() => window.insysProjects.app.doc.tasks.slice(0, 2).map((t) => [t.code, t.name])), [['A1000', 'Duration 0%'], ['A1010', 'Duration 25%']]);
+  await page.click('#noticeClose');
+  // the fit-out plan saved earlier, which has a baseline, goes out as Primavera XML
+  await openThroughDialog(plan);
+  await page.waitForFunction(() => window.insysProjects.app.doc.tasks.length === 23);
+  const rowsNow = () => state(() => { const { app, iso } = window.insysProjects; return app.doc.tasks.map((t, i) => [t.name, iso(app.sched.rows[i].start), iso(app.sched.rows[i].finish)]); });
+  const mine = await rowsNow();
+  const baseline = () => state(() => window.insysProjects.app.doc.tasks.map((t) => (t.baselines[0] ? [t.baselines[0].start, t.baselines[0].finish] : null)));
+  const myBaseline = await baseline();
+  const out = path.join(work, 'p6.xml');
+  await asked();
+  await answerDialog('save', out);
+  await menuClick(['File', 'Export', 'Primavera P6 XML…']);
+  await toast(/Exported p6\.xml/);
+  const text = fs.readFileSync(out, 'utf8');
+  assert.match(text.slice(0, 400), /<APIBusinessObjects/);
+  assert.equal((text.match(/<BaselineProject>/g) || []).length, 1);
+  assert.match(await page.textContent('#noticeText'), /The baseline was written into the file as the project's baseline\./);
+  assert.equal(path.basename((await asked())[0].defaultPath), 'Fit-out plan.xml');
+  await page.click('#noticeClose');
+  await openThroughDialog(out);
+  await noticeText(/Opened from a Primavera P6 XML file/);
+  const notice = await page.textContent('#noticeText');
+  assert.match(notice, /The baseline in the file was kept as the baseline of 19 tasks\./);
+  assert.match(notice, /All 19 tasks have the same dates here as in the file\./);
+  assert.deepEqual(await rowsNow(), mine);
+  const theirs = await baseline();
+  assert.deepEqual(theirs, myBaseline, 'the baseline of every task, and of the summaries above them');
+});
+
+test('the baseline goes out as a Primavera file of its own, and a baseline is taken from such a file', readerOpts, async () => {
+  await page.click('#noticeClose');
+  await openThroughDialog(plan);
+  await page.waitForFunction(() => window.insysProjects.app.fileName === 'Fit-out plan.isproj');
+  const base = path.join(work, 'Fit-out plan baseline.xer');
+  await asked();
+  await answerDialog('save', base);
+  await menuClick(['File', 'Export', 'Baseline as Primavera XER…']);
+  await toast(/Exported Fit-out plan baseline\.xer/);
+  assert.match(fs.readFileSync(base, 'utf8'), /^ERMHDR\t/);
+  assert.equal(path.basename((await asked())[0].defaultPath), 'Fit-out plan baseline.xer');
+  assert.match(await page.textContent('#noticeText'), /The baseline was written as a project of its own/);
+  await page.click('#noticeClose');
+  // Project, Set Baseline, "Take the baseline from a file": here as baseline 1
+  const kept = await state(() => window.insysProjects.app.doc.tasks.map((t) => (t.baselines[0] ? [t.baselines[0].start, t.baselines[0].finish] : null)));
+  await answerDialog('open', base);
+  await menuClick(['Project', 'Set Baseline…']);
+  await page.waitForSelector('#dialogs .dlg #blWhich');
+  await page.selectOption('#dialogs .dlg #blWhich', '1');
+  await page.check('#dialogs .dlg input[name="blWhat"][value="file"]');
+  await page.click('#dialogs .dlg button.primary');
+  await noticeText(/Baseline 1 was taken from Fit-out plan baseline\.xer: 19 of 19 tasks were matched/);
+  const taken = await state(() => window.insysProjects.app.doc.tasks.map((t) => (t.baselines[1] ? [t.baselines[1].start, t.baselines[1].finish] : null)));
+  assert.deepEqual(taken, kept, 'baseline 1 now holds what baseline 0 held');
+  assert.equal(await state(() => window.insysProjects.app.prefs.baseline), 1);
 });

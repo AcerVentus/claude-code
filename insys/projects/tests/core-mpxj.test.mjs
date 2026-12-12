@@ -4,7 +4,11 @@
 // compared. Skipped when MPXJ (Python package `mpxj`, needs Java) is not installed.
 //
 // Where the two differ on purpose, the project is left out and counted, or the field is not compared:
-//  - MPXJ lets a link pull a task to before the project's start; here, as in Project, it does not.
+//  - A lead, or a link to a task's finish, would put a task before the project's start. MPXJ holds the
+//    task at the project's start only for a finish-to-finish link; here every kind of link is held,
+//    unless the task before it itself sits before the project's start (a task with a date of its own
+//    there, and what follows it, are scheduled the same by both, as the real files in
+//    reader.test.mjs show).
 //  - A start link out of a summary: MPXJ ties it to the task that starts first before links on
 //    summaries are counted; here it follows the summary's real start.
 //  - A summary is critical here when a task under it is.

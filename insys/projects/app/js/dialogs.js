@@ -145,10 +145,12 @@ export async function taskInfo(id, tab = 'general') {
   const calendar = select([{ value: '', label: 'None: the project\'s calendar' }, ...c.doc.calendars.map((cal) => ({ value: cal.id, label: cal.name }))], t.calendar || '', off);
   const ignoreRes = check('Ignore the calendars of the people on it', t.ignoreResCal, off);
   const wbs = text(t.wbs || '', { placeholder: c.o.wbs[i] });
+  const code = text(t.code || '');
   const fixedCost = text(formatNumber(t.fixedCost || 0, 2, true));
   const fixedAccrual = select(pairs(ACCRUALS), t.fixedAccrual || 'end');
   const actualStart = dateBox(t.actualStart, off), actualFinish = dateBox(t.actualFinish, off), resume = dateBox(t.resume, off);
   const advanced = h('div', {}, row2(field('Constraint', constraint), field('Constraint date', constraintDate)), row2(field('Deadline', deadline, 'A mark on the chart; it does not move the task'), field('WBS code', wbs)),
+    row2(field('Activity ID', code, 'The ID this task has in Primavera files'), h('div', {})),
     row2(field('Task calendar', calendar), ignoreRes), row2(field(`Fixed cost (${S.currency})`, fixedCost), field('Fixed cost falls due', fixedAccrual)),
     h('h3', {}, 'What has happened'), row2(field('Actual start', actualStart), field('Actual finish', actualFinish)), row2(field('Work stopped; take it up again on', resume), h('span')));
 
@@ -196,6 +198,7 @@ export async function taskInfo(id, tab = 'general') {
         }
         if (priority.value.trim() !== String(t.priority ?? 500)) patch.priority = Number(priority.value);
         if ((wbs.value.trim() || null) !== (t.wbs || null)) patch.wbs = wbs.value;
+        if (code.value.trim() !== (t.code || '')) patch.code = code.value;
         const fixed = parseMoney(fixedCost.value || '0');
         if (fixed == null) return refuse('The fixed cost is not an amount of money.', fixedCost);
         if (Math.abs(fixed - (t.fixedCost || 0)) > 1e-9) patch.fixedCost = fixed;
@@ -581,17 +584,20 @@ export async function baselineDialog() {
   const which = select(options, String(c.baseline), { id: 'blWhich' });
   const what = h('div', {},
     h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'blWhat', value: 'set', checked: true }), h('span', {}, h('b', {}, 'Set the baseline'), h('small', {}, 'Keep the dates, work and cost of today\'s plan to compare against later'))),
+    h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'blWhat', value: 'file' }), h('span', {}, h('b', {}, 'Take the baseline from a file…'), h('small', {}, 'Keep the dates of another Microsoft Project or Primavera file, such as the baseline schedule a contractor sent; tasks are matched by activity ID, then by name'))),
     h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'blWhat', value: 'clear' }), h('span', {}, h('b', {}, 'Clear the baseline'), h('small', {}, 'Forget what was kept'))));
   const picked = app.sel.rows.size;
   const scope = select([{ value: 'all', label: 'The whole project' }, ...(picked ? [{ value: 'sel', label: `The ${picked} selected ${picked === 1 ? 'task' : 'tasks'}` }] : [])], 'all', { id: 'blScope' });
   const show = check('Compare against this baseline in the Tracking Gantt and the variance columns', true);
+  let fromFile = null;
   const ok = await dialog({
     title: 'Baseline',
     content: h('div', {}, field('Which baseline', which), what, field('For', scope), show),
     buttons: [{ label: 'Cancel', value: false }, {
       label: 'OK', value: true, primary: true,
       validate: () => {
-        const n = Number(which.value), clear = what.querySelector('input:checked').value === 'clear';
+        const n = Number(which.value), choice = what.querySelector('input:checked').value, clear = choice === 'clear';
+        if (choice === 'file') { fromFile = n; return true; } // the file is asked for once this dialog has closed
         const ids = scope.value === 'sel' ? [...app.sel.rows] : null;
         if (clear && !c.doc.tasks.some((t) => t.baselines && t.baselines[n])) return refuse(`${baselineName(n)} has not been saved, so there is nothing to clear.`);
         const done = attempt(clear ? `Clear ${baselineName(n).toLowerCase()}` : `Set ${baselineName(n).toLowerCase()}`, (d) => { if (clear) ops.clearBaseline(d, n, ids); else ops.setBaseline(d, n, ids); });
@@ -601,6 +607,7 @@ export async function baselineDialog() {
       },
     }],
   });
+  if (ok && fromFile != null) return app.baselineFromFile(fromFile);
   return ok;
 }
 
@@ -751,7 +758,8 @@ export function aboutDialog(version) {
     title: 'About InSys Projects',
     content: h('div', { class: 'about' }, h('img', { src: 'vendor/suite/icon.svg', alt: '', width: 64, height: 64 }), h('p', {}, h('b', {}, `InSys Projects ${version || ''}`.trim())),
       h('p', {}, 'Project scheduling on your own computer: tasks and summaries, links with lags, constraints, calendars, the critical path, resources and leveling, costs, baselines and earned value.'),
-      h('p', {}, 'Reads and writes its own .isproj plans, Microsoft Project XML and Primavera XER. Part of the InSys suite.')),
+      h('p', {}, 'Opens Microsoft Project files (.mpp, .mpt, .mpx, XML) and Primavera files (XER, P6 XML), and writes Microsoft Project XML, Primavera XER and Primavera P6 XML, beside its own .isproj plans. Part of the InSys suite.'),
+      h('p', { class: 'small' }, 'Microsoft Project .mpp files and Primavera P6 XML are read with the open-source MPXJ library (LGPL). Its licence and those of the libraries it uses are in the "reader" folder inside the app.')),
     buttons: [{ label: 'Close', value: true, primary: true }],
   });
 }

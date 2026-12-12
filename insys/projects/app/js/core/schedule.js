@@ -214,12 +214,17 @@ export class Scheduler {
     // an as-late-as-possible task hands its late dates to a task that is not one
     const useLate = late && this.p[rel.from].constraint === 'alap' && this.p[rel.to].constraint !== 'alap';
     const start = useLate ? P.ls : P.es, finish = useLate ? P.lf : P.ef;
+    let v;
     switch (rel.type) {
-      case 'SS': return this.addLag(rel, start);
-      case 'FF': return Math.max(this.projectStart, this.addLag(rel, this.bwdRest(i, finish)));
-      case 'SF': return this.addLag(rel, this.bwd(i, start));
-      default: return this.addLag(rel, finish);
+      case 'SS': v = this.addLag(rel, start); break;
+      case 'FF': v = this.addLag(rel, this.bwdRest(i, finish)); break;
+      case 'SF': v = this.addLag(rel, this.bwd(i, start)); break;
+      default: v = this.addLag(rel, finish);
     }
+    // A link from a task inside the project never pulls a task to before the project starts (a lead, or
+    // a link to a task's finish, would otherwise). A task that has a date of its own before the project
+    // start sits there, as in Microsoft Project, and the tasks after it simply follow it.
+    return v < this.projectStart && P.es >= this.projectStart ? this.projectStart : v;
   }
   delayOf(i) { return this.delays ? this.delays.get(this.tasks[i].id) || 0 : this.tasks[i].levelDelay || 0; }
 
@@ -228,10 +233,13 @@ export class Scheduler {
     if (p.mstart != null && p.astart == null) { R.es = p.mstart; R.ef = this.fwd(i, p.mstart); return; }
     let es, ef = null;
     if (p.astart == null) {
-      const floor = this.nextStart(i, this.projectStart);
-      es = floor;
-      // links never pull a task to before the project starts
-      for (const rel of this.preds[i]) { if (rel.group) this._pickFirst(rel, late); const v = this._fromLink(rel, late); if (v > es) es = v; }
+      // A task with nothing before it starts with the project, unless it has an earliest date of its
+      // own; a task with links starts where they put it.
+      if (!this.preds[i].length) es = p.constraint === 'snet' ? p.cdate : p.constraint === 'fnet' ? this.bwd(i, p.cdate) : this.projectStart;
+      else {
+        es = -Infinity;
+        for (const rel of this.preds[i]) { if (rel.group) this._pickFirst(rel, late); const v = this._fromLink(rel, late); if (v > es) es = v; }
+      }
       es = this.nextStart(i, es);
       if (p.constraint === 'snet') { if (es < p.cdate) es = this.nextStart(i, p.cdate); }
       else if (p.constraint === 'fnet') { const v = this.bwd(i, p.cdate); if (es < v) es = this.nextStart(i, v); }
