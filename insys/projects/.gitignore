@@ -1,0 +1,6 @@
+node_modules/
+app/vendor/
+dist/
+tests/out/
+*.log
+reader/cache/

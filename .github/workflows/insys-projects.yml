@@ -1,0 +1,181 @@
+name: "InSys Projects"
+
+# Tests InSys Projects and builds its Mac and Windows installers.
+# This workflow does not call Claude, so the hardening rules for Claude jobs
+# do not apply to it. It needs no secrets and only reads the repository.
+# The only things it downloads besides npm and pip packages are the MPXJ
+# library and the Eclipse Temurin Java kit for the app's file reader, both
+# pinned by SHA-256 checksum in insys/projects/scripts/reader.mjs.
+
+on:
+  pull_request:
+    paths:
+      - "insys/projects/**"
+      - "insys/design/**"
+      - ".github/workflows/insys-projects.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "insys/projects/**"
+      - "insys/design/**"
+      - ".github/workflows/insys-projects.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: insys-projects-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: insys/projects
+
+jobs:
+  test:
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      # MPXJ (a Python package that uses the Java already on this machine) is
+      # another program's scheduler and its reader of Microsoft Project and
+      # Primavera files: the tests check the app's dates and files against it.
+      # poppler reads the PDFs the app prints.
+      - name: Install the app and the test tools
+        run: |
+          npm ci
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends xvfb poppler-utils
+          python -m pip install -r tests/requirements.txt
+
+      # The file reader opens Microsoft Project .mpp files and Primavera P6 XML
+      # for the app (insys/projects/reader/README.md). The script downloads
+      # fixed versions of MPXJ and of the Java kit, and refuses a download
+      # whose SHA-256 checksum is not the one written in the script.
+      - name: Build the file reader
+        run: npm run reader
+
+      # INSYS_TEST_STRICT: a test that would be skipped because MPXJ, poppler
+      # or the file reader is missing fails instead, so this job cannot pass
+      # without those checks.
+      - name: Run all tests
+        run: xvfb-run -a npm test
+        env:
+          PYTHON: python
+          INSYS_TEST_STRICT: "1"
+
+  package:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Mac job runs on an Intel Mac, as the other InSys apps' do: it
+          # builds the installers for both kinds of Mac (Apple silicon and
+          # Intel) and runs the tests against the Intel build, which is the one
+          # this machine can start. To test the Apple silicon build instead, set
+          # os to macos-latest and packaged to the path under dist/mac-arm64.
+          - name: Mac
+            os: macos-15-intel
+            script: dist:mac
+            packaged: dist/mac/InSys Projects.app/Contents/MacOS/InSys Projects
+          - name: Windows
+            os: windows-latest
+            script: dist:win
+            packaged: dist/win-unpacked/InSys Projects.exe
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install the app and the test tools
+        run: |
+          npm ci
+          npm install --no-save playwright@1.63.0
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+      # The file reader for this machine (see the Linux job), so that the
+      # tests below open real Microsoft Project and Primavera files here too.
+      - name: Build the file reader
+        run: npm run reader
+
+      # The scheduling engine is plain JavaScript and runs the same everywhere,
+      # but dates and file paths are where systems differ, so its tests run
+      # here too (without MPXJ's own scheduler, which only the Linux job
+      # installs). INSYS_TEST_READER: the file reader must be there.
+      - name: Test the scheduling engine and the file reader on ${{ matrix.name }}
+        run: npm run test:core
+        env:
+          INSYS_TEST_READER: "1"
+
+      # Starts the real app on this operating system, saves and opens plans
+      # through its dialogs, exports, and saves a view as PDF.
+      - name: Test the desktop app on ${{ matrix.name }}
+        run: node --test tests/desktop.test.mjs
+        env:
+          INSYS_TEST_READER: "1"
+
+      # The build script first makes the file reader for every system the
+      # installer is for (both kinds of Mac here), then packs the app.
+      # The Mac build is signed "ad hoc" (no certificate, no secrets). The
+      # packaging tool skips signing on pull requests unless told otherwise.
+      - name: Build the installer
+        run: npm run ${{ matrix.script }}
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+
+      # The signature covers the Java runtime packed inside the app. The second
+      # half checks that each build carries the runtime for its own kind of Mac
+      # (the Apple silicon one cannot be started on this machine).
+      - name: Check the Mac app's signature is intact
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/InSys Projects.app"
+          codesign --verify --deep --strict --verbose=2 "dist/mac/InSys Projects.app"
+          file "dist/mac-arm64/InSys Projects.app/Contents/Resources/reader/runtime/bin/java" | grep -q arm64
+          file "dist/mac/InSys Projects.app/Contents/Resources/reader/runtime/bin/java" | grep -q x86_64
+          codesign --verify --strict "dist/mac-arm64/InSys Projects.app/Contents/Resources/reader/runtime/bin/java"
+          test -f "dist/mac-arm64/InSys Projects.app/Contents/Resources/reader/lib/mpxj.jar"
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: InSys-Projects-${{ matrix.name }}
+          path: |
+            insys/projects/dist/*.dmg
+            insys/projects/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      # The same desktop tests again, this time against the app as it was
+      # packed for the installer. Runs after the upload so that the installer
+      # can still be downloaded and tried when this step finds a problem.
+      - name: Test the packaged app on ${{ matrix.name }}
+        run: node --test tests/desktop.test.mjs
+        env:
+          INSYS_APP_EXE: ${{ github.workspace }}/insys/projects/${{ matrix.packaged }}
+          INSYS_TEST_READER: "1"

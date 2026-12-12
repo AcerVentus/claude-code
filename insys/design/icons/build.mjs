@@ -114,7 +114,7 @@ export const APPS = {
       <path d="M512 562v52M440 656l72-42 72 42" fill="none" stroke="#fff" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>`,
   },
   projects: {
-    name: 'InSys Projects', colour: 'Cerise', light: '#f0628f', deep: '#b61f57', status: 'proposed logo, app planned and not built yet',
+    name: 'InSys Projects', colour: 'Cerise', light: '#f0628f', deep: '#b61f57', status: 'shipping',
     glyph: () => `
       <path d="M352 300v98h60M442 416v98h40M532 570v54h76" fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
       <rect x="312" y="236" width="250" height="92" rx="26" fill="#fff"/>
