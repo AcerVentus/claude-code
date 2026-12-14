@@ -47,7 +47,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the PDF named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.doc && window.insysApp.viewer.pagesCount === 5);
-  assert.equal(await state(() => window.insysApp.version), '1.4.0');
+  assert.equal(await state(() => window.insysApp.version), '1.4.1');
   assert.equal(await state(() => window.insysApp.doc.path), docPath);
   assert.notEqual(await state(() => window.insysApp.platform), 'web');
   await page.waitForFunction(() => document.querySelectorAll('.page canvas').length > 0);
@@ -130,6 +130,55 @@ test('fonts installed on this computer can be typed with and are saved inside th
   assert.ok(fonts.some((f) => want.test(f.name) && f.embedded && !/bold/i.test(f.name)), `${family} is inside the file, got ${JSON.stringify(fonts)}`);
   assert.ok(fonts.some((f) => want.test(f.name) && f.embedded && /bold/i.test(f.name)), `${family} Bold is inside the file, got ${JSON.stringify(fonts)}`);
   await page.evaluate(() => window.insysApp.setFont('sans'));
+});
+
+// Manu, 2026-12-14: text typed in Calibri stopped the save ("Cannot decode glyph 0"). The fonts that do
+// this cannot be shipped with the tests, but the Windows and Mac test machines have them installed, so
+// here every installed font is put through the same code that Save uses.
+test('text in every font installed on this computer can be saved', { skip, timeout: 900000 }, async (t) => {
+  const res = await page.evaluate(async () => {
+    const fonts = await import('./js/fonts.js');
+    const ops = await import('./js/pdfops.js');
+    await fonts.loadSystemFonts();
+    const families = fonts.fontGroups()[2].fonts.map((f) => f.name);
+    const out = { families: families.length, real: [], pictured: [], failed: [], ms: 0 };
+    const started = performance.now();
+    const saveWith = async (batch) => {
+      const doc = await ops.PDFDocument.create();
+      doc.addPage([600, 40 + batch.length * 30]);
+      const objs = [batch.flatMap((family, i) => [
+        { id: `r${i}`, type: 'text', x: 20, y: 20 + i * 30, text: 'Hamburgefonstiv 0123 AaBbCc', size: 10, font: `sys:${family}`, color: '#000000' },
+        { id: `b${i}`, type: 'text', x: 320, y: 20 + i * 30, text: 'Bold and italic', size: 10, font: `sys:${family}`, bold: true, italic: true, color: '#000000' },
+      ])];
+      const report = await ops.applyObjects(doc, objs, new Map());
+      const bytes = await ops.save(doc);
+      if (report.skipped.length) throw new Error(`left out: ${JSON.stringify(report.skipped)}`);
+      await ops.load(bytes); // what was written can be read back
+      return report.pictured.map((id) => id.slice(4));
+    };
+    for (let i = 0; i < families.length; i += 10) {
+      const batch = families.slice(i, i + 10);
+      try {
+        const pictured = await saveWith(batch);
+        for (const f of batch) (pictured.includes(f) ? out.pictured : out.real).push(f);
+      } catch {
+        // find the font or fonts of this batch that stop the save
+        for (const f of batch) {
+          try { const pictured = await saveWith([f]); (pictured.includes(f) ? out.pictured : out.real).push(f); } catch (e) { out.failed.push(`${f}: ${String(e.message).slice(0, 120)}`); }
+        }
+      }
+      fonts.forgetFontFiles();
+    }
+    out.ms = Math.round(performance.now() - started);
+    return out;
+  });
+  t.diagnostic(`${res.families} installed font families in ${res.ms} ms: ${res.real.length} saved as real text, ${res.pictured.length} as pictures (${res.pictured.slice(0, 30).join(', ')})`);
+  const known = ['Calibri', 'Cambria', 'Consolas', 'Candara', 'Constantia', 'Corbel', 'Segoe UI', 'Segoe UI Emoji', 'MS Gothic', 'SimSun', 'Apple Color Emoji', 'Helvetica Neue', 'Menlo'];
+  t.diagnostic(`of the usual suspects: ${known.filter((f) => res.real.includes(f)).map((f) => `${f} real text`).concat(known.filter((f) => res.pictured.includes(f)).map((f) => `${f} picture`)).join('; ') || 'none installed'}`);
+  assert.deepEqual(res.failed, [], 'no installed font stops a save');
+  assert.ok(res.real.length + res.pictured.length === res.families && res.families > 0);
+  // Calibri and the fonts built like it must stay real, searchable text wherever they are installed
+  for (const f of ['Calibri', 'Cambria', 'Consolas']) if (res.real.includes(f) || res.pictured.includes(f)) assert.ok(res.real.includes(f), `${f} is saved as real text, not as a picture`);
 });
 
 test('the theme chosen in the app is also the theme of the window itself', { skip }, async () => {
@@ -425,13 +474,14 @@ test('closing with unsaved changes asks first, and Cancel keeps the window open'
   assert.equal(fs.statSync(docPath).mtimeMs, mtime);
 });
 
-test('several PDFs named when the app starts open as tabs of one window', { skip }, async () => {
+test('several PDFs named when the app starts open as tabs of one window, and the app asks the internet for nothing', { skip }, async (t) => {
   await app?.close().catch(() => {});
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'insys-desktop2-'));
   const files = ['alpha.pdf', 'beta.pdf', 'gamma.pdf'].map((n) => path.join(dir, n));
   fs.writeFileSync(files[0], fixture('basic.pdf')); fs.writeFileSync(files[1], fixture('mixed.pdf')); fs.writeFileSync(files[2], fixture('form.pdf'));
   const packaged = process.env.INSYS_APP_EXE;
-  const extra = ['--no-sandbox', `--user-data-dir=${path.join(dir, 'profile')}`, ...files];
+  const netlog = path.join(dir, 'net.json');
+  const extra = [`--log-net-log=${netlog}`, '--no-sandbox', `--user-data-dir=${path.join(dir, 'profile')}`, ...files];
   const app2 = await electron.launch(packaged ? { executablePath: path.resolve(packaged), args: extra } : { executablePath: require('electron'), args: [root, ...extra], cwd: root });
   try {
     const win = await app2.firstWindow();
@@ -452,9 +502,23 @@ test('several PDFs named when the app starts open as tabs of one window', { skip
     await win.waitForFunction(() => window.insysApp.viewer.pagesCount === 2 && document.getElementById('busy').hidden);
     // leave nothing unsaved behind, so that closing asks no questions
     await win.evaluate(() => { for (const d of window.insysApp.docs) d.dirty = false; window.insysApp.refresh(); });
+    // type something, so that anything typing would set off (a spelling checker, say) has its chance
+    await win.click('#toolbar [data-tool="text"]');
+    await clickAt(win, 1, 100, 560);
+    await win.waitForSelector('textarea.textEditor');
+    await win.keyboard.type('Typed with speling mistakes');
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(1500);
+    await win.evaluate(() => { for (const d of window.insysApp.docs) d.dirty = false; window.insysApp.refresh(); });
     await win.waitForTimeout(200);
   } finally {
     await app2.close().catch(() => {});
+    // "The app makes no network requests": the app's own record of its network activity for this whole
+    // session must show nothing that goes to the internet.
+    let urls = null;
+    try { urls = [...new Set([...fs.readFileSync(netlog, 'utf8').matchAll(/"url":"([^"]+)"/g)].map((m) => m[1]))]; } catch { /* no record was written */ }
     fs.rmSync(dir, { recursive: true, force: true });
+    if (urls) assert.deepEqual(urls.filter((u) => /^(https?|wss?|ftp):/i.test(u)), [], 'the app asked the internet for nothing');
+    else t.diagnostic('no network record was written on this system; the check for network requests did not run');
   }
 });

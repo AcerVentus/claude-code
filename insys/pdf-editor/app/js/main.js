@@ -7,7 +7,7 @@ import * as ops from './pdfops.js';
 import { rasterisePages } from './compress.js';
 import { Overlay, selectionRects, bbox, translate, rotateWithPage, newId } from './overlay.js';
 import { installFeatures } from './features.js';
-import { initFonts, loadSystemFonts, onFontsChanged, fontName, fontKnown, cssFamily } from './fonts.js';
+import { initFonts, loadSystemFonts, onFontsChanged, fontName, fontKnown, cssFamily, isStandard } from './fonts.js';
 import { openFontPicker } from './fontpicker.js';
 import { menuOpenFor, installTips } from './ui.js';
 
@@ -58,7 +58,7 @@ const app = {
   // `docs` is every open document, one per tab; `doc` is the one on screen. `sel` and `selPages`
   // belong to the document on screen and are put away with it when another tab is shown.
   doc: null, docs: [], tool: 'select', sel: null, selPages: new Set(), viewer, eventBus, store, toolProps,
-  actions: {}, version: '1.4.0', platform: 'web', windowId: 0,
+  actions: {}, version: '1.4.1', platform: 'web', windowId: 0,
 };
 window.insysApp = app;
 
@@ -709,12 +709,29 @@ async function buildOutput({ security = app.doc.security, progress = () => {} } 
   const hasObjs = d.objs.some((l) => l.length);
   const samePassword = (security ? security.userPassword || '' : '') === (d.password || '') && !(security && security.ownerPassword);
   if (!hasObjs && samePassword) return base;
-  const doc = await ops.load(base, d.password);
-  await ops.applyObjects(doc, d.objs, d.assets);
   const redactPages = d.objs.map((l, i) => (l.some((o) => o.type === 'redact') ? i : -1)).filter((i) => i >= 0);
-  if (!redactPages.length) return ops.save(doc, { security });
+  // What was added is drawn into the pages and the file is written. Should a font stop that (fonts are
+  // checked before they are used, so this is the last line of defence), the file is written once more
+  // with no font files in it: that text becomes a picture, and the document is saved all the same.
+  const write = async (plain) => {
+    const doc = await ops.load(base, d.password);
+    const report = await ops.applyObjects(doc, d.objs, d.assets, { plain });
+    const bytes = await ops.save(doc, redactPages.length ? {} : { security });
+    return { bytes, report };
+  };
+  let res;
+  try {
+    res = await write(false);
+  } catch (err) {
+    if (!d.objs.some((l) => l.some((o) => o.type === 'text' && !isStandard(o.font)))) throw err;
+    console.error('Saving with font files failed; saving that text as pictures instead.', err);
+    res = await write(true);
+  }
+  d.pictured = res.report.pictured.filter((id) => !isStandard(id)).map(fontName);
+  d.skipped = res.report.skipped;
+  if (!redactPages.length) return res.bytes;
   // Redacted pages are replaced by pictures of themselves, so nothing under the black boxes survives.
-  const drawn = await ops.save(doc);
+  const drawn = res.bytes;
   const flat = await rasterisePages(drawn, null, redactPages, { dpi: 200, quality: 0.9, onProgress: progress });
   if (!security) return flat;
   return ops.save(await ops.load(flat), { security });
@@ -741,8 +758,14 @@ async function writeOut(path) {
     d.name = result.name || d.name;
     d.dirty = false;
     refresh();
-    toast(hadRedact ? 'Saved. Redacted pages were turned into pictures so the hidden content is gone from the file.' : 'Saved.',
-      native && result.path ? { action: { label: 'Show in folder', fn: () => native.showInFolder(result.path) } } : {});
+    // Text in a font that cannot be stored in a PDF is saved as a picture of the text: say so, once per save.
+    const pics = [...new Set(d.pictured || [])];
+    const picNote = pics.length ? ` Text in ${pics.length === 1 ? pics[0] : `${pics.slice(0, -1).join(', ')} and ${pics.at(-1)}`} was saved as a picture, because ${pics.length === 1 ? 'that font' : 'those fonts'} cannot be stored in a PDF. It looks the same but cannot be searched.` : '';
+    toast((hadRedact ? 'Saved. Redacted pages were turned into pictures so the hidden content is gone from the file.' : 'Saved.') + picNote,
+      { ...(native && result.path ? { action: { label: 'Show in folder', fn: () => native.showInFolder(result.path) } } : {}), ...(picNote ? { ms: 9000 } : {}) });
+    // Never silently: an item that could not be written is named, with its page.
+    const left = d.skipped || [];
+    if (left.length) toast(`The document was saved, but ${left.length === 1 ? 'one item' : `${left.length} items`} on page ${[...new Set(left.map((x) => x.page))].join(', ')} could not be written into the file and ${left.length === 1 ? 'was' : 'were'} left out. Everything else is saved.`, { error: true, ms: 15000 });
     return true;
   } catch (err) {
     console.error(err);

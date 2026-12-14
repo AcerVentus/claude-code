@@ -1,6 +1,6 @@
 # InSys PDF Editor
 
-Version 1.4. A PDF viewer and editor for Mac and Windows, part of the InSys
+Version 1.4.1. A PDF viewer and editor for Mac and Windows, part of the InSys
 suite. It runs entirely on your own computer: files are never uploaded, and the
 app makes no network requests.
 
@@ -103,6 +103,10 @@ Safety rules the shell enforces: the page can only write to a file or folder
 you picked in a file dialog; files are written to a temporary file first and
 then swapped in, so a crash cannot leave half a PDF; the page cannot navigate
 away or open windows; requests for camera, microphone and the like are refused.
+The app asks the internet for nothing: requests to web addresses are cancelled,
+the app is started with no way to look up a server by name, and the spelling
+checker is kept from downloading a dictionary. A desktop test reads the app's
+own record of its network activity and fails if a web address appears in it.
 
 `npm run serve` runs the same app in a browser at `http://127.0.0.1:8377`,
 which is how most of the tests drive it. Opening and saving then go through
@@ -127,7 +131,7 @@ passwords and signatures back. `tests/desktop.test.mjs` starts the real
 desktop app, opens a file, edits it, saves through the menu and checks the
 file on disk.
 
-## Known limits in 1.4
+## Known limits in 1.4.1
 
 - **Edits become part of the page.** After saving, added text, shapes and
   pictures cannot be picked up and moved again (comments can). Undo works until
@@ -140,9 +144,18 @@ file on disk.
   the letters (most included fonts cover Western and Central European
   languages; Noto Sans, Noto Serif, Arimo, Tinos and Cousine also cover Greek
   and Cyrillic). Arabic, Hebrew, Indic and Thai writing, letters the font does
-  not have, and fonts whose maker forbids embedding are saved as a sharp
-  picture of the text: it looks right but cannot be searched. A font with no
-  bold or italic of its own is shown and saved in its plain style.
+  not have, colour (emoji) fonts, and fonts whose maker forbids embedding are
+  saved as a sharp picture of the text: it looks right but cannot be searched.
+  Save says so when that happens. A font with no bold or italic of its own is
+  shown and saved in its plain style.
+- **Saving does not depend on a font.** Every font is tried out before it is
+  written into the file. One that cannot be cut down to the letters used goes
+  in whole (up to 4 MB); one that cannot go in at all has its text saved as a
+  picture. An item that cannot be written is left out and named, and the rest
+  of the document is saved.
+- **Spelling** is checked as you type on the Mac only, where the system does
+  it. On Windows the built-in checker would download its dictionary from the
+  internet, so it is off.
 - **Times New Roman, Arial and Calibri** belong to the computer, not the app.
   They appear under "On this computer" in the desktop app. Tinos, Arimo and
   Carlito are included look-alikes with the same letter widths, for computers

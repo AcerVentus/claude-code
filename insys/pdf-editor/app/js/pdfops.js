@@ -251,8 +251,66 @@ export const setMetadata = (bytes, pw, meta) => edit(bytes, pw, (doc) => {
 });
 
 // ---- drawing helpers ------------------------------------------------------------
+// Joined letters and pair spacing are off, to match the screen.
+const FONT_FEATURES = { liga: false, clig: false, kern: false };
+/** A font that cannot be cut down to the letters used goes in whole, unless it is bigger than this. */
+const WHOLE_FONT_LIMIT = 4 * 1024 * 1024;
+
+/**
+ * Can this font file be written into a PDF with this text? pdf-lib only finds out when the whole
+ * document is saved, and one font it cannot write then stops the save. So the same work is done
+ * here first, in a scratch document, where a failure costs nothing.
+ */
+async function fontWrites(bytes, subset, text) {
+  try {
+    const scratch = await PDFDocument.create();
+    scratch.registerFontkit(globalThis.fontkit);
+    const font = await scratch.embedFont(bytes, { subset, features: FONT_FEATURES });
+    font.encodeText(text || ' ');
+    await font.embed();
+    return true;
+  } catch (err) {
+    console.warn('A font could not be stored in the PDF; trying another way.', err);
+    return false;
+  }
+}
+
 class Painter {
-  constructor(doc) { this.doc = doc; this.fonts = new Map(); this.images = new Map(); }
+  /** `plain`: store no font files at all; text in any font but the three standard ones becomes a picture. */
+  constructor(doc, { plain = false } = {}) { this.doc = doc; this.plain = plain; this.fonts = new Map(); this.images = new Map(); this.pictured = new Set(); }
+
+  /**
+   * Get every font file the objects need ready before anything is drawn, each proven to write with
+   * the letters it will be used for. A font that cannot be cut down to those letters goes in whole;
+   * one that cannot go in at all is left out, and its text is saved as a picture.
+   */
+  async prepare(objsByPage) {
+    if (this.plain) return;
+    const need = new Map(); // font file key -> { file, text }
+    for (const objs of objsByPage) {
+      for (const o of objs || []) {
+        if (o.type !== 'text' || isStandard(o.font)) continue;
+        const file = await fontFile(o).catch(() => null);
+        if (!file) continue;
+        if (!need.has(file.key)) need.set(file.key, { file, text: '' });
+        need.get(file.key).text += String(o.text || '').replace(/[\t\r\n]/g, ' ');
+      }
+    }
+    for (const [key, { file, text }] of need) {
+      let font = null;
+      const ways = [...(file.subset ? [true] : []), ...(file.bytes.length <= WHOLE_FONT_LIMIT ? [false] : [])];
+      for (const subset of ways) {
+        if (!(await fontWrites(file.bytes, subset, text))) continue;
+        try {
+          this.doc.registerFontkit(globalThis.fontkit);
+          font = await this.doc.embedFont(file.bytes, { subset, features: FONT_FEATURES });
+          font.insysChars = new Set(font.getCharacterSet());
+        } catch { font = null; }
+        if (font) break;
+      }
+      this.fonts.set(key, font);
+    }
+  }
 
   /** The PDF font for a piece of text, or null when its font cannot go into a PDF (it is then saved as a picture). */
   async font(o) {
@@ -261,25 +319,26 @@ class Painter {
       if (!this.fonts.has(name)) this.fonts.set(name, await this.doc.embedFont(StandardFonts[name]));
       return this.fonts.get(name);
     }
-    const file = await fontFile(o);
-    if (!file) return null;
-    if (!this.fonts.has(file.key)) {
-      let font = null;
-      try {
-        this.doc.registerFontkit(globalThis.fontkit);
-        // Only the letters used are stored. Joined letters and pair spacing are off, to match the screen.
-        font = await this.doc.embedFont(file.bytes, { subset: file.subset, features: { liga: false, clig: false, kern: false } });
-        font.insysChars = new Set(font.getCharacterSet());
-      } catch { font = null; }
-      this.fonts.set(file.key, font);
-    }
-    return this.fonts.get(file.key);
+    if (this.plain) return null;
+    const file = await fontFile(o).catch(() => null);
+    return (file && this.fonts.get(file.key)) || null;
   }
 
   async image(asset) {
     if (!this.images.has(asset.id)) {
-      const kind = imageKind(asset.bytes);
-      this.images.set(asset.id, kind === 'jpg' ? await this.doc.embedJpg(asset.bytes) : await this.doc.embedPng(asset.bytes));
+      let img;
+      try {
+        img = imageKind(asset.bytes) === 'jpg' ? await this.doc.embedJpg(asset.bytes) : await this.doc.embedPng(asset.bytes);
+      } catch (err) {
+        // A picture the screen can show but the PDF writer cannot read as it is: draw it again and store that.
+        console.warn('A picture could not be stored as it is; storing a redrawn copy.', err);
+        const bmp = await createImageBitmap(new Blob([asset.bytes]));
+        const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+        canvas.getContext('2d').drawImage(bmp, 0, 0);
+        bmp.close();
+        img = await this.doc.embedPng(new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+      }
+      this.images.set(asset.id, img);
     }
     return this.images.get(asset.id);
   }
@@ -324,9 +383,10 @@ function rotAbout(deg, cx, cy) {
 
 /** Text that the built-in PDF fonts cannot show is drawn as a sharp picture instead. */
 async function rasterText(o, m) {
-  const scale = 4;
   const pad = o.size * 0.25;
-  const canvas = new OffscreenCanvas(Math.ceil((m.w + pad * 2) * scale), Math.ceil((m.h + pad * 2) * scale));
+  // Four times the size for sharpness, less for a very large block of text: a canvas has a largest size.
+  const scale = Math.max(0.25, Math.min(4, 8000 / Math.max(m.w + pad * 2, m.h + pad * 2, 1)));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.ceil((m.w + pad * 2) * scale)), Math.max(1, Math.ceil((m.h + pad * 2) * scale)));
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
   ctx.font = cssFont(o);
@@ -347,6 +407,22 @@ function canEncode(font, text) {
     return true;
   }
   try { font.encodeText(text); return true; } catch { return false; }
+}
+
+/** The numbers each kind of object is drawn from. One that is not a real number would spoil the page it is written to. */
+const NUMBERS = {
+  whiteout: ['x', 'y', 'w', 'h'], redact: ['x', 'y', 'w', 'h'], rect: ['x', 'y', 'w', 'h', 'width'], ellipse: ['x', 'y', 'w', 'h', 'width'],
+  line: ['x1', 'y1', 'x2', 'y2', 'width'], arrow: ['x1', 'y1', 'x2', 'y2', 'width'], ink: ['width'], image: ['x', 'y', 'w', 'h'], text: ['x', 'y', 'size'], note: ['x', 'y'],
+};
+/** Refuse an object that cannot be drawn, before any of it is written. */
+function checkObject(o) {
+  const bad = (v) => typeof v !== 'number' || !Number.isFinite(v);
+  for (const k of NUMBERS[o.type] || []) if (bad(o[k])) throw new Error(`${o.type}: ${k} is not a number`);
+  for (const k of ['opacity', 'rot']) if (o[k] != null && bad(o[k])) throw new Error(`${o.type}: ${k} is not a number`);
+  if (o.type === 'text' && !(o.size > 0)) throw new Error('text: no size');
+  if (o.type === 'ink' && (!Array.isArray(o.points) || o.points.some((p) => !p || bad(p[0]) || bad(p[1])))) throw new Error('ink: a point is not a number');
+  if (isMarkup(o.type) && (!Array.isArray(o.rects) || o.rects.some((r) => !r || [r.x, r.y, r.w, r.h].some(bad)))) throw new Error(`${o.type}: an area is not a number`);
+  if (o.cover && [o.cover.x, o.cover.y, o.cover.w, o.cover.h].some(bad)) throw new Error('text: its cover is not a number');
 }
 
 /** Draw one object into the page's content, in view coordinates (the caller has set the matrix). */
@@ -413,6 +489,7 @@ async function objectOps(painter, page, o, assets) {
         });
         ops.push(endText());
       } else if (text.trim()) {
+        if (!font) painter.pictured.add(o.font);
         const r = await rasterText({ ...o, text }, m);
         const img = await painter.doc.embedPng(r.bytes);
         const key = page.node.newXObject('Im', img.ref);
@@ -498,9 +575,12 @@ export const NOTE_SIZE = 20;
 /**
  * Draw the user's objects into the document. `objsByPage[i]` is the list for
  * page i. Comments become real annotations; everything else becomes page content.
+ * With `plain`, no font file is stored: text in any but the standard fonts becomes a picture.
  */
-export async function applyObjects(doc, objsByPage, assets) {
-  const painter = new Painter(doc);
+export async function applyObjects(doc, objsByPage, assets, { plain = false } = {}) {
+  const painter = new Painter(doc, { plain });
+  await painter.prepare(objsByPage);
+  const skipped = [];
   const pages = doc.getPages();
   for (let i = 0; i < pages.length; i++) {
     const objs = objsByPage[i];
@@ -509,12 +589,22 @@ export async function applyObjects(doc, objsByPage, assets) {
     const g = viewGeom(page);
     const drawn = [];
     for (const o of objs) {
-      if (isMarkup(o.type)) addMarkupAnnot(doc, page, g, o);
-      else if (o.type === 'note') addNoteAnnot(doc, page, g, o);
-      else drawn.push(...await objectOps(painter, page, o, assets));
+      // Each item on its own: one that cannot be written is left out and reported, and the rest is saved.
+      try {
+        checkObject(o);
+        if (isMarkup(o.type)) addMarkupAnnot(doc, page, g, o);
+        else if (o.type === 'note') addNoteAnnot(doc, page, g, o);
+        else drawn.push(...await objectOps(painter, page, o, assets));
+      } catch (err) {
+        console.error(`An item on page ${i + 1} could not be written into the PDF and was left out.`, err);
+        skipped.push({ page: i + 1, type: o.type });
+      }
     }
     if (drawn.length) page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...g.M), ...drawn, popGraphicsState());
   }
+  // `pictured`: the fonts whose text went in as a picture because no font file could be stored for them.
+  // `skipped`: items that could not be written at all.
+  return { pictured: [...painter.pictured], skipped };
 }
 
 /** Remove annotations (by pdf.js id such as "12R") from pages; used when comments are taken over for editing. */
