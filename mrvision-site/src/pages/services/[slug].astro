@@ -1,0 +1,32 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../../layouts/Base.astro';
+import Banner from '../../components/Banner.astro';
+import Crumbs from '../../components/Crumbs.astro';
+import Cta from '../../components/Cta.astro';
+import { services, img, excerpt } from '../../lib/content';
+export function getStaticPaths() { return services.map((s) => ({ params: { slug: s.slug }, props: { s } })); }
+const { s } = Astro.props;
+const long = (s.body.match(/<li>/g) ?? []).length > 12;
+---
+<Base title={s.title} description={excerpt(`${s.intro} ${s.body}`, 155)} image={s.image ?? undefined}>
+  <Banner title={s.title} subtitle={s.intro || undefined} />
+  <Crumbs items={[['Services', '/services/'], [s.title]]} />
+  <section class="section" style="padding-top:36px">
+    <div class="container article">
+      <div>
+        {img(s.image) && (
+          <div class="lead-image"><Image src={img(s.image)!} alt={s.imageAlt || s.title} widths={[480, 800, 1200]} sizes="(max-width: 900px) 100vw, 760px" loading="eager" /></div>
+        )}
+        <div class:list={['prose', { 'prose--columns': long }]} style={long ? 'max-width:none' : undefined} set:html={s.body} />
+      </div>
+      <aside class="side-box" aria-label="All services">
+        <h2>All services</h2>
+        <ul>
+          {services.map((o) => <li><a href={`/services/${o.slug}/`} aria-current={o.slug === s.slug ? 'page' : undefined}>{o.title}</a></li>)}
+        </ul>
+      </aside>
+    </div>
+  </section>
+  <Cta />
+</Base>

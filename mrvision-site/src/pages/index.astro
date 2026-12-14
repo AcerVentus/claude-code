@@ -1,0 +1,87 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import Cta from '../components/Cta.astro';
+import { site, services, pages, img, excerpt } from '../lib/content';
+const hero = img('2025-03-cover-photo.png')!;
+const band = img('2020-11-refinery-3613526_1920_1.jpg');
+---
+<Base overlayHeader>
+  <section class="hero">
+    <Image class="hero__bg" src={hero} alt="Refinery at night" widths={[640, 960, 1280]} sizes="100vw" loading="eager" fetchpriority="high" quality={72} />
+    <div class="hero__plate">
+      <h1>{site.hero.title}</h1>
+      <p>{site.hero.text}</p>
+      <div class="hero__actions">
+        <a class="button button--solid" href="/services/">View services</a>
+        <a class="button button--light" href="/contact/">Contact us</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="why-title">
+    <div class="container">
+      <h2 id="why-title" class="section-title">Why choose us</h2>
+      <div class="features">
+        {site.whyChooseUs.map((f) => (
+          <div class="feature">
+            <div class="feature__icon"><Icon name={f.icon} size={34} /></div>
+            <h3><a href={`/${f.slug}/`}>{pages[f.slug].title}</a></h3>
+            <p>{excerpt(pages[f.slug].body, 130)}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--band" aria-labelledby="services-title">
+    <div class="container" data-carousel>
+      <div class="carousel-head">
+        <div>
+          <h2 id="services-title" class="section-title">{site.servicesIntro.title}</h2>
+          <p class="measure" style="margin:0.6em 0 0">{site.servicesIntro.text}</p>
+        </div>
+        <div class="carousel-buttons">
+          <button type="button" data-dir="prev" aria-label="Previous services"><Icon name="left" size={20} /></button>
+          <button type="button" data-dir="next" aria-label="Next services"><Icon name="right" size={20} /></button>
+        </div>
+      </div>
+      <ul class="service-track" data-track>
+        {services.map((s) => (
+          <li>
+            <a class="card" href={`/services/${s.slug}/`}>
+              <div class="card__media">{img(s.image) && <Image src={img(s.image)!} alt="" widths={[330, 660]} sizes="330px" loading="lazy" />}</div>
+              <div class="card__body"><h3>{s.title}</h3></div>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <Cta />
+
+  <section class="section highlights" aria-labelledby="highlights-title">
+    {band && <Image class="highlights__bg" src={band} alt="" widths={[640, 1280, 1920]} sizes="100vw" loading="lazy" quality={55} />}
+    <div class="container">
+      <h2 id="highlights-title">Our highlights, in short.</h2>
+      <ul>{site.highlights.map((h) => <li>{h}</li>)}</ul>
+    </div>
+  </section>
+
+  <section class="section section--band" aria-labelledby="process-title">
+    <div class="container">
+      <h2 id="process-title" class="section-title">Our process</h2>
+      <ol class="process">
+        {site.process.map((p) => (
+          <li>
+            <div class="process__icon"><Icon name={p.icon} size={40} /></div>
+            <h3>{p.title}</h3>
+            <p>{p.text}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+</Base>

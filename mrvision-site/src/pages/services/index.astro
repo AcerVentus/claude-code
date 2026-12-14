@@ -1,0 +1,34 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../../layouts/Base.astro';
+import Banner from '../../components/Banner.astro';
+import Cta from '../../components/Cta.astro';
+import { pages, services, serviceGroups, img, excerpt } from '../../lib/content';
+const page = pages['services'];
+---
+<Base title="Services" description="Engineering and consultancy services for oil and gas facilities: process, piping, pipeline, structural, electrical, instrumentation, HSE studies and more." image={page.banner ?? undefined}>
+  <Banner title="Services" subtitle={page.bannerSub} image={page.banner} />
+  <section class="section">
+    <div class="container" data-filter>
+      <div class="filters" role="group" aria-label="Filter services">
+        <button class="chip" type="button" data-chip="" aria-pressed="true">All</button>
+        {serviceGroups.map((g) => <button class="chip" type="button" data-chip={g} aria-pressed="false">{g}</button>)}
+      </div>
+      <ul class="grid" style="margin-top:28px">
+        {services.map((s) => (
+          <li data-item data-tags={s.tags.join('|')}>
+            <a class="card" href={`/services/${s.slug}/`}>
+              <div class="card__media">{img(s.image) && <Image src={img(s.image)!} alt="" widths={[360, 480, 720]} sizes="(max-width: 640px) 100vw, 360px" loading="lazy" />}</div>
+              <div class="card__body">
+                <h3>{s.title}</h3>
+                <p>{excerpt(s.body, 110)}</p>
+                <span class="card__more">Read more</span>
+              </div>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+  <Cta />
+</Base>

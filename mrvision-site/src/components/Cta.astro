@@ -1,0 +1,11 @@
+---
+import { site } from '../lib/content';
+---
+<section class="section cta">
+  <div class="container cta__inner">
+    <h2>{site.cta.title}</h2>
+    <p>{site.cta.text}</p>
+    <a class="button" href="/contact/">Contact us</a>
+    <p class="cta__call">Not sure yet? <a href={`tel:${site.phones[0][1]}`}>Give us a call</a> to discuss.</p>
+  </div>
+</section>

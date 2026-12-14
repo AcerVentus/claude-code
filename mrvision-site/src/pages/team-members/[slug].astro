@@ -1,0 +1,22 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../../layouts/Base.astro';
+import Crumbs from '../../components/Crumbs.astro';
+import { team, img, plain } from '../../lib/content';
+export function getStaticPaths() { return team.map((m) => ({ params: { slug: m.slug }, props: { m } })); }
+const { m } = Astro.props;
+---
+<Base title={m.name} description={`${m.name}, ${m.role}. ${plain(m.bio).slice(0, 110)}`.trim()}>
+  <Crumbs items={[['About', '/about-us/'], [m.name]]} />
+  <section class="section">
+    <div class="container profile">
+      <div class="profile__photo">{img(m.photo) && <Image src={img(m.photo)!} alt={m.name} width={560} loading="eager" />}</div>
+      <div>
+        <h1>{m.name}</h1>
+        <p class="profile__role">{m.role}</p>
+        <div class="prose" set:html={m.bio} />
+        <a class="back-link" href="/about-us/">Back to top management</a>
+      </div>
+    </div>
+  </section>
+</Base>

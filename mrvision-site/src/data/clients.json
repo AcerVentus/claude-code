@@ -1,0 +1,354 @@
+[
+ {
+  "slug": "adnoc",
+  "name": "Adnoc",
+  "logo": "2021-01-al-hosn.jpg",
+  "logoAlt": "Adnoc",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "adoc-japan",
+  "name": "ADOC Japan",
+  "logo": "2021-05-adoc.png",
+  "logoAlt": "ADOC",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "al-naboodah",
+  "name": "Al Naboodah",
+  "logo": "2021-01-al-naboodah.jpg",
+  "logoAlt": "Alnaboodah",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "alhajari",
+  "name": "Alhajari",
+  "logo": "2021-01-nsh.jpg",
+  "logoAlt": "Alhajari",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "bharat-oman",
+  "name": "Bharat Oman",
+  "logo": "2021-01-20.jpg",
+  "logoAlt": "Bharat Onam",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "bharat-petroleum",
+  "name": "Bharat Petroleum",
+  "logo": "2021-01-22.jpg",
+  "logoAlt": "Bharat Petroleum",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "bjackson-enterprises-llc",
+  "name": "Bjackson Enterprises LLC",
+  "logo": null,
+  "logoAlt": "",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "borouge",
+  "name": "Borouge",
+  "logo": "2021-01-2.jpg",
+  "logoAlt": "Borogue",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "butec",
+  "name": "Butec",
+  "logo": "2021-01-butec.jpg",
+  "logoAlt": "Butec",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "cairn",
+  "name": "CAIRN",
+  "logo": "2021-01-21.jpg",
+  "logoAlt": "CAIRN",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "chrevon",
+  "name": "Chrevon",
+  "logo": "2021-01-chevron.jpg",
+  "logoAlt": "Chervon",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "cosmo",
+  "name": "Cosmo",
+  "logo": "2021-01-cosmo.jpg",
+  "logoAlt": "Cosmo",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "cpstl",
+  "name": "cpstl",
+  "logo": "2021-01-23.jpg",
+  "logoAlt": "cpstl",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "dolphinoffshore",
+  "name": "Dolphinoffshore",
+  "logo": "2021-01-17.jpg",
+  "logoAlt": "Dolphinoffshore",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "dragon",
+  "name": "Dragon",
+  "logo": "2021-01-dragon.jpg",
+  "logoAlt": "Dragon",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "dubai-supply-authority-dusup",
+  "name": "Dubai Supply Authority (DUSUP)",
+  "logo": "2021-05-dusup-e1592390906578.jpg",
+  "logoAlt": "Dusup",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "dugas",
+  "name": "Dugas",
+  "logo": "2021-01-12.jpg",
+  "logoAlt": "Duga",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "dulam",
+  "name": "DULAM",
+  "logo": "2021-01-15.jpg",
+  "logoAlt": "DULAM",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "emco",
+  "name": "Emco",
+  "logo": "2020-11-emco.jpg",
+  "logoAlt": "Emco",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "furgo",
+  "name": "Furgo",
+  "logo": "2021-01-fugro.jpg",
+  "logoAlt": "Furgo",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "gasco",
+  "name": "Gasco",
+  "logo": "2021-01-gasco.jpg",
+  "logoAlt": "Gasco",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "gogas",
+  "name": "GOGAS",
+  "logo": "2021-01-9.jpg",
+  "logoAlt": "GOGAS",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "gulf-pipeing",
+  "name": "Gulf Pipeing",
+  "logo": "2021-01-14.jpg",
+  "logoAlt": "Gulf",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "heldex",
+  "name": "Heldex",
+  "logo": "2021-01-19.jpg",
+  "logoAlt": "Helidex",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "momentum",
+  "name": "Momentum",
+  "logo": "2021-01-10.jpg",
+  "logoAlt": "Momentum",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "imeco",
+  "name": "IMECO",
+  "logo": "2021-01-8_0.jpg",
+  "logoAlt": "Imeco",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "technip",
+  "name": "Technip",
+  "logo": "2021-01-7.jpg",
+  "logoAlt": "Technip",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "npcc",
+  "name": "NPCC",
+  "logo": "2021-01-4.jpg",
+  "logoAlt": "NPCC",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "takreer",
+  "name": "Takreer",
+  "logo": "2021-01-3.jpg",
+  "logoAlt": "Takreer",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "zadco",
+  "name": "Zadco",
+  "logo": "2021-01-1.jpg",
+  "logoAlt": "Zadco",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "meds",
+  "name": "Meds",
+  "logo": "2021-01-11.jpg",
+  "logoAlt": "Meds",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "ppe",
+  "name": "PPE",
+  "logo": "2021-01-18.jpg",
+  "logoAlt": "PPE",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "sandwell",
+  "name": "Sandwell",
+  "logo": "2021-01-16.jpg",
+  "logoAlt": "Sandwell",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "rakgas",
+  "name": "Rakgas",
+  "logo": "2021-01-13.jpg",
+  "logoAlt": "Rakgas",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "shell",
+  "name": "Shell",
+  "logo": "2020-11-shell.jpg",
+  "logoAlt": "Shell",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "abu-dubai-oil-co-ltd",
+  "name": "Abu Dubai Oil CO., LTD.",
+  "logo": "2020-11-5.jpg",
+  "logoAlt": "Abu Dubai Oil",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "bunduq",
+  "name": "Bunduq",
+  "logo": "2020-11-6.jpg",
+  "logoAlt": "Bunduq",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "telesom",
+  "name": "Telesom",
+  "logo": "2020-11-telesom.jpg",
+  "logoAlt": "Telesom",
+  "description": "",
+  "listed": true
+ },
+ {
+  "slug": "ilf",
+  "name": "Ilf",
+  "logo": null,
+  "logoAlt": "",
+  "description": "",
+  "listed": false
+ },
+ {
+  "slug": "target",
+  "name": "Target",
+  "logo": null,
+  "logoAlt": "",
+  "description": "",
+  "listed": false
+ },
+ {
+  "slug": "strata",
+  "name": "Strata",
+  "logo": null,
+  "logoAlt": "",
+  "description": "",
+  "listed": false
+ },
+ {
+  "slug": "reliance",
+  "name": "Reliance",
+  "logo": null,
+  "logoAlt": "",
+  "description": "",
+  "listed": false
+ },
+ {
+  "slug": "rompetrol",
+  "name": "Rompetrol",
+  "logo": null,
+  "logoAlt": "",
+  "description": "",
+  "listed": false
+ },
+ {
+  "slug": "hunt-oil-company",
+  "name": "Hunt Oil Company",
+  "logo": null,
+  "logoAlt": "",
+  "description": "",
+  "listed": false
+ }
+]

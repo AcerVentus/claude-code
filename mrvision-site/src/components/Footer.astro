@@ -1,0 +1,38 @@
+---
+import { Image } from 'astro:assets';
+import Icon from './Icon.astro';
+import { site, img } from '../lib/content';
+const logo = img('mrvision-logo_0.png')!;
+const year = new Date().getFullYear();
+---
+<footer class="site-footer">
+  <div class="container site-footer__grid">
+    <div>
+      <h2 class="footer-title">About</h2>
+      {site.footerAbout.map((p) => <p>{p}</p>)}
+    </div>
+    <div>
+      <h2 class="footer-title">Contact</h2>
+      <address>
+        {site.offices[0].name}<br />
+        {site.offices[0].lines.map((l) => <>{l}<br /></>)}
+      </address>
+      <p>
+        <a href={`tel:${site.phones[0][1]}`}>{site.phones[0][0]}</a><br />
+        <a href={`mailto:${site.emails[1]}`}>{site.emails[1]}</a>
+      </p>
+    </div>
+    <div>
+      <h2 class="footer-title">Follow us</h2>
+      <ul class="social">
+        {site.social.map(([name, href]) => (
+          <li><a href={href} rel="noopener" aria-label={`${site.name} on ${name}`}><Icon name={name.toLowerCase()} size={20} /></a></li>
+        ))}
+      </ul>
+    </div>
+  </div>
+  <div class="container site-footer__base">
+    <a href="/" aria-label={`${site.name} home`}><Image src={logo} alt={site.name} width={220} height={66} /></a>
+    <p>Copyright © {year} MR Vision. All rights reserved.</p>
+  </div>
+</footer>

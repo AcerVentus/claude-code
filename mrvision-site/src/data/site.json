@@ -1,0 +1,193 @@
+{
+ "name": "MR Vision Oilfield Services",
+ "legalName": "MR Vision Oilfield Services L.L.C.",
+ "url": "https://www.mrvpl.com",
+ "tagline": "Engineering & PMC for Oil & Gas Facilities",
+ "description": "Engineering and project management consultancy for onshore and offshore oil and gas facilities since 2006. Offices in Abu Dhabi, Michigan, Erbil and Kochi.",
+ "nav": [
+  [
+   "Home",
+   "/"
+  ],
+  [
+   "About",
+   "/about-us/"
+  ],
+  [
+   "Services",
+   "/services/"
+  ],
+  [
+   "Projects",
+   "/projects/"
+  ],
+  [
+   "Clients",
+   "/clients/"
+  ],
+  [
+   "Career",
+   "/career/"
+  ],
+  [
+   "Contact",
+   "/contact/"
+  ]
+ ],
+ "hero": {
+  "title": "Engineering & PMC for Oil & Gas Facilities",
+  "text": "Design engineering and project management consultancy for onshore and offshore oil and gas field facilities, since 2006."
+ },
+ "whyChooseUs": [
+  {
+   "slug": "support-during-entire-project-life-cycle",
+   "icon": "cycle"
+  },
+  {
+   "slug": "timely-delivery",
+   "icon": "clock"
+  },
+  {
+   "slug": "award-winning-quality",
+   "icon": "trophy"
+  }
+ ],
+ "servicesIntro": {
+  "title": "World-class Supplier of Engineering Services",
+  "text": "Provide enhanced value to our customers globally, with commitment on sustained improvement in all aspects of quality, health, safety and environmental standards."
+ },
+ "cta": {
+  "title": "Experience Excellence by Experts",
+  "text": "Let's discuss more about your engineering services need."
+ },
+ "highlights": [
+  "Global Delivery of our Engineering Services.",
+  "Serving the Oil & Gas majors in MENA & CIS Regions, from our base in the UAE.",
+  "Repeated Orders from existing Clients in the Oil & Gas segment.",
+  "Trouble Shooting, Integrity Assessments, Rehabilitation & Retrofitting Solutions."
+ ],
+ "process": [
+  {
+   "title": "Planning",
+   "text": "Project Planning & Management",
+   "icon": "tasks"
+  },
+  {
+   "title": "Data Collection",
+   "text": "Data Collection, Site Surveys & Verifications",
+   "icon": "database"
+  },
+  {
+   "title": "Design",
+   "text": "Design Basis / Philosophies & Discipline Engineering along with HSE Reviews",
+   "icon": "pencil"
+  },
+  {
+   "title": "Services & Support",
+   "text": "Procurement Services & Construction / Commissioning Support",
+   "icon": "wrench"
+  }
+ ],
+ "clientsTitle": "Trusted by some of the smartest companies",
+ "footerAbout": [
+  "MR Vision is an internationally well-established Consultancy company since 2006 having our offices in Abu Dhabi - UAE, Michigan - USA, Erbil - Kurdistan and Kochi - India. We undertake projects globally mainly in Middle East, Persian Gulf, Black sea, South East Asia, Africa, Malaysia, Australian water, India etc.",
+  "We have a widespread track record in the field of Design engineering & Project Management Consultancy for onshore & offshore oil & gas field facilities. Our engineering capabilities are derived from years of design experience in onshore and offshore facilities and we are capable in offering cost effective and time bound engineering services."
+ ],
+ "social": [
+  [
+   "Facebook",
+   "https://www.facebook.com/MRVisionOFS/"
+  ],
+  [
+   "Twitter",
+   "https://twitter.com/mrvisionOFS"
+  ],
+  [
+   "LinkedIn",
+   "https://www.linkedin.com/company/mr-vision-oilfield-services"
+  ],
+  [
+   "Pinterest",
+   "https://www.pinterest.com/mrvisionOFS/"
+  ],
+  [
+   "Instagram",
+   "https://www.instagram.com/mrvisionofs/"
+  ]
+ ],
+ "offices": [
+  {
+   "name": "MR Vision Oilfield Services L.L.C.",
+   "note": "Engineering & PMC for Oil & Gas Facilities",
+   "lines": [
+    "Floor-02, Office No. 203,",
+    "Building No.313, GIBCA Tower,",
+    "Khalifa Street, P.O Box No: 43826,",
+    "Abu Dhabi, U.A.E."
+   ]
+  },
+  {
+   "name": "MR Vision USA L.L.C.",
+   "note": "",
+   "lines": [
+    "43769 Sweetwood, Sterling Heights,",
+    "Michigan, U.S.A."
+   ]
+  },
+  {
+   "name": "Ascension",
+   "note": "Engineering Consultancy for Oil & Gas Facilities",
+   "lines": [
+    "Office No.02, Floor 07,",
+    "Block T3, Empire Business Towers,",
+    "Erbil, Kurdistan Region of Iraq"
+   ]
+  },
+  {
+   "name": "Vision MR Engineering Consultants (OPC) Pvt. Ltd.",
+   "note": "",
+   "lines": [
+    "Manakkalathil 1/114,",
+    "Kumblam North Road,",
+    "Kumblam, Kochi,",
+    "P.O Box: 682506, Kerala, India"
+   ]
+  }
+ ],
+ "phones": [
+  [
+   "+971 2 63 33045",
+   "+97126333045"
+  ],
+  [
+   "+971 50 67 11403",
+   "+971506711403"
+  ],
+  [
+   "+971 2 63 33047",
+   "+97126333047"
+  ]
+ ],
+ "emails": [
+  "mos@mrvpl.com",
+  "info@mrvpl.com"
+ ],
+ "careersEmail": "info@mrvpl.com",
+ "mapEmbed": "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3630.830616900703!2d54.35743051415905!3d24.491325065986143!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3e5e66668438fc13%3A0x72d4057ec1bd357a!2sM%20R%20VISION%20OILFIELD%20SERVICES!5e0!3m2!1sen!2sin!4v1611555146660!5m2!1sen!2sin",
+ "forms": {
+  "contactEndpoint": "",
+  "careerEndpoint": ""
+ },
+ "corrections": {
+  "Chrevon": "Chevron",
+  "Furgo": "Fugro",
+  "Abu Dubai Oil CO., LTD.": "Abu Dhabi Oil Co., Ltd.",
+  "Gulf Pipeing": "Gulf Piping",
+  "cpstl": "CPSTL",
+  "Dolphinoffshore": "Dolphin Offshore",
+  "Ilf": "ILF",
+  "DEBASISH MAJUMDAR": "Debasish Majumdar",
+  "ANTONIO MARTINEZ NIEMBRO": "Antonio Martinez Niembro",
+  "Adnoc": "ADNOC"
+ }
+}

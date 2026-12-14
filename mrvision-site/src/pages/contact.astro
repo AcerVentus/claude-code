@@ -1,0 +1,53 @@
+---
+import Base from '../layouts/Base.astro';
+import Banner from '../components/Banner.astro';
+import Icon from '../components/Icon.astro';
+import { site } from '../lib/content';
+const endpoint = site.forms.contactEndpoint;
+---
+<Base title="Contact us" description="Contact MR Vision Oilfield Services: offices in Abu Dhabi, Michigan, Erbil and Kochi. Phone, email and enquiry form.">
+  <Banner title="Contact us" />
+  <section class="section">
+    <div class="container contact-grid">
+      <div>
+        <h2 style="font-size:1.25rem;font-weight:700">Send us a message</h2>
+        <form class="form" method="post" action={endpoint || `mailto:${site.emails[1]}`} enctype={endpoint ? undefined : 'text/plain'} data-mailto={endpoint ? undefined : site.emails[1]}>
+          <div class="field"><label for="c-name">Your name <span class="req" aria-hidden="true">*</span></label><input id="c-name" name="name" type="text" autocomplete="name" required /></div>
+          <div class="field"><label for="c-email">Your email address <span class="req" aria-hidden="true">*</span></label><input id="c-email" name="email" type="email" autocomplete="email" required /></div>
+          <div class="field"><label for="c-subject">Subject <span class="req" aria-hidden="true">*</span></label><input id="c-subject" name="subject" type="text" required /></div>
+          <div class="field"><label for="c-message">Message <span class="req" aria-hidden="true">*</span></label><textarea id="c-message" name="message" required></textarea></div>
+          {endpoint && <div class="visually-hidden" aria-hidden="true"><label for="c-website">Leave this field empty</label><input id="c-website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>}
+          <div><button class="button button--solid" type="submit">Send message</button></div>
+          {!endpoint && <p class="form-note">Sending opens your email app with this message ready to send.</p>}
+        </form>
+      </div>
+      <div>
+        <h2 style="font-size:1.25rem;font-weight:700">Contact info</h2>
+        <ul class="contact-list">
+          {site.offices.map((o) => (
+            <li>
+              <Icon name="pin" size={24} />
+              <address style="margin:0">
+                <strong>{o.name}</strong>
+                {o.note && <small>{o.note}</small>}
+                {o.lines.map((l) => <>{l}<br /></>)}
+              </address>
+            </li>
+          ))}
+          <li>
+            <Icon name="phone" size={24} />
+            <div>{site.phones.map(([label, tel]) => <><a href={`tel:${tel}`}>{label}</a><br /></>)}</div>
+          </li>
+          <li>
+            <Icon name="mail" size={24} />
+            <div>
+              <small>For general enquiries</small>
+              {site.emails.map((e) => <><a href={`mailto:${e}`}>{e}</a><br /></>)}
+            </div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+  <iframe class="map" src={site.mapEmbed} title="Map: MR Vision Oilfield Services, Abu Dhabi" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+</Base>

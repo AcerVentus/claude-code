@@ -1,0 +1,14 @@
+---
+import { Image } from 'astro:assets';
+import { img } from '../lib/content';
+interface Props { title: string; subtitle?: string; image?: string | null }
+const { title, subtitle, image } = Astro.props;
+const bg = img(image);
+---
+<section class:list={['banner', { 'banner--plain': !bg }]}>
+  {bg && <Image class="banner__bg" src={bg} alt="" widths={[640, 960, 1440, 1920]} sizes="100vw" loading="eager" fetchpriority="high" quality={70} />}
+  <div class="container banner__inner">
+    <h1>{title}</h1>
+    {subtitle && <p>{subtitle}</p>}
+  </div>
+</section>

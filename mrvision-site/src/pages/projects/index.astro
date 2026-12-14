@@ -1,0 +1,41 @@
+---
+import Base from '../../layouts/Base.astro';
+import Banner from '../../components/Banner.astro';
+import Icon from '../../components/Icon.astro';
+import { pages, projects, projectTags, plain } from '../../lib/content';
+const page = pages['projects'];
+---
+<Base title="Projects" description={`${projects.length} engineering projects delivered for oil and gas clients: FEED and detailed engineering, installation engineering, integrity assessments, special studies and PMC.`} image={page.banner ?? undefined}>
+  <Banner title="Projects" image={page.banner} />
+  <section class="section">
+    <div class="container" data-filter>
+      <div class="filters" role="group" aria-label="Filter projects by type">
+        <button class="chip" type="button" data-chip="" aria-pressed="true">All</button>
+        {projectTags.map((t) => <button class="chip" type="button" data-chip={t} aria-pressed="false">{t}</button>)}
+      </div>
+      <div class="filter-bar">
+        <div class="search-field">
+          <Icon name="search" size={18} />
+          <label class="visually-hidden" for="project-search">Search projects</label>
+          <input id="project-search" type="search" placeholder="Search by title, client or place" data-search autocomplete="off" />
+        </div>
+        <p class="filter-count" aria-live="polite"><span data-count>{projects.length} of {projects.length}</span> projects</p>
+      </div>
+      <ul class="project-list">
+        {projects.map((p) => (
+          <li class="project-row" data-item data-tags={p.tags.join('|')} data-text={plain([p.title, p.clients.map((c) => c.name).join(' '), p.place, p.period, p.facts.map((f) => f.value).join(' ')].join(' ')).toLowerCase()}>
+            <a href={`/projects/${p.slug}/`}>
+              <div>
+                <h3>{p.title}</h3>
+                <span class="tag">{p.tags.join(', ')}</span>
+              </div>
+              <span class="meta">{p.clients.map((c) => c.name).join(', ')}</span>
+              <span class="meta">{p.period}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p data-empty hidden style="margin-top:24px">No projects match. Clear the search or choose "All".</p>
+    </div>
+  </section>
+</Base>

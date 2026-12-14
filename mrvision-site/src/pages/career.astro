@@ -1,0 +1,40 @@
+---
+import Base from '../layouts/Base.astro';
+import Banner from '../components/Banner.astro';
+import { site, pages } from '../lib/content';
+const page = pages['career'];
+const endpoint = site.forms.careerEndpoint;
+---
+<Base title="Career" description="Apply to join MR Vision Oilfield Services. Send us your details and CV." image={page.banner ?? undefined}>
+  <Banner title="Career" subtitle={page.bannerSub} image={page.banner} />
+  <section class="section">
+    <div class="container">
+      <h2 style="font-size:1.25rem;font-weight:700">Apply to join us</h2>
+      <form class="form" method="post" action={endpoint || `mailto:${site.careersEmail}`} enctype={endpoint ? 'multipart/form-data' : 'text/plain'} data-mailto={endpoint ? undefined : site.careersEmail} data-mailto-subject="Job application">
+        <div class="field"><label for="j-name">Full name <span class="req" aria-hidden="true">*</span></label><input id="j-name" name="full_name" type="text" autocomplete="name" required /></div>
+        <div class="field"><label for="j-email">Email <span class="req" aria-hidden="true">*</span></label><input id="j-email" name="email" type="email" autocomplete="email" required /></div>
+        <div class="field"><label for="j-position">Which position are you applying for? <span class="req" aria-hidden="true">*</span></label><textarea id="j-position" name="position" style="min-height:110px" required></textarea></div>
+        <div class="field">
+          <label for="j-status">Your current employment status</label>
+          <select id="j-status" name="employment_status">
+            <option value="">Select one</option>
+            <option>Employed</option>
+            <option>Unemployed</option>
+            <option>Self-employed</option>
+            <option>Student</option>
+          </select>
+        </div>
+        {endpoint ? (
+          <div class="field">
+            <label for="j-cv">Upload your CV</label>
+            <input id="j-cv" name="resume" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+            <p class="hint">One file. PDF or Word, up to 10 MB.</p>
+          </div>
+        ) : null}
+        {endpoint && <div class="visually-hidden" aria-hidden="true"><label for="j-website">Leave this field empty</label><input id="j-website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>}
+        <div><button class="button button--solid" type="submit">Send application</button></div>
+        {!endpoint && <p class="form-note">Sending opens your email app with your details filled in. Attach your CV (PDF or Word) to that email before you send it.</p>}
+      </form>
+    </div>
+  </section>
+</Base>

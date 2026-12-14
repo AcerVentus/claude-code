@@ -1,0 +1,72 @@
+{
+ "about-us": {
+  "title": "About Us",
+  "body": "<h2>MR VISION INTERNATIONAL OPERATION</h2><p>The company has enjoyed year on year growth and established engineering offices in Abu Dhabi - UAE, Michigan - USA, Erbil - Kurdistan/Iraq and Kochi - India with plans for future global expansion.</p><p><strong>VISION</strong></p><p>\"We strive to be a global and excellent engineering consultant through satisfied customers and our people\".</p><p><strong>MISSION </strong></p><p>MR Vision strives to be a world class supplier of engineering services by providing enhanced value to our customers globally, with commitment on sustained improvement in all aspects of quality, health, safety and environmental standards.</p><p><strong>RECOGNITIONS </strong></p><p>\"Project of the Year 2011\" by Oil &amp; Gas Journal was awarded to the project \"Installation of DANA Offshore Platform Structure in Malaysia\" for which MR Vision had provided installation engineering services to the EPC contractor Momentum Engineering, Dubai. Quality Management System to ISO-9001:2015. Environmental Management System to ISO-14001:2015. Occupational Health &amp; Safety Management System to ISO 45001:2018.</p><p><strong>OBJECTIVES </strong></p><ul><li>Conceptual Design</li><li>Front End Engineering &amp; Design</li><li>Detailed Engineering</li><li>Procurement, Construction &amp; Commissioning Assistances</li><li>Decommissioning Assistances</li><li>Project Management Consultancy Services</li><li>Plant Retrofitting studies, Process Troubleshooting and Design improvement services</li><li>Structural Integrity Assessments, Rehabilitation &amp; Retrofitting Solutions</li></ul><p>To provide a total Engineering solution for Oil &amp; Gas Industry and offer high quality, high end solutions and to build a good reputation for a long term association with our clients.</p>",
+  "banner": "2020-11-pexels-zukiman-mohamad-87236_3.jpg",
+  "bannerTitle": "ABOUT US",
+  "bannerSub": "Specialized Consultant Services"
+ },
+ "support-during-entire-project-life-cycle": {
+  "title": "Support during the entire Project Life Cycle",
+  "body": "<p>We provide support for all stages of the project: Conceptual Study, FEED, Detailed Engineering,<br/> Construction, Commissioning, Operation Trouble Shooting as well as de-commissioning/<br/> demolition at the end of the project life.</p>",
+  "banner": null,
+  "bannerTitle": "",
+  "bannerSub": ""
+ },
+ "timely-delivery": {
+  "title": "Timely delivery",
+  "body": "<p>On Time delivery in line with the Project Schedule is our hallmark!</p>",
+  "banner": null,
+  "bannerTitle": "",
+  "bannerSub": ""
+ },
+ "award-winning-quality": {
+  "title": "Award-winning quality",
+  "body": "<p>We take pride in the solutions we deliver. Our Engineering Solutions have facilitated our Clients to execute the Projects in Cost-Effective, Secure and Timely Manner. (Project of the Year Award from Oil &amp; Gas Journal : 2011)</p>",
+  "banner": null,
+  "bannerTitle": "",
+  "bannerSub": ""
+ },
+ "slideshow/oil-and-gas": {
+  "title": "Oil and Gas",
+  "body": "",
+  "banner": null,
+  "bannerTitle": "",
+  "bannerSub": ""
+ },
+ "career": {
+  "title": "Career",
+  "body": "",
+  "banner": "2020-11-pexels-fauxels-3183183_1.jpg",
+  "bannerTitle": "CAREER",
+  "bannerSub": "Thinking of joining our exciting team..?"
+ },
+ "contact": {
+  "title": "Contact Us",
+  "body": "",
+  "banner": null,
+  "bannerTitle": "",
+  "bannerSub": ""
+ },
+ "services": {
+  "title": "Services",
+  "body": "",
+  "banner": "2020-11-pexels-zukiman-mohamad-87236_1.jpg",
+  "bannerTitle": "Services",
+  "bannerSub": "Specialized Consultancy Services"
+ },
+ "projects": {
+  "title": "Projects",
+  "body": "",
+  "banner": "2021-05-picture2.jpg",
+  "bannerTitle": "Projects",
+  "bannerSub": ""
+ },
+ "clients": {
+  "title": "Clients",
+  "body": "",
+  "banner": "2020-11-refinery-3613526_1920_1.jpg",
+  "bannerTitle": "Clients",
+  "bannerSub": "Trusted Around The World"
+ }
+}

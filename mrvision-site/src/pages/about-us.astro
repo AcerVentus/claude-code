@@ -1,0 +1,31 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import Banner from '../components/Banner.astro';
+import Cta from '../components/Cta.astro';
+import { pages, team, img } from '../lib/content';
+const page = pages['about-us'];
+---
+<Base title="About us" description="MR Vision's operations, vision, mission, recognitions and top management." image={page.banner ?? undefined}>
+  <Banner title="About us" subtitle={page.bannerSub} image={page.banner} />
+  <section class="section">
+    <div class="container prose" set:html={page.body} />
+  </section>
+  <section class="section section--band" aria-labelledby="team-title">
+    <div class="container">
+      <h2 id="team-title" class="section-title">Top management</h2>
+      <ul class="team-grid">
+        {team.map((m) => (
+          <li>
+            <a class="team-card" href={`/team-members/${m.slug}/`}>
+              <div class="team-card__photo">{img(m.photo) && <Image src={img(m.photo)!} alt="" width={380} height={380} loading="lazy" />}</div>
+              <h3>{m.name}</h3>
+              <p>{m.role}</p>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+  <Cta />
+</Base>

@@ -1,0 +1,25 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../../layouts/Base.astro';
+import Banner from '../../components/Banner.astro';
+import { pages, clients, img } from '../../lib/content';
+const page = pages['clients'];
+const listed = clients.filter((c) => c.listed);
+---
+<Base title="Clients" description={`MR Vision has delivered engineering services for ${listed.length} oil and gas clients, including ADNOC, Shell, Technip, Borouge and Chevron.`} image={page.banner ?? undefined} showClients={false}>
+  <Banner title="Clients" subtitle={page.bannerSub} image={page.banner} />
+  <section class="section">
+    <div class="container">
+      <ul class="logo-grid">
+        {listed.map((c) => (
+          <li>
+            <a href={`/clients/${c.slug}/`}>
+              {img(c.logo) ? <Image src={img(c.logo)!} alt="" height={90} width={Math.round((img(c.logo)!.width / img(c.logo)!.height) * 90)} loading="lazy" /> : <span class="no-logo" aria-hidden="true">{c.name.slice(0, 1)}</span>}
+              <span>{c.name}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+</Base>

@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro';
+import Banner from '../components/Banner.astro';
+---
+<Base title="Page not found" description="This page does not exist on the MR Vision website." showClients={false}>
+  <Banner title="Page not found" />
+  <section class="section">
+    <div class="container" style="text-align:center">
+      <p class="section-lead" style="margin-bottom:1.6em">There is no page at this address. It may have moved, or the link may be mistyped.</p>
+      <p style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:0">
+        <a class="button button--solid" href="/">Go to the home page</a>
+        <a class="button" href="/services/">View services</a>
+        <a class="button" href="/projects/">Browse projects</a>
+      </p>
+    </div>
+  </section>
+</Base>

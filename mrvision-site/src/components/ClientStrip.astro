@@ -1,0 +1,26 @@
+---
+import { Image } from 'astro:assets';
+import Icon from './Icon.astro';
+import { site, clients, img } from '../lib/content';
+const withLogo = clients.filter((c) => c.listed && img(c.logo));
+---
+<section class="section clients-strip" aria-labelledby="clients-strip-title">
+  <div class="container" data-carousel>
+    <div class="carousel-head">
+      <h2 id="clients-strip-title" class="section-title">{site.clientsTitle}</h2>
+      <div class="carousel-buttons">
+        <button type="button" data-dir="prev" aria-label="Previous clients"><Icon name="left" size={20} /></button>
+        <button type="button" data-dir="next" aria-label="Next clients"><Icon name="right" size={20} /></button>
+      </div>
+    </div>
+    <ul class="logo-track" data-track>
+      {withLogo.map((c) => (
+        <li>
+          <a href={`/clients/${c.slug}/`} aria-label={c.name}>
+            <Image src={img(c.logo)!} alt={c.name} height={72} width={Math.round((img(c.logo)!.width / img(c.logo)!.height) * 72)} loading="lazy" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>

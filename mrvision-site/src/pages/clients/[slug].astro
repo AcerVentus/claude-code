@@ -1,0 +1,39 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../../layouts/Base.astro';
+import Crumbs from '../../components/Crumbs.astro';
+import { clients, projects, img } from '../../lib/content';
+export function getStaticPaths() { return clients.map((c) => ({ params: { slug: c.slug }, props: { c } })); }
+const { c } = Astro.props;
+const work = projects.filter((p) => p.clients.some((x) => x.slug === c.slug));
+---
+<Base title={c.name} description={work.length ? `${work.length} MR Vision project${work.length === 1 ? '' : 's'} for ${c.name}.` : `${c.name} is a client of MR Vision Oilfield Services.`} showClients={false}>
+  <Crumbs items={[['Clients', '/clients/'], [c.name]]} />
+  <section class="section" style="padding-top:32px">
+    <div class="container">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:24px;margin-bottom:32px">
+        {img(c.logo) && <Image src={img(c.logo)!} alt="" height={90} width={Math.round((img(c.logo)!.width / img(c.logo)!.height) * 90)} loading="eager" />}
+        <h1 style="margin:0;font-size:clamp(1.6rem,3.4vw,2.4rem)">{c.name}</h1>
+      </div>
+      {work.length > 0 ? (
+        <>
+          <h2 style="font-size:1.125rem;font-weight:700">Projects for {c.name}</h2>
+          <ul class="project-list">
+            {work.map((p) => (
+              <li class="project-row">
+                <a href={`/projects/${p.slug}/`}>
+                  <div><h3>{p.title}</h3><span class="tag">{p.tags.join(', ')}</span></div>
+                  <span class="meta">{p.place}</span>
+                  <span class="meta">{p.period}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p>Project details for this client are not published here. <a href="/projects/">Browse all projects</a>.</p>
+      )}
+      <a class="back-link" href="/clients/">Back to all clients</a>
+    </div>
+  </section>
+</Base>

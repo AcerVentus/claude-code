@@ -1,0 +1,27 @@
+---
+import { Image } from 'astro:assets';
+import { site, img } from '../lib/content';
+interface Props { overlay?: boolean }
+const { overlay = false } = Astro.props;
+const logo = img('mrvision-logo_0.png')!;
+const path = Astro.url.pathname;
+const isCurrent = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
+---
+<header class:list={['site-header', { 'is-overlay': overlay }]}>
+  <div class="container site-header__inner">
+    <a class="brand" href="/" aria-label={`${site.name} home`}>
+      <Image src={logo} alt={site.name} width={330} height={99} loading="eager" />
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
+      <span class="nav-toggle__bars" aria-hidden="true"></span>
+      <span class="visually-hidden">Menu</span>
+    </button>
+    <nav id="site-nav" class="site-nav" aria-label="Main">
+      <ul>
+        {site.nav.map(([label, href]) => (
+          <li><a href={href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
+        ))}
+      </ul>
+    </nav>
+  </div>
+</header>

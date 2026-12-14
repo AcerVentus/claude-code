@@ -1,0 +1,37 @@
+---
+import Base from '../../layouts/Base.astro';
+import Crumbs from '../../components/Crumbs.astro';
+import Cta from '../../components/Cta.astro';
+import { projects, excerpt } from '../../lib/content';
+export function getStaticPaths() { return projects.map((p) => ({ params: { slug: p.slug }, props: { p } })); }
+const { p } = Astro.props;
+const facts = [
+  ...p.facts,
+  ...(!p.facts.some((f) => f.label === 'Period') && p.period ? [{ label: 'Period', value: p.period }] : []),
+];
+const desc = excerpt([p.facts.map((f) => `${f.label}: ${f.value}`).join('. '), p.body].join(' '), 155) || p.title;
+---
+<Base title={p.title} description={desc}>
+  <Crumbs items={[['Projects', '/projects/'], [p.title]]} />
+  <section class="section" style="padding-top:32px">
+    <div class="container article">
+      <article>
+        <h1 style="font-size:clamp(1.5rem,3vw,2.1rem);text-transform:none;letter-spacing:0">{p.title}</h1>
+        {facts.length > 0 && (
+          <dl class="facts">
+            {facts.map((f) => (<><dt>{f.label}</dt><dd>{f.value}</dd></>))}
+          </dl>
+        )}
+        {p.body && <div class="prose" set:html={p.body} />}
+        <a class="back-link" href="/projects/">Back to all projects</a>
+      </article>
+      <aside class="side-box" aria-label="Project details">
+        <h2>{p.clients.length > 1 ? 'Clients' : 'Client'}</h2>
+        <ul>{p.clients.map((c) => <li><a href={`/clients/${c.slug}/`}>{c.name}</a></li>)}</ul>
+        <h2 style="margin-top:1.4em">Project type</h2>
+        <ul>{p.tags.map((t) => <li><span style="display:block;padding:9px 0;font-size:0.9375rem">{t}</span></li>)}</ul>
+      </aside>
+    </div>
+  </section>
+  <Cta />
+</Base>

@@ -1,0 +1,26 @@
+---
+// The three "Why choose us" pages keep their existing addresses.
+import Base from '../layouts/Base.astro';
+import Banner from '../components/Banner.astro';
+import Crumbs from '../components/Crumbs.astro';
+import Cta from '../components/Cta.astro';
+import { site, pages, excerpt } from '../lib/content';
+export function getStaticPaths() { return site.whyChooseUs.map((f) => ({ params: { page: f.slug } })); }
+const { page: slug } = Astro.params;
+const page = pages[slug!];
+const others = site.whyChooseUs.filter((f) => f.slug !== slug);
+---
+<Base title={page.title} description={excerpt(page.body, 155)}>
+  <Banner title={page.title} />
+  <Crumbs items={[[page.title]]} />
+  <section class="section" style="padding-top:36px">
+    <div class="container article">
+      <div class="prose" style="font-size:1.125rem" set:html={page.body} />
+      <aside class="side-box" aria-label="Why choose us">
+        <h2>Why choose us</h2>
+        <ul>{others.map((o) => <li><a href={`/${o.slug}/`}>{pages[o.slug].title}</a></li>)}</ul>
+      </aside>
+    </div>
+  </section>
+  <Cta />
+</Base>

@@ -1,0 +1,131 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '@fontsource/fira-sans/400.css';
+import '@fontsource/fira-sans/700.css';
+import '@fontsource-variable/libre-franklin';
+import '../styles/global.css';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import ClientStrip from '../components/ClientStrip.astro';
+import { site, img } from '../lib/content';
+
+interface Props { title?: string; description?: string; overlayHeader?: boolean; showClients?: boolean; image?: string }
+const { title, description = site.description, overlayHeader = false, showClients = true, image } = Astro.props;
+const fullTitle = title ? `${title} | ${site.name}` : `${site.name} | ${site.tagline}`;
+const canonical = new URL(Astro.url.pathname, site.url).href;
+const share = img(image ?? '2025-03-cover-photo.png');
+const org = {
+  '@context': 'https://schema.org', '@type': 'Organization', name: site.legalName, url: site.url,
+  logo: new URL('/logo.png', site.url).href, email: site.emails[1], telephone: site.phones[0][1],
+  sameAs: site.social.map((s) => s[1]),
+  address: { '@type': 'PostalAddress', streetAddress: 'Floor-02, Office No. 203, Building No.313, GIBCA Tower, Khalifa Street', postOfficeBoxNumber: '43826', addressLocality: 'Abu Dhabi', addressCountry: 'AE' },
+};
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={site.name} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    {share && <meta property="og:image" content={new URL(share.src, site.url).href} />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#333333" />
+    <script type="application/ld+json" set:html={JSON.stringify(org)} />
+    <ClientRouter />
+  </head>
+  <body class:list={{ 'has-overlay-header': overlayHeader }}>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <Header overlay={overlayHeader} />
+    <main id="main">
+      <slot />
+    </main>
+    {showClients && <ClientStrip />}
+    <Footer />
+    <script>
+      // One small script for the whole site. Re-runs after each page transition.
+      // Header turns solid once the page is scrolled. Registered once; looks the header up each time.
+      const setSolid = () => document.querySelector('.site-header')?.classList.toggle('is-solid', window.scrollY > 24);
+      window.addEventListener('scroll', setSolid, { passive: true });
+      function init() {
+        const header = document.querySelector<HTMLElement>('.site-header');
+        const toggle = document.querySelector<HTMLButtonElement>('.nav-toggle');
+        const nav = document.getElementById('site-nav');
+        setSolid();
+        if (toggle && nav) {
+          toggle.addEventListener('click', () => {
+            const open = toggle.getAttribute('aria-expanded') !== 'true';
+            toggle.setAttribute('aria-expanded', String(open));
+            nav.classList.toggle('is-open', open);
+            header?.classList.toggle('nav-open', open);
+          });
+        }
+        // Carousels: native scroll-snap, buttons just scroll by one "page".
+        document.querySelectorAll<HTMLElement>('[data-carousel]').forEach((root) => {
+          const track = root.querySelector<HTMLElement>('[data-track]');
+          if (!track) return;
+          const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          root.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const dir = btn.dataset.dir === 'next' ? 1 : -1;
+              track.scrollBy({ left: dir * track.clientWidth * 0.85, behavior: reduce ? 'auto' : 'smooth' });
+            });
+          });
+        });
+        // Filter lists (services, projects): chips + optional text search.
+        document.querySelectorAll<HTMLElement>('[data-filter]').forEach((root) => {
+          const items = Array.from(root.querySelectorAll<HTMLElement>('[data-item]'));
+          const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-chip]'));
+          const search = root.querySelector<HTMLInputElement>('[data-search]');
+          const count = root.querySelector<HTMLElement>('[data-count]');
+          const empty = root.querySelector<HTMLElement>('[data-empty]');
+          let tag = '';
+          const apply = () => {
+            const q = (search?.value ?? '').trim().toLowerCase();
+            let shown = 0;
+            for (const el of items) {
+              const okTag = !tag || (el.dataset.tags ?? '').split('|').includes(tag);
+              const okText = !q || (el.dataset.text ?? '').includes(q);
+              el.hidden = !(okTag && okText);
+              if (!el.hidden) shown++;
+            }
+            if (count) count.textContent = `${shown} of ${items.length}`;
+            if (empty) empty.hidden = shown !== 0;
+          };
+          chips.forEach((chip) =>
+            chip.addEventListener('click', () => {
+              tag = chip.dataset.chip ?? '';
+              chips.forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
+              apply();
+            }),
+          );
+          search?.addEventListener('input', apply);
+          apply();
+        });
+        // Forms without a configured endpoint open the visitor's email app with the fields filled in.
+        document.querySelectorAll<HTMLFormElement>('form[data-mailto]').forEach((form) => {
+          form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (!form.reportValidity()) return;
+            const data = new FormData(form);
+            const subject = String(data.get('subject') || form.dataset.mailtoSubject || 'Website enquiry');
+            const lines: string[] = [];
+            data.forEach((value, key) => {
+              if (key === 'subject' || typeof value !== 'string' || !value) return;
+              lines.push(key === 'message' ? `\n${value}` : `${key.replace(/_/g, ' ')}: ${value}`);
+            });
+            window.location.href = `mailto:${form.dataset.mailto}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\n'))}`;
+          });
+        });
+      }
+      document.addEventListener('astro:page-load', init);
+    </script>
+  </body>
+</html>
