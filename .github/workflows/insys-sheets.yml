@@ -1,0 +1,142 @@
+name: "InSys Sheets"
+
+# Tests InSys Sheets and builds its Mac and Windows installers.
+# This workflow does not call Claude, so the hardening rules for Claude jobs
+# do not apply to it. It needs no secrets and only reads the repository.
+
+on:
+  pull_request:
+    paths:
+      - "insys/sheets/**"
+      - "insys/design/**"
+      - ".github/workflows/insys-sheets.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "insys/sheets/**"
+      - "insys/design/**"
+      - ".github/workflows/insys-sheets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: insys-sheets-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: insys/sheets
+
+jobs:
+  test:
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      # LibreOffice is the second opinion for the formula tests: the same
+      # formulas are calculated there and the answers are compared.
+      - name: Install the app and the test tools
+        run: |
+          npm ci
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends xvfb libreoffice-calc
+          python -m pip install -r tests/requirements.txt
+
+      - name: Run all tests
+        run: xvfb-run -a npm test
+        env:
+          PYTHON: python
+
+  package:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Mac
+            os: macos-latest
+            script: dist:mac
+            packaged: dist/mac-arm64/InSys Sheets.app/Contents/MacOS/InSys Sheets
+          - name: Windows
+            os: windows-latest
+            script: dist:win
+            packaged: dist/win-unpacked/InSys Sheets.exe
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the app and the test tools
+        run: |
+          npm ci
+          npm install --no-save playwright@1.63.0
+          python -m pip install -r tests/requirements.txt
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+      # Starts the real app on this operating system, opens a workbook, changes
+      # it, saves through the menu and checks the file on disk with openpyxl.
+      - name: Test the desktop app on ${{ matrix.name }}
+        run: node --test tests/desktop.test.mjs
+        env:
+          PYTHON: python
+
+      # The Mac build is signed "ad hoc" (no certificate, no secrets). The
+      # packaging tool skips signing on pull requests unless told otherwise.
+      - name: Build the installer
+        run: npm run ${{ matrix.script }}
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+
+      - name: Check the Mac app's signature is intact
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/InSys Sheets.app"
+          codesign --verify --deep --strict --verbose=2 "dist/mac/InSys Sheets.app"
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: InSys-Sheets-${{ matrix.name }}
+          path: |
+            insys/sheets/dist/*.dmg
+            insys/sheets/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      # The same desktop tests again, this time against the app as it was
+      # packed for the installer. Runs after the upload so that the installer
+      # can still be downloaded and tried when this step finds a problem.
+      - name: Test the packaged app on ${{ matrix.name }}
+        run: node --test tests/desktop.test.mjs
+        env:
+          PYTHON: python
+          INSYS_APP_EXE: ${{ github.workspace }}/insys/sheets/${{ matrix.packaged }}
