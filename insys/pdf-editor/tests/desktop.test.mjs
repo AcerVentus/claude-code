@@ -1,7 +1,8 @@
 // Runs the real desktop app (Electron) and checks the parts the browser tests cannot reach:
 // opening a file given on the command line, the native menu, saving to disk, the recent list,
 // the rule that the page may only write files chosen in a dialog, the unsaved-changes prompt,
-// files opened from the system arriving as tabs of the same window, and tabs moving between windows.
+// files opened from the system arriving as tabs of the same window, tabs moving between windows,
+// and that what is saved to disk can be edited again after the app is closed and started afresh.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -47,7 +48,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the PDF named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.doc && window.insysApp.viewer.pagesCount === 5);
-  assert.equal(await state(() => window.insysApp.version), '1.4.1');
+  assert.equal(await state(() => window.insysApp.version), '1.5.0');
   assert.equal(await state(() => window.insysApp.doc.path), docPath);
   assert.notEqual(await state(() => window.insysApp.platform), 'web');
   await page.waitForFunction(() => document.querySelectorAll('.page canvas').length > 0);
@@ -520,5 +521,90 @@ test('several PDFs named when the app starts open as tabs of one window, and the
     fs.rmSync(dir, { recursive: true, force: true });
     if (urls) assert.deepEqual(urls.filter((u) => /^(https?|wss?|ftp):/i.test(u)), [], 'the app asked the internet for nothing');
     else t.diagnostic('no network record was written on this system; the check for network requests did not run');
+  }
+});
+
+// Manu, 2026-12-17: typed text was "locked away after one save"; everything except redaction must
+// be editable again in a different copy of the app. Here the real app saves to a real file, is
+// closed, and a second and third start, each with a brand new profile as on another computer,
+// open that file and go on editing it.
+test('what was added and saved can be edited again after the app is closed and started afresh', { skip, timeout: 240000 }, async () => {
+  await app?.close().catch(() => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'insys-desktop3-'));
+  const file = path.join(dir, 'letter.pdf');
+  fs.writeFileSync(file, fixture('basic.pdf'));
+  const packaged = process.env.INSYS_APP_EXE;
+  const start = async (profile) => {
+    const extra = ['--no-sandbox', `--user-data-dir=${path.join(dir, profile)}`, file];
+    const a = await electron.launch(packaged ? { executablePath: path.resolve(packaged), args: extra } : { executablePath: require('electron'), args: [root, ...extra], cwd: root });
+    const win = await a.firstWindow();
+    await win.waitForSelector('body[data-ready="1"]', { timeout: 30000 });
+    await win.waitForFunction(() => window.insysApp.doc && window.insysApp.viewer.pagesCount === 5);
+    await win.selectOption('#zoomSelect', '1');
+    await win.waitForTimeout(300);
+    return { a, win };
+  };
+  const saveFromMenu = async ({ a, win }) => {
+    await a.evaluate(({ Menu, BrowserWindow }) => Menu.getApplicationMenu().items.find((i) => i.label === 'File').submenu.items.find((i) => i.label === 'Save').click(undefined, BrowserWindow.getAllWindows()[0], undefined));
+    await win.waitForFunction(() => window.insysApp.doc && !window.insysApp.doc.dirty && document.getElementById('busy').hidden, null, { timeout: 30000 });
+  };
+  const items = (win) => win.evaluate(() => JSON.parse(JSON.stringify(window.insysApp.doc.objs[0])));
+  try {
+    // first start: type, draw, place a picture, save, quit
+    let s = await start('profile-a');
+    await s.win.click('#toolbar [data-tool="text"]');
+    await clickAt(s.win, 1, 320, 500);
+    await s.win.waitForSelector('textarea.textEditor');
+    await s.win.keyboard.type('First session 1001');
+    await s.win.keyboard.press('Escape');
+    await s.win.click('#toolbar [data-tool="rect"]');
+    await drag(s.win, 1, 320, 560, 420, 610);
+    await s.win.evaluate(async (b64) => { await window.insysApp.addImageBytes(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); }, fixture('stamp.png').toString('base64'));
+    await clickAt(s.win, 1, 480, 660);
+    await s.win.waitForFunction(() => window.insysApp.doc.objs[0].length === 3);
+    const first = await items(s.win);
+    assert.deepEqual(first.map((o) => o.type), ['text', 'rect', 'image']);
+    await saveFromMenu(s);
+    await s.a.close();
+    assert.match(pdfText(file, 0), /First session 1001/);
+
+    // second start, new profile: everything is an object again; retype, move, save, quit
+    s = await start('profile-b');
+    await s.win.waitForFunction(() => window.insysApp.doc.objs[0].length === 3, null, { timeout: 20000 });
+    assert.deepEqual(await items(s.win), first, 'the same three objects came back');
+    assert.equal(await s.win.evaluate(() => window.insysApp.doc.dirty), false);
+    assert.equal(await s.win.locator('.page[data-page-number="1"] .objLayer .obj').count(), 3);
+    await s.win.click('#toolbar [data-tool="select"]');
+    await clickAt(s.win, 1, first[0].x + 10, first[0].y + 6, { clickCount: 2 });
+    await s.win.waitForSelector('textarea.textEditor');
+    await s.win.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+    await s.win.keyboard.type('Second session 2002');
+    await s.win.keyboard.press('Escape');
+    await drag(s.win, 1, first[1].x, first[1].y + first[1].h / 2, first[1].x + 60, first[1].y + first[1].h / 2);
+    const second = await items(s.win);
+    assert.equal(second[0].text, 'Second session 2002');
+    assert.ok(Math.abs(second[1].x - first[1].x - 60) < 3, `the rectangle moved: ${first[1].x} to ${second[1].x}`);
+    await saveFromMenu(s);
+    await s.a.close();
+    const t = pdfText(file, 0);
+    assert.match(t, /Second session 2002/);
+    assert.doesNotMatch(t, /First session/);
+    assert.equal(pdfInfo(file).pages, 5);
+    assert.ok(pixelAt(file, 0, first[1].x - 3, first[1].y + 5, 6, 30).every((v) => v > 245), 'the rectangle left its old place');
+
+    // third start, another new profile: still editable; delete the text, save
+    s = await start('profile-c');
+    await s.win.waitForFunction(() => window.insysApp.doc.objs[0].length === 3, null, { timeout: 20000 });
+    assert.deepEqual(await items(s.win), second);
+    await s.win.click('#toolbar [data-tool="select"]');
+    await clickAt(s.win, 1, second[0].x + 10, second[0].y + 6);
+    await s.win.keyboard.press('Delete');
+    assert.equal((await items(s.win)).length, 2);
+    await saveFromMenu(s);
+    await s.a.close();
+    assert.doesNotMatch(pdfText(file, 0), /session/);
+    assert.match(pdfText(file, 0), /Page 1 heading/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

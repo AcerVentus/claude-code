@@ -373,6 +373,39 @@ export function installFeatures(app, { overlay, viewer, structural, buildOutput,
     if (none) toast('This document has no form fields.');
   };
 
+  // ---- making edits permanent ----------------------------------------------------------------------------
+  /**
+   * What is added to a document stays editable from one save to the next, on any computer with
+   * this app. This is how the user ends that on purpose: the items become ordinary page content.
+   */
+  A['flatten-edits'] = async () => {
+    const d = app.doc;
+    if (d.locked) { lockedNotice(); return; }
+    overlay.finishEdit();
+    const fixed = (o) => !ops.isComment(o.type) && o.type !== 'redact';
+    const count = d.objs.reduce((n, l) => n + l.filter(fixed).length, 0);
+    if (!count) { toast('There is nothing to make permanent: no text, shapes or pictures have been added to this document.'); return; }
+    const what = count === 1 ? 'The item you added to this document becomes' : `The ${count} items you added to this document (text, shapes, pictures, whiteout) become`;
+    if (!(await confirmBox('Make edits permanent', `${what} ordinary page content. Nothing will look different, but they can no longer be selected, moved or changed, in this app or any other copy of it. Comments stay comments. You can undo this until you close the document.`, 'Make permanent'))) return;
+    const ok = await structural('Making edits permanent…', async (bytes, pw) => {
+      const lists = d.objs.map((l) => l.filter(fixed));
+      const go = async (plain) => {
+        const doc = await ops.load(bytes, pw);
+        const report = await ops.applyObjects(doc, lists, d.assets, { flatten: true, plain });
+        if (report.skipped.length) throw new Error(`${report.skipped.length === 1 ? 'One item' : `${report.skipped.length} items`} on page ${[...new Set(report.skipped.map((x) => x.page))].join(', ')} could not be written into the page, so nothing was changed.`);
+        return ops.save(doc);
+      };
+      let out;
+      try { out = await go(false); } catch (err) {
+        if (/nothing was changed/.test(String(err && err.message))) throw err;
+        console.error('Writing with font files failed; writing that text as pictures instead.', err);
+        out = await go(true);
+      }
+      return { bytes: out, objs: d.objs.map((l) => l.filter((o) => !fixed(o))) };
+    });
+    if (ok) toast(count === 1 ? 'The item is now part of its page.' : `${count} items are now part of their pages.`);
+  };
+
   // ---- pages to new files ------------------------------------------------------------------------------
   /** Save the given pages (zero-based, in order) as a new PDF, with the edits made to them. */
   async function extractTo(order) {

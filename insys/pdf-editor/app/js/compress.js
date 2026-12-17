@@ -56,7 +56,7 @@ function channels(dict, ctx) {
   return 0;
 }
 
-async function inflate(bytes) {
+export async function inflate(bytes) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
@@ -86,7 +86,8 @@ function unpredict(data, columns, colors) {
   return out;
 }
 
-async function decodeImage(stream, ctx) {
+/** A picture stored in a PDF, as a bitmap, when it is of a kind that can be read safely; otherwise null. */
+export async function decodeImage(stream, ctx) {
   const dict = stream.dict;
   const width = dict.lookupMaybe(N('Width'), PDFNumber)?.asNumber();
   const height = dict.lookupMaybe(N('Height'), PDFNumber)?.asNumber();
@@ -101,9 +102,10 @@ async function decodeImage(stream, ctx) {
   if (last && last.name === 'DCTDecode') {
     const pre = filters.slice(0, -1);
     if (!pre.every((f) => TEXT_FILTERS.has(f.name))) return null;
-    const bmp = await createImageBitmap(new Blob([unfilter(stream, pre, ctx)], { type: 'image/jpeg' }));
+    const jpeg = unfilter(stream, pre, ctx);
+    const bmp = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }));
     if (bmp.width !== width || bmp.height !== height) { bmp.close(); return null; }
-    return { source: bmp, width, height, lossy: true };
+    return { source: bmp, width, height, lossy: true, jpeg };
   }
   if (filters.every((f) => DATA_FILTERS.has(f.name))) {
     let predictor = 1;

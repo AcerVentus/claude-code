@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, shutdown, open, fixture, output, writeOut, pdfText, pdfInfo, pixelAt, drag, clickAt, pagePoint, objs, py } from './helpers.mjs';
+import { launch, shutdown, open, fixture, output, writeOut, pdfText, pdfInfo, pdfFonts, pixelAt, drag, clickAt, pagePoint, objs, py } from './helpers.mjs';
 
 let s;
 before(async () => { s = await launch(); });
@@ -50,12 +50,7 @@ test('text options: size, bold, colour and font are applied', async () => {
   const n = (await objs(s.page))[0];
   assert.deepEqual([n.size, n.bold, n.font, n.color], [24, true, 'serif', '#0000ff']);
   const file = await save('edit-text-props.pdf');
-  const fonts = py(`
-import sys
-from pypdf import PdfReader
-r = PdfReader(sys.argv[1])
-print(sorted(str(f.get_object()["/BaseFont"]) for f in r.pages[0]["/Resources"]["/Font"].values()))`, file);
-  assert.match(fonts, /Times-Bold/);
+  assert.ok(pdfFonts(file, 0).some((f) => f.name === 'Times-Bold'), 'the text is in Times Bold');
   const c = pixelAt(file, 0, n.x, n.y + 4, 120, 18);
   assert.ok(c[2] > c[0] + 5, `expected blue ink, got ${c}`);
 });

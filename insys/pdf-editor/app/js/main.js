@@ -5,9 +5,10 @@ import { native, pickFiles, saveFile } from './platform.js';
 import { pdfjsLib, openPdf, renderPage } from './pdfjs.js';
 import * as ops from './pdfops.js';
 import { rasterisePages } from './compress.js';
+import { hasLayers, takeLayers } from './reopen.js';
 import { Overlay, selectionRects, bbox, translate, rotateWithPage, newId } from './overlay.js';
 import { installFeatures } from './features.js';
-import { initFonts, loadSystemFonts, onFontsChanged, fontName, fontKnown, cssFamily, isStandard } from './fonts.js';
+import { initFonts, loadSystemFonts, onFontsChanged, fontName, fontKnown, cssFamily, isStandard, screenReady } from './fonts.js';
 import { openFontPicker } from './fontpicker.js';
 import { menuOpenFor, installTips } from './ui.js';
 
@@ -58,7 +59,7 @@ const app = {
   // `docs` is every open document, one per tab; `doc` is the one on screen. `sel` and `selPages`
   // belong to the document on screen and are put away with it when another tab is shown.
   doc: null, docs: [], tool: 'select', sel: null, selPages: new Set(), viewer, eventBus, store, toolProps,
-  actions: {}, version: '1.4.1', platform: 'web', windowId: 0,
+  actions: {}, version: '1.5.0', platform: 'web', windowId: 0,
 };
 window.insysApp = app;
 
@@ -83,6 +84,8 @@ function blankDocState() {
   return {
     id: newId(), name: '', path: null, bytes: null, savedBytes: null, password: null, security: null, pdf: null, objs: [], assets: new Map(),
     dirty: false, undo: [], redo: [], locked: false, loadId: 0,
+    // `layered`: the document holds (or held) items this app saved as editable, so Save always writes the pages afresh
+    layered: false,
     // what the tab remembers while another document is on screen
     view: null, sel: null, selPages: new Set(), notice: '',
   };
@@ -225,14 +228,30 @@ async function openFile(file) {
   let d = null;
   try {
     await busy('Opening…', async () => {
-      const { pdf, password } = await openPdf(bytes, { askPassword: askPassword(file.name) });
+      let { pdf, password } = await openPdf(bytes, { askPassword: askPassword(file.name) });
       d = blankDocState();
-      Object.assign(d, { name: file.name, path: file.path || null, bytes, savedBytes: bytes, password: password || null, pdf });
+      Object.assign(d, { name: file.name, path: file.path || null, bytes, savedBytes: bytes, password: password || null });
       // A file opened with a password stays protected with it unless the user removes it.
       if (password) d.security = { userPassword: password };
       d.objs = Array.from({ length: pdf.numPages }, () => []);
       const perms = await pdf.getPermissions();
       d.locked = !!perms && ![...perms].includes(pdfjsLib.PermissionFlag.MODIFY_CONTENTS);
+      // What this app added to the file in an earlier session comes back as objects that can be
+      // moved and changed again, before the document is shown.
+      if (!d.locked && hasLayers(bytes)) {
+        const taken = await takeLayers(bytes, password || null).catch((err) => { console.warn('Earlier edits stay part of the pages.', err); return null; });
+        if (taken && taken.objs.length === pdf.numPages) {
+          const plain = await openPdf(taken.bytes, {});
+          if (plain.pdf.numPages === pdf.numPages) {
+            pdf.loadingTask.destroy().catch(() => {});
+            pdf = plain.pdf;
+            d.bytes = taken.bytes;
+            d.password = null;
+            takeIn(d, taken, d.objs.map((_, i) => i));
+          } else plain.pdf.loadingTask.destroy().catch(() => {});
+        }
+      }
+      d.pdf = pdf;
       d.view = { page: 1, scale: store.get('zoom', 'auto') };
       app.docs.push(d);
       activate(d);
@@ -247,6 +266,44 @@ async function openFile(file) {
   return true;
 }
 app.openFile = openFile;
+
+/**
+ * Put what takeLayers() gave back into a document: `pages[k]` is the page of the document that
+ * page k of the result belongs to (all of them on opening; the new pages after an insert).
+ * Ids that are already in use here get new ones, so every object and picture stays one of a kind.
+ */
+function takeIn(d, taken, pages) {
+  const rename = new Map();
+  for (const a of taken.assets) {
+    const have = d.assets.get(a.id);
+    let id = a.id;
+    if (have) {
+      if (have.bytes.length === a.bytes.length && have.bytes.every((v, i) => v === a.bytes[i])) continue; // the same picture
+      id = newId();
+      rename.set(a.id, id);
+    }
+    d.assets.set(id, { id, bytes: a.bytes, w: a.w, h: a.h, url: URL.createObjectURL(new Blob([a.bytes], { type: ops.imageKind(a.bytes) === 'png' ? 'image/png' : 'image/jpeg' })) });
+  }
+  const used = new Set(d.objs.flat().map((o) => o.id));
+  taken.objs.forEach((list, k) => {
+    const at = pages[k];
+    if (at == null || !list.length) return;
+    for (const o of list) {
+      if (used.has(o.id)) o.id = newId();
+      used.add(o.id);
+      if (o.asset && rename.has(o.asset)) o.asset = rename.get(o.asset);
+    }
+    d.objs[at] = [...(d.objs[at] || []), ...list];
+  });
+  d.layered = true;
+}
+
+/** Fonts that text in this document asks for and this computer does not have. */
+function missingFonts(d) {
+  const names = new Set();
+  for (const list of d.objs) for (const o of list) if (o.type === 'text' && o.font && !fontKnown(o.font)) names.add(fontName(o.font));
+  return [...names];
+}
 
 /** Files that arrive from outside (Finder, Explorer, a drop) wait until any dialog or running job is done. */
 const calm = () => !document.querySelector('#dialogs .backdrop') && $('busy').hidden;
@@ -266,6 +323,11 @@ async function afterOpen(d) {
     const meta = await d.pdf.getMetadata();
     if (meta && meta.info && meta.info.IsSignaturesPresent) notes.push('This PDF has been digitally signed. Saving changes here will make that signature invalid.');
   } catch { /* no document information */ }
+  if (d.layered) {
+    await Promise.resolve(loadSystemFonts()).catch(() => {});
+    const missing = missingFonts(d);
+    if (missing.length) notes.push(`Some text here uses ${missing.length === 1 ? 'a font' : 'fonts'} this computer does not have (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? ' and more' : ''}). It is shown in a similar font on screen. In the file it stays exactly as it was, unless you change that text.`);
+  }
   if (!app.docs.includes(d)) return;
   d.notice = notes.join(' ');
   if (app.doc === d) setNotice(d.notice);
@@ -394,7 +456,7 @@ async function packDoc(d) {
   const ref = (u8) => { if (!u8) return -1; if (!seen.has(u8)) { seen.set(u8, blobs.length); blobs.push(u8); } return seen.get(u8); };
   const step = (x) => ({ bytes: ref(x.bytes), password: x.password, security: x.security, objs: x.objs });
   return {
-    name: d.name, path: d.path, password: d.password, security: d.security, dirty: d.dirty, locked: d.locked, notice: d.notice,
+    name: d.name, path: d.path, password: d.password, security: d.security, dirty: d.dirty, locked: d.locked, notice: d.notice, layered: d.layered,
     view: d.view, selPages: [...d.selPages], bytes: ref(d.bytes), savedBytes: ref(d.savedBytes), objs: d.objs,
     assets: [...d.assets.values()].map((a) => ({ id: a.id, bytes: a.bytes, w: a.w, h: a.h })),
     undo: d.undo.map(step), redo: d.redo.map(step), blobs,
@@ -413,7 +475,7 @@ async function adoptDoc(p) {
       d = blankDocState();
       Object.assign(d, {
         name: p.name, path: p.path || null, bytes: at(p.bytes), savedBytes: at(p.savedBytes), password: p.password || null, security: p.security || null, pdf,
-        objs: p.objs, dirty: !!p.dirty, locked: !!p.locked, notice: p.notice || '', view: p.view || { page: 1, scale: store.get('zoom', 'auto') },
+        objs: p.objs, dirty: !!p.dirty, locked: !!p.locked, layered: !!p.layered, notice: p.notice || '', view: p.view || { page: 1, scale: store.get('zoom', 'auto') },
         selPages: new Set(p.selPages || []), undo: (p.undo || []).map(step), redo: (p.redo || []).map(step),
       });
       for (const a of p.assets || []) {
@@ -431,6 +493,9 @@ async function adoptDoc(p) {
     return false;
   }
 }
+
+app.packDoc = packDoc;
+app.adoptDoc = adoptDoc;
 
 /** Move a tab to a new window ('new') or to another open window (its id). */
 async function moveDocTo(d, target, at = null) {
@@ -702,39 +767,93 @@ async function importComments(d) {
 }
 
 // ---- producing the finished PDF -------------------------------------------------------------
-/** The document as it should be saved: edits drawn in, comments written, redactions made, password applied. */
+/** The area an object covers on its page, generously: turned objects by the circle around them, lines by their width. */
+function reachOf(o) {
+  let b;
+  try { b = bbox(o); } catch { return null; }
+  if (![b.x, b.y, b.w, b.h].every(Number.isFinite)) return null;
+  let pad = 2 + (Number.isFinite(o.width) ? o.width : 0) + (o.type === 'arrow' ? 4 * (o.width || 0) + 8 : 0);
+  if (o.type === 'text') pad += (o.size || 0) * 0.5; // letters reach a little past the box they are measured as
+  if (o.rot) pad += Math.hypot(b.w, b.h) / 2;
+  let x0 = b.x - pad, y0 = b.y - pad, x1 = b.x + b.w + pad, y1 = b.y + b.h + pad;
+  if (o.cover) { x0 = Math.min(x0, o.cover.x - 2); y0 = Math.min(y0, o.cover.y - 2); x1 = Math.max(x1, o.cover.x + o.cover.w + 2); y1 = Math.max(y1, o.cover.y + o.cover.h + 2); }
+  return { x0, y0, x1, y1 };
+}
+
+/**
+ * On a page with redactions, which objects become part of the picture the page is turned into:
+ * the redactions themselves and everything that touches one. The rest stays editable on top.
+ * An object whose place cannot be worked out is treated as touching.
+ */
+function splitForRedaction(list) {
+  const boxes = list.filter((o) => o.type === 'redact').map(reachOf);
+  const touches = (o) => {
+    if (o.type === 'redact') return true;
+    const r = reachOf(o);
+    if (!r || boxes.some((q) => !q)) return true;
+    return boxes.some((q) => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0);
+  };
+  return { bake: list.filter(touches), keep: list.filter((o) => !touches(o)) };
+}
+
+/**
+ * The document as it should be saved: what was added is written in and kept editable for next
+ * time, comments are written, redactions are made for good, the password is applied.
+ */
 async function buildOutput({ security = app.doc.security, progress = () => {} } = {}) {
   const d = app.doc;
-  const base = await baseBytes();
-  const hasObjs = d.objs.some((l) => l.length);
+  let base = await baseBytes();
+  let password = d.password;
+  let objs = d.objs;
+  const hasObjs = objs.some((l) => l.length);
   const samePassword = (security ? security.userPassword || '' : '') === (d.password || '') && !(security && security.ownerPassword);
-  if (!hasObjs && samePassword) return base;
-  const redactPages = d.objs.map((l, i) => (l.some((o) => o.type === 'redact') ? i : -1)).filter((i) => i >= 0);
-  // What was added is drawn into the pages and the file is written. Should a font stop that (fonts are
-  // checked before they are used, so this is the last line of defence), the file is written once more
-  // with no font files in it: that text becomes a picture, and the document is saved all the same.
-  const write = async (plain) => {
-    const doc = await ops.load(base, d.password);
-    const report = await ops.applyObjects(doc, d.objs, d.assets, { plain });
-    const bytes = await ops.save(doc, redactPages.length ? {} : { security });
-    return { bytes, report };
+  if (!hasObjs && samePassword && !d.layered) return base;
+  d.pictured = [];
+  d.skipped = [];
+  const report = (r) => {
+    d.pictured = [...new Set([...d.pictured, ...r.pictured.filter((id) => !isStandard(id)).map(fontName)])];
+    d.skipped = [...d.skipped, ...r.skipped];
   };
-  let res;
-  try {
-    res = await write(false);
-  } catch (err) {
-    if (!d.objs.some((l) => l.some((o) => o.type === 'text' && !isStandard(o.font)))) throw err;
-    console.error('Saving with font files failed; saving that text as pictures instead.', err);
-    res = await write(true);
+  // What is written goes in with its font files. Should a font stop that (fonts are checked before
+  // they are used, so this is the last line of defence), it is written once more with no font files
+  // in it: that text becomes a picture, and the document is saved all the same.
+  const write = async (from, pw, lists, opts, saveOpts) => {
+    const go = async (plain) => {
+      const doc = await ops.load(from, pw);
+      const r = await ops.applyObjects(doc, lists, d.assets, { ...opts, plain });
+      return { bytes: await ops.save(doc, saveOpts), r };
+    };
+    let res;
+    try {
+      res = await go(false);
+    } catch (err) {
+      if (!lists.some((l) => l && l.some((o) => o.type === 'text' && !isStandard(o.font)))) throw err;
+      console.error('Saving with font files failed; saving that text as pictures instead.', err);
+      res = await go(true);
+    }
+    report(res.r);
+    return res.bytes;
+  };
+
+  const redactPages = objs.map((l, i) => (l.some((o) => o.type === 'redact') ? i : -1)).filter((i) => i >= 0);
+  if (redactPages.length) {
+    // Redacted pages are replaced by pictures of themselves, so nothing under the black boxes
+    // survives. The boxes, and whatever touches them, are drawn in first and become part of the
+    // picture. Everything else on those pages is put back on top afterwards, still editable.
+    const bake = [];
+    objs = objs.slice();
+    for (const i of redactPages) {
+      // text is measured with its real font, so that "touches a redaction" is judged on its real size
+      await Promise.all(objs[i].filter((o) => o.type === 'text').map((o) => Promise.resolve(screenReady(o)).catch(() => {})));
+      const parts = splitForRedaction(objs[i]);
+      bake[i] = parts.bake;
+      objs[i] = parts.keep;
+    }
+    const drawn = await write(base, password, bake, { flatten: true }, {});
+    base = await rasterisePages(drawn, null, redactPages, { dpi: 200, quality: 0.9, onProgress: progress });
+    password = null;
   }
-  d.pictured = res.report.pictured.filter((id) => !isStandard(id)).map(fontName);
-  d.skipped = res.report.skipped;
-  if (!redactPages.length) return res.bytes;
-  // Redacted pages are replaced by pictures of themselves, so nothing under the black boxes survives.
-  const drawn = res.bytes;
-  const flat = await rasterisePages(drawn, null, redactPages, { dpi: 200, quality: 0.9, onProgress: progress });
-  if (!security) return flat;
-  return ops.save(await ops.load(flat), { security });
+  return write(base, password, objs, {}, { security });
 }
 app.buildOutput = buildOutput;
 
@@ -865,9 +984,10 @@ function updateProps() {
   if ('fill' in fields) { $('propFillOn').checked = !!vals.fill; $('propFill').value = vals.fill || '#ffffff'; }
   if ('width' in fields) setSelect($('propWidth'), vals.width ?? 2);
   if ('font' in fields) {
-    const id = fontKnown(vals.font || 'sans') ? (vals.font || 'sans') : 'sans';
+    const known = fontKnown(vals.font || 'sans');
+    const id = known ? (vals.font || 'sans') : 'sans';
     $('propFont').dataset.font = id;
-    $('propFontName').textContent = fontName(id);
+    $('propFontName').textContent = known ? fontName(id) : `${fontName(vals.font)} (not on this computer)`;
     $('propFontName').style.fontFamily = cssFamily(id);
   }
   if ('size' in fields) setSelect($('propSize'), Math.round(vals.size ?? 12));
@@ -1192,9 +1312,38 @@ async function renderThumb(el, d, loadId) {
     if (app.doc !== d || d.loadId !== loadId) return;
     canvas.style.width = `${THUMB_W}px`;
     canvas.style.height = `${Math.round((THUMB_W * vp.height) / vp.width)}px`;
+    canvas.dataset.w = String(vp.width);
+    canvas.dataset.h = String(vp.height);
     el.querySelector('.ph, canvas').replaceWith(canvas);
+    paintThumb(el);
   } catch { /* the document changed while drawing */ }
 }
+
+/**
+ * What was added to a page, drawn over its small picture in the sidebar. The small picture itself
+ * shows only the page as it is in the file; without this, text, whiteout and pictures the user
+ * added would be missing from it.
+ */
+function paintThumb(el) {
+  const d = app.doc;
+  const canvas = el.querySelector('canvas');
+  if (!d || !canvas || !canvas.dataset.w) return;
+  const list = d.objs[Number(el.dataset.index)] || [];
+  let svg = el.querySelector('svg.thumbObjs');
+  if (!list.length) { if (svg) svg.remove(); return; }
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'thumbObjs');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    el.append(svg);
+  }
+  svg.setAttribute('viewBox', `0 0 ${canvas.dataset.w} ${canvas.dataset.h}`);
+  Object.assign(svg.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`, width: canvas.style.width, height: canvas.style.height });
+  const drawn = [];
+  for (const o of list) { try { const node = overlay.draw(o); if (node) drawn.push(node); } catch { /* an object that cannot be drawn is left out of the small picture */ } }
+  svg.replaceChildren(...drawn);
+}
+const paintThumbs = () => { for (const el of $('thumbs').children) paintThumb(el); };
 function markCurrentThumb() {
   const cur = viewer.currentPageNumber - 1;
   for (const el of $('thumbs').children) {
@@ -1344,7 +1493,20 @@ async function insertAt(at, make, text) {
   const ok = await structural(text, async (bytes, pw) => {
     const res = await make(bytes, pw);
     added = res.added;
-    return { bytes: res.bytes, objs: [...objs.slice(0, at), ...Array.from({ length: added }, () => []), ...objs.slice(at)] };
+    const next = [...objs.slice(0, at), ...Array.from({ length: added }, () => []), ...objs.slice(at)];
+    // Pages that come from a PDF this app saved bring their editable items with them.
+    const fresh = Array.from({ length: added }, (_, k) => at + k);
+    if (added && hasLayers(res.bytes)) {
+      const taken = await takeLayers(res.bytes, null, { only: new Set(fresh) }).catch((err) => { console.warn('Earlier edits on the new pages stay part of those pages.', err); return null; });
+      if (taken && taken.objs.length === next.length) {
+        const d = app.doc;
+        const held = d.objs;
+        d.objs = next; // so ids already in use anywhere in the document are seen
+        try { takeIn(d, { assets: taken.assets, objs: fresh.map((i) => taken.objs[i]) }, fresh); } finally { d.objs = held; }
+        return { bytes: taken.bytes, objs: next };
+      }
+    }
+    return { bytes: res.bytes, objs: next };
   });
   if (ok && added) {
     app.selPages = new Set(Array.from({ length: added }, (_, k) => at + k));
@@ -1468,6 +1630,7 @@ function refresh() {
   if (app.sel && !selectedObj()) app.sel = null;
   updateProps();
   overlay.renderAll();
+  paintThumbs();
   buildComments();
   if (d) updateNav();
   updateStatus();
@@ -1572,6 +1735,7 @@ const menus = {
     { label: 'Watermark…', fn: () => run('watermark') },
     { label: 'Page numbers…', fn: () => run('page-numbers') },
     { label: 'Flatten form fields', fn: () => run('flatten-forms') },
+    { label: 'Make edits permanent…', fn: () => run('flatten-edits') },
     '-',
     { label: 'Export pages as images…', fn: () => run('export-images') },
     { label: 'Export text…', fn: () => run('export-text') },

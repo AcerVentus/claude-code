@@ -289,6 +289,7 @@ function buildMenu() {
         { label: 'Watermark…', click: send('watermark') },
         { label: 'Page Numbers…', click: send('page-numbers') },
         { label: 'Flatten Form Fields', click: send('flatten-forms') },
+        { label: 'Make Edits Permanent…', click: send('flatten-edits') },
       ],
     },
     {
