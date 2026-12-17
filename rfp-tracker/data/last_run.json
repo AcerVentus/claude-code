@@ -1,68 +1,69 @@
 {
- "date": "2026-12-12",
- "digest": "digests/2026-12-12.md",
- "new_opportunities": [
-  {
-   "filed": true,
-   "id": "p-jebel-dhanna-fujairah-terminals-and-crude-pipelines",
-   "name": "Jebel Dhanna / Fujairah terminals and crude pipelines",
-   "stage": "bid_evaluation"
-  },
-  {
-   "filed": false,
-   "id": "s-7ee5b74463b9",
-   "name": "Borouge butene-1 expansion tender shelved after bids came in",
-   "stage": "planned"
-  }
- ],
+ "date": "2026-12-17",
+ "digest": "digests/2026-12-17.md",
+ "new_opportunities": [],
  "newly_named_firms": [
   {
    "added": [
-    "Kalpataru"
+    "JGC",
+    "Larsen & Toubro",
+    "Maire Tecnimont",
+    "Saipem",
+    "Technip Energies"
    ],
-   "id": "p-habshan-to-al-nouf-gas-pipeline-ewec-mirfa-relocation-and-ai"
+   "id": "p-adnoc-east-coast-lng-fujairah"
+  },
+  {
+   "added": [
+    "CCECC (China Civil Engineering Construction)",
+    "China Petroleum Pipeline (CPP)"
+   ],
+   "id": "p-habshan-gas-complex-incl-carbon-capture"
   }
  ],
  "opportunities_active": 32,
- "signals_new": 6,
- "signals_total": 155,
+ "signals_new": 8,
+ "signals_total": 163,
  "source_health": {
   "bing-news": {
-   "errors": [
-    "ADNOC bids submitted contractors: not well-formed (invalid token): line 1, column 41",
-    "ADNOC PMC OR \"engineering services\" contract: not well-formed (invalid token): line 1, column 41"
-   ],
-   "items": 52,
-   "kept": 3,
-   "ok": 6,
+   "errors": [],
+   "items": 67,
+   "kept": 1,
+   "ok": 8,
    "requests": 8
   },
   "google-news": {
    "errors": [],
-   "items": 298,
-   "kept": 3,
+   "items": 221,
+   "kept": 4,
    "ok": 18,
    "requests": 18
   },
   "inbox": {
    "errors": [],
-   "items": 3,
-   "kept": 3,
+   "items": 1,
+   "kept": 1,
    "ok": 1,
    "requests": 1
   },
   "linkedin-jobs": {
-   "adverts_listed": 84,
-   "adverts_read": 0,
+   "adverts_listed": 81,
+   "adverts_read": 7,
    "errors": [
-    "62 adverts left for the next run: the daily limit on adverts or minutes was reached"
+    "43 adverts left for the next run: the daily limit on adverts or minutes was reached"
    ],
-   "items": 0,
-   "kept": 0,
-   "left_for_next_run": 62,
-   "ok": 12,
-   "requests": 12
+   "items": 2,
+   "kept": 2,
+   "left_for_next_run": 43,
+   "ok": 19,
+   "requests": 19
   }
  },
- "stage_changes": []
+ "stage_changes": [
+  {
+   "from": "tender",
+   "id": "p-rumaitha-shanayel-rums-field-facilities",
+   "to": "bid_evaluation"
+  }
+ ]
 }

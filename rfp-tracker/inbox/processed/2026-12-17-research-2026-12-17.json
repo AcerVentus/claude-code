@@ -1,0 +1,61 @@
+[
+ {
+  "kind": "research",
+  "title": "ADNOC East Coast LNG at Fujairah: three teams bidding, bids due 29 December",
+  "project": "ADNOC East Coast LNG (Fujairah)",
+  "client": "ADNOC LNG",
+  "stage": "tender",
+  "contract_type": "EPC",
+  "bidders": [
+   "Saipem",
+   "Larsen & Toubro",
+   "Technip Energies",
+   "JGC",
+   "Maire Tecnimont"
+  ],
+  "value_usd": 3300000000,
+  "deadline": "2026-12-29",
+  "publisher": "MarketScreener (Alliance News) / MEED / Oil & Gas Middle East (read from search summaries)",
+  "url": "https://www.marketscreener.com/news/saipem-and-maire-bid-for-adnoc-s-lng-terminal-in-fujairah-ce785adedc80f424",
+  "published": "2026-12-16",
+  "note": "Research 17 Dec: a 4 million t/y onshore LNG export plant on the east coast, near Fujairah. Three teams were selected to bid: Saipem with Larsen & Toubro; Technip Energies with JGC; Tecnimont alone (Alliance News via MarketScreener, about late September). The tender starts as a design contract meant to roll into EPC. ADNOC issued draft letters of award to the selected teams on 11-12 Aug and hosted a site visit on 22 Oct. MEED gives a $3.3bn budget and a 29 Dec 2026 bid deadline (single source); Oil & Gas Middle East puts it at over $5bn. The EOI had targeted an EPC award in Q3 2026."
+ },
+ {
+  "kind": "research",
+  "title": "Rumaitha and Shanayel field facilities: commercial bids submitted for two onshore EPC packages",
+  "project": "Rumaitha & Shanayel (RUMS) field facilities",
+  "client": "ADNOC Onshore",
+  "stage": "bid_evaluation",
+  "contract_type": "EPC",
+  "publisher": "Upstream / GazeWire / Construction Review (read from search summaries)",
+  "url": "https://www.upstreamonline.com/field-development/adnoc-strategic-expansion-project-moves-closer-to-contract-award/2-1-2083291",
+  "published": "2026-12-03",
+  "note": "Research 17 Dec: three separate search summaries say contractors submitted commercial bids for two key onshore EPC packages of the North East Bab expansion, covering the Rumaitha and Shanayel on-plot and off-plot facilities, and that ADNOC is moving closer to award. This is the project behind Upstream's unnamed 3 Dec headline. Not read in full. Bidders not named; Petrofac and ENPPI are described only as firms with ADNOC experience. Value about $1.1bn to $1.2bn."
+ },
+ {
+  "kind": "research",
+  "title": "Kalpataru's UAE gas pipeline letter of award, 28 September, over Rs 4,000 crore",
+  "project": "Habshan to Al-Nouf gas pipeline (Ewec Mirfa relocation and AI data centre)",
+  "client": "ADNOC Gas",
+  "stage": "awarded",
+  "contract_type": "EPC",
+  "winner": "Kalpataru",
+  "value_usd": 470000000,
+  "publisher": "SaudiGulf Projects / TradeArabia / MEED (read from search summaries)",
+  "url": "https://www.saudigulfprojects.com/2026/09/indias-kalpataru-projects-wins-over-470-million-epc-contract-for-uae-gas-pipeline-project/",
+  "published": "2026-09-28",
+  "note": "Research 17 Dec: Kalpataru disclosed a letter of award for a UAE EPC gas pipeline worth over Rs 4,000 crore (reported as $417m to over $470m) around 28 Sep, without naming the client. MEED reported on 1 Oct that ADNOC Gas had awarded the Habshan to Al-Nouf main contract, and separately names Kalpataru as contractor. The match between the two is strong but not confirmed by Kalpataru."
+ },
+ {
+  "kind": "research",
+  "title": "Habshan 7: subcontract packages moving, including CPP's pipeline package",
+  "project": "Habshan gas complex (incl. carbon capture)",
+  "client": "ADNOC Gas",
+  "stage": "execution",
+  "contract_type": "EPC",
+  "publisher": "SaudiGulf Projects / Construction Review (read from search summaries)",
+  "url": "https://www.saudigulfprojects.com/2026/12/china-petroleum-pipeline-cpp-habshan-7-pipeline-works-kick-off-adnoc-gas-wison/",
+  "published": "2026-12-16",
+  "note": "Research 17 Dec: Wison (main EPC, $3.9bn to $4.04bn, ground broken 11 Nov, completion targeted 2029) is letting subcontracts. China Petroleum Pipeline started a pipeline package (value undisclosed), and on 16 Dec SaudiGulf Projects and Construction Review reported CCECC winning a civil-works package; the '$8bn' in one headline is not that package's value. CCECC's award is headline-only and not confirmed elsewhere."
+ }
+]

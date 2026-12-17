@@ -116,6 +116,11 @@ name = "Habshan to Al-Nouf gas pipeline (Ewec Mirfa relocation and AI data centr
 client = "ADNOC Gas"
 aliases = ["Ewec sales pipeline", "re:Habshan to Al.Nouf", "re:56-inch, 127km"]
 
+[[project]]
+name = "ADNOC East Coast LNG (Fujairah)"
+client = "ADNOC LNG"
+aliases = ["East Coast LNG", "Fujairah LNG", "re:LNG.{0,40}Fujairah", "re:Fujairah.{0,40}LNG", "re:teams vie for UAE plant", "re:new LNG project in the UAE"]
+
 # A separate project from the gas cap tie-ins below: oil wells across Bab and North East Bab.
 [[project]]
 name = "Bab and North East Bab oil well tie-ins"
@@ -449,6 +454,16 @@ aliases = ["Jereh"]
 name = "Linde Engineering"
 type = "epc"
 aliases = ["Linde"]
+
+[[contractor]]
+name = "CCECC (China Civil Engineering Construction)"
+type = "epc"
+aliases = ["cs:CCECC", "China Civil Engineering"]
+
+[[contractor]]
+name = "China Petroleum Pipeline (CPP)"
+type = "epc"
+aliases = ["China Petroleum Pipeline", "cs:CPP", "cs:CPPE"]
 
 [[contractor]]
 name = "ENPPI"

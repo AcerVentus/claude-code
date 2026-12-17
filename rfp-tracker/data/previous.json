@@ -773,6 +773,84 @@
  {
   "also": [],
   "approach": {
+   "notes": [],
+   "targets": [
+    {
+     "kind": "winner",
+     "links": [
+      {
+       "role": "Project Director",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Kalpataru%22%20Project%20Director%20UAE"
+      },
+      {
+       "role": "Engineering Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Kalpataru%22%20Engineering%20Manager%20UAE"
+      },
+      {
+       "role": "Subcontracts Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Kalpataru%22%20Subcontracts%20Manager%20UAE"
+      }
+     ],
+     "offer": "Offer detailed-engineering capacity, specialist studies (HAZOP, SIL, flow assurance, stress) and seconded engineers while they mobilise.",
+     "org": "Kalpataru",
+     "roles": [
+      "Project Director",
+      "Engineering Manager",
+      "Subcontracts Manager"
+     ],
+     "urgency": 2,
+     "why": "Won Habshan to Al-Nouf gas pipeline (Ewec Mirfa relocation and AI data centre)."
+    }
+   ]
+  },
+  "client": "ADNOC Gas",
+  "contract_type": "EPC",
+  "deadline": "",
+  "filed": true,
+  "first_found": "2026-11-23",
+  "first_published": "2026-10-28",
+  "headline": "Local firm wins Adnoc Gas project detailed engineering works: 56-inch, 127km gas pipeline (winner not named)",
+  "id": "p-habshan-to-al-nouf-gas-pipeline-ewec-mirfa-relocation-and-ai",
+  "last_found": "2026-12-12",
+  "last_published": "2026-11-28",
+  "name": "Habshan to Al-Nouf gas pipeline (Ewec Mirfa relocation and AI data centre)",
+  "notes": [
+   "Research 24 Nov: the work is detailed engineering for a 56-inch, 127km pipeline that will supply gas to phase two of an AI data centre in Abu Dhabi and support the relocation of Ewec's power assets in Mirfa. The winning local firm is named only in MEED's paid article.",
+   "Research 12 Dec: MEED reports, citing sources, that ADNOC Gas awarded the EPC contract for the 56-inch, 127km Habshan to Al-Nouf pipeline to India-based Kalpataru Projects International. The award date is not visible in what was read; MEED's roundup places it around October 2026. Value not stated. EPC duration is 31 months from award. The detailed-engineering subcontractor (a local firm) is still not named.",
+   "Research 28 Nov: ADNOC Gas tendered this 56-inch, 127km pipeline in mid-April 2026 and received contractor prices by 13 Aug. EPC duration is 31 months from award. It will carry 600-660 million cf/d for AI data centre phase 2 and 650-715 million cf/d for Ewec's Mirfa relocation. An undated MEED item says the main contract was recently awarded; the EPC winner is not named in free sources. The 28 Oct 'local firm wins detailed engineering' report is for this pipeline."
+  ],
+  "outlook": false,
+  "parties": {
+   "Kalpataru": {
+    "evidence": [
+     "m-5a90dfb6178e"
+    ],
+    "first_seen": "2026-10-28",
+    "last_seen": "2026-10-28",
+    "role": "winner",
+    "type": "epc"
+   }
+  },
+  "priority": "High",
+  "score": 153,
+  "sectors": [
+   "gas",
+   "onshore",
+   "pipelines"
+  ],
+  "signal_ids": [
+   "m-14ff0c612cbe",
+   "m-5a90dfb6178e",
+   "n-9b7321c8fe46",
+   "m-f3930a8f85b8"
+  ],
+  "stage": "awarded",
+  "status": "active",
+  "value_usd": null
+ },
+ {
+  "also": [],
+  "approach": {
    "notes": [
     "Heads-up: the EPC tender usually follows a FEED award by 9 to 15 months. Put it on the forward plan."
    ],
@@ -948,45 +1026,6 @@
  {
   "also": [],
   "approach": {
-   "notes": [],
-   "targets": []
-  },
-  "client": "ADNOC Gas",
-  "contract_type": "EPC",
-  "deadline": "",
-  "filed": true,
-  "first_found": "2026-11-23",
-  "first_published": "2026-10-28",
-  "headline": "Local firm wins Adnoc Gas project detailed engineering works: 56-inch, 127km gas pipeline (winner not named)",
-  "id": "p-habshan-to-al-nouf-gas-pipeline-ewec-mirfa-relocation-and-ai",
-  "last_found": "2026-11-28",
-  "last_published": "2026-11-28",
-  "name": "Habshan to Al-Nouf gas pipeline (Ewec Mirfa relocation and AI data centre)",
-  "notes": [
-   "Research 24 Nov: the work is detailed engineering for a 56-inch, 127km pipeline that will supply gas to phase two of an AI data centre in Abu Dhabi and support the relocation of Ewec's power assets in Mirfa. The winning local firm is named only in MEED's paid article.",
-   "Research 28 Nov: ADNOC Gas tendered this 56-inch, 127km pipeline in mid-April 2026 and received contractor prices by 13 Aug. EPC duration is 31 months from award. It will carry 600-660 million cf/d for AI data centre phase 2 and 650-715 million cf/d for Ewec's Mirfa relocation. An undated MEED item says the main contract was recently awarded; the EPC winner is not named in free sources. The 28 Oct 'local firm wins detailed engineering' report is for this pipeline."
-  ],
-  "outlook": false,
-  "parties": {},
-  "priority": "High",
-  "score": 151,
-  "sectors": [
-   "gas",
-   "onshore",
-   "pipelines"
-  ],
-  "signal_ids": [
-   "m-14ff0c612cbe",
-   "n-9b7321c8fe46",
-   "m-f3930a8f85b8"
-  ],
-  "stage": "awarded",
-  "status": "active",
-  "value_usd": null
- },
- {
-  "also": [],
-  "approach": {
    "notes": [
     "Bidders are not named in public sources yet. Finding the bidders list is the next step."
    ],
@@ -1016,6 +1055,42 @@
   ],
   "signal_ids": [
    "m-03ed0997153f"
+  ],
+  "stage": "bid_evaluation",
+  "status": "active",
+  "value_usd": null
+ },
+ {
+  "also": [],
+  "approach": {
+   "notes": [
+    "Bidders are not named in public sources yet. Finding the bidders list is the next step. Contractors most often seen on ADNOC Onshore work: Mannesmann Energy, Jereh, Robt Stone."
+   ],
+   "targets": []
+  },
+  "client": "ADNOC Onshore",
+  "contract_type": "EPC",
+  "deadline": "",
+  "filed": true,
+  "first_found": "2026-12-12",
+  "first_published": "2026-12-10",
+  "headline": "Jebel Dhanna 1-million-barrel crude storage tank: ADNOC evaluating bids",
+  "id": "p-jebel-dhanna-fujairah-terminals-and-crude-pipelines",
+  "last_found": "2026-12-12",
+  "last_published": "2026-12-10",
+  "name": "Jebel Dhanna / Fujairah terminals and crude pipelines",
+  "notes": [
+   "Research 12 Dec: MEED and Oil & Gas Middle East reported on 10 Dec that ADNOC is evaluating bids for a 1-million-barrel crude storage tank at the Jebel Dhanna terminal. Value, bidders and award timing are not in free sources. Older MEED reports describe earlier Jebel Dhanna tank-farm tenders; do not confuse them with this one."
+  ],
+  "outlook": false,
+  "parties": {},
+  "priority": "High",
+  "score": 147,
+  "sectors": [],
+  "signal_ids": [
+   "m-5fd42c98c0c1",
+   "n-070631f551d5",
+   "n-b25f2cd5881f"
   ],
   "stage": "bid_evaluation",
   "status": "active",
@@ -1540,6 +1615,96 @@
   "value_usd": null
  },
  {
+  "also": [],
+  "approach": {
+   "notes": [],
+   "targets": [
+    {
+     "kind": "winner",
+     "links": [
+      {
+       "role": "Project Director",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Project%20Director%20UAE"
+      },
+      {
+       "role": "Engineering Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Engineering%20Manager%20UAE"
+      },
+      {
+       "role": "Subcontracts Manager",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Subcontracts%20Manager%20UAE"
+      }
+     ],
+     "offer": "Offer detailed-engineering capacity, specialist studies (HAZOP, SIL, flow assurance, stress) and seconded engineers while they mobilise.",
+     "org": "Wison Engineering",
+     "roles": [
+      "Project Director",
+      "Engineering Manager",
+      "Subcontracts Manager"
+     ],
+     "urgency": 4,
+     "why": "Won Habshan gas complex (incl. carbon capture)."
+    }
+   ]
+  },
+  "client": "ADNOC Gas",
+  "contract_type": "EPC",
+  "deadline": "",
+  "filed": true,
+  "first_found": "2026-11-23",
+  "first_published": "2026-08-14",
+  "headline": "Wison's Biggest Contract Ever Is a Bet on One Percentage Point of Margin",
+  "id": "p-habshan-gas-complex-incl-carbon-capture",
+  "last_found": "2026-12-12",
+  "last_published": "2026-11-26",
+  "name": "Habshan gas complex (incl. carbon capture)",
+  "notes": [],
+  "outlook": false,
+  "parties": {
+   "Wison Engineering": {
+    "evidence": [
+     "n-07dd5cc97294",
+     "n-fe97b3fa45e9",
+     "n-51d58fcbf701",
+     "n-6157b3254a4b",
+     "n-62b7110f347b",
+     "n-213b88c39294",
+     "n-4faeca263642",
+     "n-7b3dfdc410ac",
+     "n-b5228f6fa3a4",
+     "n-aa17529a56c8",
+     "n-0df9855c1091"
+    ],
+    "first_seen": "2026-08-14",
+    "last_seen": "2026-11-26",
+    "role": "winner",
+    "type": "epc"
+   }
+  },
+  "priority": "High",
+  "score": 127,
+  "sectors": [
+   "gas",
+   "onshore"
+  ],
+  "signal_ids": [
+   "n-07dd5cc97294",
+   "n-fe97b3fa45e9",
+   "n-51d58fcbf701",
+   "n-6157b3254a4b",
+   "n-62b7110f347b",
+   "n-213b88c39294",
+   "n-4faeca263642",
+   "n-7b3dfdc410ac",
+   "n-b5228f6fa3a4",
+   "n-aa17529a56c8",
+   "n-0df9855c1091"
+  ],
+  "stage": "execution",
+  "status": "active",
+  "value_usd": 4000000000.0
+ },
+ {
   "also": [
    {
     "date": "2026-10-25",
@@ -1624,149 +1789,61 @@
    "notes": [],
    "targets": [
     {
-     "kind": "contractor",
+     "kind": "client",
      "links": [
-      {
-       "role": "Engineering Manager",
-       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Engineering%20Manager%20UAE"
-      },
       {
        "role": "Project Manager",
-       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Project%20Manager%20UAE"
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Borouge%22%20Project%20Manager%20UAE"
+      },
+      {
+       "role": "Vice President Projects",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Borouge%22%20Vice%20President%20Projects%20UAE"
+      },
+      {
+       "role": "Senior Engineer Projects",
+       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Borouge%22%20Senior%20Engineer%20Projects%20UAE"
       }
      ],
-     "offer": "Offer overflow detailed design, site engineering, vendor-document review and as-built work.",
-     "org": "Wison Engineering",
+     "offer": "Introduce your concept and FEED credentials to the project team before the enquiry is written.",
+     "org": "Borouge",
      "roles": [
-      "Engineering Manager",
-      "Project Manager"
+      "Project Manager",
+      "Vice President Projects",
+      "Senior Engineer Projects"
      ],
-     "urgency": 4,
-     "why": "Executing Habshan gas complex (incl. carbon capture)."
+     "urgency": 3,
+     "why": "Borouge is at the planning stage. The pre-FEED / FEED enquiry comes first, and that is yours to bid."
     }
    ]
   },
-  "client": "ADNOC Gas",
-  "contract_type": "EPC",
-  "deadline": "",
-  "filed": true,
-  "first_found": "2026-11-23",
-  "first_published": "2026-11-11",
-  "headline": "Wison Begins Work on ADNOC Gas Habshan Processing Train Under $3.9B EPC Contract - News and Statistics",
-  "id": "p-habshan-gas-complex-incl-carbon-capture",
-  "last_found": "2026-11-27",
-  "last_published": "2026-11-26",
-  "name": "Habshan gas complex (incl. carbon capture)",
-  "notes": [],
-  "outlook": false,
-  "parties": {
-   "Wison Engineering": {
-    "evidence": [
-     "n-51d58fcbf701",
-     "n-6157b3254a4b",
-     "n-62b7110f347b",
-     "n-213b88c39294",
-     "n-4faeca263642",
-     "n-7b3dfdc410ac",
-     "n-b5228f6fa3a4",
-     "n-aa17529a56c8",
-     "n-0df9855c1091"
-    ],
-    "first_seen": "2026-11-11",
-    "last_seen": "2026-11-26",
-    "role": "contractor",
-    "type": "epc"
-   }
-  },
-  "priority": "High",
-  "score": 105,
-  "sectors": [
-   "gas",
-   "onshore"
-  ],
-  "signal_ids": [
-   "n-51d58fcbf701",
-   "n-6157b3254a4b",
-   "n-62b7110f347b",
-   "n-213b88c39294",
-   "n-4faeca263642",
-   "n-7b3dfdc410ac",
-   "n-b5228f6fa3a4",
-   "n-aa17529a56c8",
-   "n-0df9855c1091"
-  ],
-  "stage": "execution",
-  "status": "active",
-  "value_usd": 3900000000.0
- },
- {
-  "also": [],
-  "approach": {
-   "notes": [],
-   "targets": [
-    {
-     "kind": "winner",
-     "links": [
-      {
-       "role": "Project Director",
-       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Project%20Director%20UAE"
-      },
-      {
-       "role": "Engineering Manager",
-       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Engineering%20Manager%20UAE"
-      },
-      {
-       "role": "Subcontracts Manager",
-       "url": "https://www.linkedin.com/search/results/people/?keywords=%22Wison%20Engineering%22%20Subcontracts%20Manager%20UAE"
-      }
-     ],
-     "offer": "Offer detailed-engineering capacity, specialist studies (HAZOP, SIL, flow assurance, stress) and seconded engineers while they mobilise.",
-     "org": "Wison Engineering",
-     "roles": [
-      "Project Director",
-      "Engineering Manager",
-      "Subcontracts Manager"
-     ],
-     "urgency": 2,
-     "why": "Won Wison Engineering Secures $4 Billion EPC Contract for ADNOC Gas Natural Gas Processing Project."
-    }
-   ]
-  },
-  "client": "ADNOC Gas",
-  "contract_type": "EPC",
+  "client": "Borouge",
+  "contract_type": "",
   "deadline": "",
   "filed": false,
-  "first_found": "2026-11-30",
-  "first_published": "2026-08-14",
-  "headline": "Wison Engineering Secures $4 Billion EPC Contract for ADNOC Gas Natural Gas Processing Project",
-  "id": "s-3a223957c995",
-  "last_found": "2026-11-30",
-  "last_published": "2026-08-14",
-  "name": "Wison Engineering Secures $4 Billion EPC Contract for ADNOC Gas Natural Gas Processing Project",
-  "notes": [],
+  "first_found": "2026-12-12",
+  "first_published": "2026-11-16",
+  "headline": "Borouge butene-1 expansion tender shelved after bids came in",
+  "id": "s-7ee5b74463b9",
+  "last_found": "2026-12-12",
+  "last_published": "2026-11-16",
+  "name": "Borouge butene-1 expansion tender shelved after bids came in",
+  "notes": [
+   "Research 12 Dec: MEED reported on 16 Nov, citing sources, that Borouge told bidders it had shelved the butene-1 expansion at the Borouge 2 olefins conversion unit. Bidders had included Descon, Galfar and Target Engineering. Not an open opportunity; kept for context on Borouge's spending."
+  ],
   "outlook": false,
-  "parties": {
-   "Wison Engineering": {
-    "evidence": [
-     "n-07dd5cc97294"
-    ],
-    "first_seen": "2026-08-14",
-    "last_seen": "2026-08-14",
-    "role": "winner",
-    "type": "epc"
-   }
-  },
+  "parties": {},
   "priority": "High",
-  "score": 102,
+  "score": 103,
   "sectors": [
-   "gas"
+   "brownfield",
+   "refining_petchem"
   ],
   "signal_ids": [
-   "n-07dd5cc97294"
+   "m-7013ff16d412"
   ],
-  "stage": "awarded",
-  "status": "dormant",
-  "value_usd": 4000000000.0
+  "stage": "planned",
+  "status": "active",
+  "value_usd": null
  },
  {
   "also": [],
