@@ -1,7 +1,8 @@
 // Runs the real desktop app (Electron) and checks the parts the browser tests cannot reach:
 // opening a file given on the command line, the native menu, saving to disk, the recent list,
 // the rule that the page may only write files chosen in a dialog, the unsaved-changes prompt,
-// files opened from the system arriving as tabs of the same window, and tabs moving between windows.
+// files opened from the system arriving as tabs of the same window, tabs moving between windows,
+// and that what is saved to disk can be edited again after the app is closed and started afresh.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -47,7 +48,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the PDF named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.doc && window.insysApp.viewer.pagesCount === 5);
-  assert.equal(await state(() => window.insysApp.version), '1.4.0');
+  assert.equal(await state(() => window.insysApp.version), '1.5.0');
   assert.equal(await state(() => window.insysApp.doc.path), docPath);
   assert.notEqual(await state(() => window.insysApp.platform), 'web');
   await page.waitForFunction(() => document.querySelectorAll('.page canvas').length > 0);
@@ -130,6 +131,55 @@ test('fonts installed on this computer can be typed with and are saved inside th
   assert.ok(fonts.some((f) => want.test(f.name) && f.embedded && !/bold/i.test(f.name)), `${family} is inside the file, got ${JSON.stringify(fonts)}`);
   assert.ok(fonts.some((f) => want.test(f.name) && f.embedded && /bold/i.test(f.name)), `${family} Bold is inside the file, got ${JSON.stringify(fonts)}`);
   await page.evaluate(() => window.insysApp.setFont('sans'));
+});
+
+// Manu, 2026-12-14: text typed in Calibri stopped the save ("Cannot decode glyph 0"). The fonts that do
+// this cannot be shipped with the tests, but the Windows and Mac test machines have them installed, so
+// here every installed font is put through the same code that Save uses.
+test('text in every font installed on this computer can be saved', { skip, timeout: 900000 }, async (t) => {
+  const res = await page.evaluate(async () => {
+    const fonts = await import('./js/fonts.js');
+    const ops = await import('./js/pdfops.js');
+    await fonts.loadSystemFonts();
+    const families = fonts.fontGroups()[2].fonts.map((f) => f.name);
+    const out = { families: families.length, real: [], pictured: [], failed: [], ms: 0 };
+    const started = performance.now();
+    const saveWith = async (batch) => {
+      const doc = await ops.PDFDocument.create();
+      doc.addPage([600, 40 + batch.length * 30]);
+      const objs = [batch.flatMap((family, i) => [
+        { id: `r${i}`, type: 'text', x: 20, y: 20 + i * 30, text: 'Hamburgefonstiv 0123 AaBbCc', size: 10, font: `sys:${family}`, color: '#000000' },
+        { id: `b${i}`, type: 'text', x: 320, y: 20 + i * 30, text: 'Bold and italic', size: 10, font: `sys:${family}`, bold: true, italic: true, color: '#000000' },
+      ])];
+      const report = await ops.applyObjects(doc, objs, new Map());
+      const bytes = await ops.save(doc);
+      if (report.skipped.length) throw new Error(`left out: ${JSON.stringify(report.skipped)}`);
+      await ops.load(bytes); // what was written can be read back
+      return report.pictured.map((id) => id.slice(4));
+    };
+    for (let i = 0; i < families.length; i += 10) {
+      const batch = families.slice(i, i + 10);
+      try {
+        const pictured = await saveWith(batch);
+        for (const f of batch) (pictured.includes(f) ? out.pictured : out.real).push(f);
+      } catch {
+        // find the font or fonts of this batch that stop the save
+        for (const f of batch) {
+          try { const pictured = await saveWith([f]); (pictured.includes(f) ? out.pictured : out.real).push(f); } catch (e) { out.failed.push(`${f}: ${String(e.message).slice(0, 120)}`); }
+        }
+      }
+      fonts.forgetFontFiles();
+    }
+    out.ms = Math.round(performance.now() - started);
+    return out;
+  });
+  t.diagnostic(`${res.families} installed font families in ${res.ms} ms: ${res.real.length} saved as real text, ${res.pictured.length} as pictures (${res.pictured.slice(0, 30).join(', ')})`);
+  const known = ['Calibri', 'Cambria', 'Consolas', 'Candara', 'Constantia', 'Corbel', 'Segoe UI', 'Segoe UI Emoji', 'MS Gothic', 'SimSun', 'Apple Color Emoji', 'Helvetica Neue', 'Menlo'];
+  t.diagnostic(`of the usual suspects: ${known.filter((f) => res.real.includes(f)).map((f) => `${f} real text`).concat(known.filter((f) => res.pictured.includes(f)).map((f) => `${f} picture`)).join('; ') || 'none installed'}`);
+  assert.deepEqual(res.failed, [], 'no installed font stops a save');
+  assert.ok(res.real.length + res.pictured.length === res.families && res.families > 0);
+  // Calibri and the fonts built like it must stay real, searchable text wherever they are installed
+  for (const f of ['Calibri', 'Cambria', 'Consolas']) if (res.real.includes(f) || res.pictured.includes(f)) assert.ok(res.real.includes(f), `${f} is saved as real text, not as a picture`);
 });
 
 test('the theme chosen in the app is also the theme of the window itself', { skip }, async () => {
@@ -425,13 +475,14 @@ test('closing with unsaved changes asks first, and Cancel keeps the window open'
   assert.equal(fs.statSync(docPath).mtimeMs, mtime);
 });
 
-test('several PDFs named when the app starts open as tabs of one window', { skip }, async () => {
+test('several PDFs named when the app starts open as tabs of one window, and the app asks the internet for nothing', { skip }, async (t) => {
   await app?.close().catch(() => {});
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'insys-desktop2-'));
   const files = ['alpha.pdf', 'beta.pdf', 'gamma.pdf'].map((n) => path.join(dir, n));
   fs.writeFileSync(files[0], fixture('basic.pdf')); fs.writeFileSync(files[1], fixture('mixed.pdf')); fs.writeFileSync(files[2], fixture('form.pdf'));
   const packaged = process.env.INSYS_APP_EXE;
-  const extra = ['--no-sandbox', `--user-data-dir=${path.join(dir, 'profile')}`, ...files];
+  const netlog = path.join(dir, 'net.json');
+  const extra = [`--log-net-log=${netlog}`, '--no-sandbox', `--user-data-dir=${path.join(dir, 'profile')}`, ...files];
   const app2 = await electron.launch(packaged ? { executablePath: path.resolve(packaged), args: extra } : { executablePath: require('electron'), args: [root, ...extra], cwd: root });
   try {
     const win = await app2.firstWindow();
@@ -452,9 +503,108 @@ test('several PDFs named when the app starts open as tabs of one window', { skip
     await win.waitForFunction(() => window.insysApp.viewer.pagesCount === 2 && document.getElementById('busy').hidden);
     // leave nothing unsaved behind, so that closing asks no questions
     await win.evaluate(() => { for (const d of window.insysApp.docs) d.dirty = false; window.insysApp.refresh(); });
+    // type something, so that anything typing would set off (a spelling checker, say) has its chance
+    await win.click('#toolbar [data-tool="text"]');
+    await clickAt(win, 1, 100, 560);
+    await win.waitForSelector('textarea.textEditor');
+    await win.keyboard.type('Typed with speling mistakes');
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(1500);
+    await win.evaluate(() => { for (const d of window.insysApp.docs) d.dirty = false; window.insysApp.refresh(); });
     await win.waitForTimeout(200);
   } finally {
     await app2.close().catch(() => {});
+    // "The app makes no network requests": the app's own record of its network activity for this whole
+    // session must show nothing that goes to the internet.
+    let urls = null;
+    try { urls = [...new Set([...fs.readFileSync(netlog, 'utf8').matchAll(/"url":"([^"]+)"/g)].map((m) => m[1]))]; } catch { /* no record was written */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (urls) assert.deepEqual(urls.filter((u) => /^(https?|wss?|ftp):/i.test(u)), [], 'the app asked the internet for nothing');
+    else t.diagnostic('no network record was written on this system; the check for network requests did not run');
+  }
+});
+
+// Manu, 2026-12-17: typed text was "locked away after one save"; everything except redaction must
+// be editable again in a different copy of the app. Here the real app saves to a real file, is
+// closed, and a second and third start, each with a brand new profile as on another computer,
+// open that file and go on editing it.
+test('what was added and saved can be edited again after the app is closed and started afresh', { skip, timeout: 240000 }, async () => {
+  await app?.close().catch(() => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'insys-desktop3-'));
+  const file = path.join(dir, 'letter.pdf');
+  fs.writeFileSync(file, fixture('basic.pdf'));
+  const packaged = process.env.INSYS_APP_EXE;
+  const start = async (profile) => {
+    const extra = ['--no-sandbox', `--user-data-dir=${path.join(dir, profile)}`, file];
+    const a = await electron.launch(packaged ? { executablePath: path.resolve(packaged), args: extra } : { executablePath: require('electron'), args: [root, ...extra], cwd: root });
+    const win = await a.firstWindow();
+    await win.waitForSelector('body[data-ready="1"]', { timeout: 30000 });
+    await win.waitForFunction(() => window.insysApp.doc && window.insysApp.viewer.pagesCount === 5);
+    await win.selectOption('#zoomSelect', '1');
+    await win.waitForTimeout(300);
+    return { a, win };
+  };
+  const saveFromMenu = async ({ a, win }) => {
+    await a.evaluate(({ Menu, BrowserWindow }) => Menu.getApplicationMenu().items.find((i) => i.label === 'File').submenu.items.find((i) => i.label === 'Save').click(undefined, BrowserWindow.getAllWindows()[0], undefined));
+    await win.waitForFunction(() => window.insysApp.doc && !window.insysApp.doc.dirty && document.getElementById('busy').hidden, null, { timeout: 30000 });
+  };
+  const items = (win) => win.evaluate(() => JSON.parse(JSON.stringify(window.insysApp.doc.objs[0])));
+  try {
+    // first start: type, draw, place a picture, save, quit
+    let s = await start('profile-a');
+    await s.win.click('#toolbar [data-tool="text"]');
+    await clickAt(s.win, 1, 320, 500);
+    await s.win.waitForSelector('textarea.textEditor');
+    await s.win.keyboard.type('First session 1001');
+    await s.win.keyboard.press('Escape');
+    await s.win.click('#toolbar [data-tool="rect"]');
+    await drag(s.win, 1, 320, 560, 420, 610);
+    await s.win.evaluate(async (b64) => { await window.insysApp.addImageBytes(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); }, fixture('stamp.png').toString('base64'));
+    await clickAt(s.win, 1, 480, 660);
+    await s.win.waitForFunction(() => window.insysApp.doc.objs[0].length === 3);
+    const first = await items(s.win);
+    assert.deepEqual(first.map((o) => o.type), ['text', 'rect', 'image']);
+    await saveFromMenu(s);
+    await s.a.close();
+    assert.match(pdfText(file, 0), /First session 1001/);
+
+    // second start, new profile: everything is an object again; retype, move, save, quit
+    s = await start('profile-b');
+    await s.win.waitForFunction(() => window.insysApp.doc.objs[0].length === 3, null, { timeout: 20000 });
+    assert.deepEqual(await items(s.win), first, 'the same three objects came back');
+    assert.equal(await s.win.evaluate(() => window.insysApp.doc.dirty), false);
+    assert.equal(await s.win.locator('.page[data-page-number="1"] .objLayer .obj').count(), 3);
+    await s.win.click('#toolbar [data-tool="select"]');
+    await clickAt(s.win, 1, first[0].x + 10, first[0].y + 6, { clickCount: 2 });
+    await s.win.waitForSelector('textarea.textEditor');
+    await s.win.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+    await s.win.keyboard.type('Second session 2002');
+    await s.win.keyboard.press('Escape');
+    await drag(s.win, 1, first[1].x, first[1].y + first[1].h / 2, first[1].x + 60, first[1].y + first[1].h / 2);
+    const second = await items(s.win);
+    assert.equal(second[0].text, 'Second session 2002');
+    assert.ok(Math.abs(second[1].x - first[1].x - 60) < 3, `the rectangle moved: ${first[1].x} to ${second[1].x}`);
+    await saveFromMenu(s);
+    await s.a.close();
+    const t = pdfText(file, 0);
+    assert.match(t, /Second session 2002/);
+    assert.doesNotMatch(t, /First session/);
+    assert.equal(pdfInfo(file).pages, 5);
+    assert.ok(pixelAt(file, 0, first[1].x - 3, first[1].y + 5, 6, 30).every((v) => v > 245), 'the rectangle left its old place');
+
+    // third start, another new profile: still editable; delete the text, save
+    s = await start('profile-c');
+    await s.win.waitForFunction(() => window.insysApp.doc.objs[0].length === 3, null, { timeout: 20000 });
+    assert.deepEqual(await items(s.win), second);
+    await s.win.click('#toolbar [data-tool="select"]');
+    await clickAt(s.win, 1, second[0].x + 10, second[0].y + 6);
+    await s.win.keyboard.press('Delete');
+    assert.equal((await items(s.win)).length, 2);
+    await saveFromMenu(s);
+    await s.a.close();
+    assert.doesNotMatch(pdfText(file, 0), /session/);
+    assert.match(pdfText(file, 0), /Page 1 heading/);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

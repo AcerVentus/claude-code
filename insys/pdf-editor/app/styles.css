@@ -45,6 +45,7 @@ body.has-doc .ix-toasts { bottom: calc(var(--status-h) + 78px); }
 .thumb { margin: 0 auto 10px; width: max-content; max-width: 100%; text-align: center; cursor: pointer; border-radius: var(--r-sm); padding: 6px 6px 2px; border: 2px solid transparent; position: relative; }
 .thumb canvas, .thumb .ph { display: block; background: #fff; box-shadow: var(--shadow); max-width: 100%; }
 .thumb .n { font-size: 11px; color: var(--muted); padding: 3px 0; }
+.thumb svg.thumbObjs { position: absolute; pointer-events: none; overflow: hidden; }
 .thumb.selected { background: var(--accent-soft); border-color: var(--accent); }
 .thumb.current .n { color: var(--ink); font-weight: 700; }
 .thumb.dragging { opacity: .4; }

@@ -2,7 +2,7 @@
 // Everything that touches the disk or the operating system lives here. The
 // page (app/) runs sandboxed and may only read and write files the user picked.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -54,6 +54,15 @@ function clearRecent() {
 
 // ---- windows ----------------------------------------------------------------
 let lastFocused = null;
+// Spelling is checked only where the system does it itself (macOS). On Windows and Linux the
+// built-in checker would fetch its dictionary from a Google server the first time it is needed,
+// and this app makes no network requests.
+const SPELLCHECK = process.platform === 'darwin';
+// And as a last line of defence the app is given no way to find any server by name, with or without
+// a proxy, so that nothing in it can reach the internet even by mistake.
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
+app.commandLine.appendSwitch('no-proxy-server');
+
 // The colour of the window behind the page. On Windows a hair of it can show between the menu bar and
 // the page, so it is the colour of the tab row (--surface in the suite stylesheet) in the theme in use,
 // and it changes with the theme.
@@ -72,7 +81,7 @@ function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true,
+      contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: SPELLCHECK,
     },
   });
   const wc = win.webContents;
@@ -280,6 +289,7 @@ function buildMenu() {
         { label: 'Watermark…', click: send('watermark') },
         { label: 'Page Numbers…', click: send('page-numbers') },
         { label: 'Flatten Form Fields', click: send('flatten-forms') },
+        { label: 'Make Edits Permanent…', click: send('flatten-edits') },
       ],
     },
     {
@@ -484,6 +494,13 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    // This app makes no network requests. Nothing it shows may fetch from the internet, and the
+    // spelling checker is kept from downloading a dictionary (see SPELLCHECK): first the place it
+    // would download from is pointed at the app itself, then it is told to check no language.
+    const ses = session.defaultSession;
+    ses.setSpellCheckerDictionaryDownloadURL('insys://app/no-dictionaries/');
+    if (!SPELLCHECK) { ses.setSpellCheckerLanguages([]); ses.setSpellCheckerEnabled(false); }
+    ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, done) => done({ cancel: true }));
     protocol.handle('insys', (request) => {
       const url = new URL(request.url);
       if (url.host !== 'app') return new Response('Not found', { status: 404 });
