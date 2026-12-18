@@ -1,14 +1,19 @@
 // Draws the "suite so far" overview: every InSys app with its icon, status, version and
 // a picture of its window, plus the plan for the single suite installer. Run:
 //
-//   node insys/design/overview/build.mjs --shots <folder> --out <folder>
+//   node insys/design/overview/shots.mjs --out <pictures>
+//   node insys/design/overview/build.mjs --shots <pictures> --out <folder>
 //
-// --shots  folder that holds the window pictures named in SUITE below (default: this folder)
+// --shots  folder that holds the window pictures named in SUITE below (default: this folder).
+//          ./shots.mjs takes them from the apps as they are now; run it first, so that the
+//          windows shown are those of the versions named.
 // --out    where suite-overview.png and suite-icon-family.png are written (default: this folder)
+// --date   the date at the foot (default: today)
 //
 // Icons come from the shared recipe in ../icons/build.mjs, and versions are read from each
 // app's package.json, so the picture cannot drift from the apps. What an app's status is,
-// and the words under it, are kept in SUITE: update them when an app moves on.
+// and the words under it, are kept in SUITE: update them when an app moves on. The script
+// stops if SUITE calls an app planned that has code, or built that has none.
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -24,48 +29,48 @@ const shots = arg('shots', here);
 const outDir = arg('out', here);
 const today = arg('date', new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }));
 
-/** state: built | building | planned. `shot` is a file under --shots. Listed in the order they are shown. */
+/** state: built | building | planned. `shot` is a file under --shots. Listed in the order they are shown: the built apps, then those to come. */
 const SUITE = [
   {
     id: 'pdf-editor', state: 'built', label: 'Built',
     line: 'View, comment, edit, sign and reorganise PDFs.',
-    points: ['Tabs that detach into windows and join back', '28 included fonts plus the computer’s own', 'Forms, redaction, certificate signatures'],
-    shot: 'insys-pdf-reader/pdf-editor-1.2-tabs.png',
+    points: ['What you add stays editable after saving and reopening', 'Tabs that detach into windows and join back', 'Forms, redaction, certificate signatures'],
+    shot: 'pdf-editor-window.png',
   },
   {
     id: 'sheets', state: 'built', label: 'Built',
     line: 'A spreadsheet that opens and saves Excel workbooks.',
     points: ['406 Excel-compatible functions', 'Pivot tables and charts', 'Excel .xlsx and CSV files'],
-    shot: 'insys-sheets/sheet-light.png',
+    shot: 'sheets-window.png',
   },
   {
     id: 'photo', state: 'built', label: 'Built',
     line: 'A photo editor with layers.',
     points: ['Layers, masks and 16 blend modes', 'Lasso, magic wand, curves, filters', 'Photoshop .psd, PNG, JPEG, WebP'],
-    shot: 'insys-photo/photo-window-light.png',
+    shot: 'photo-window.png',
   },
   {
     id: 'tracker', state: 'built', label: 'Built',
     line: 'A project and task tracker with eight views of the same work.',
     points: ['Lists, boards, calendar, sprints and workload', 'Timeline with dependencies and a critical path', 'Reports exported as an Excel workbook'],
-    shot: 'insys-tracker/tracker-board-light.png',
+    shot: 'tracker-window.png',
   },
   {
     id: 'writer', state: 'built', label: 'Built',
     line: 'A word processor that opens and saves Word documents.',
     points: ['Styles, tables, pictures, headers and footers', 'Tracked changes, comments, find and replace', 'Word .docx, PDF, Markdown and HTML files'],
-    shot: 'insys-writer/writer-review-light.png',
+    shot: 'writer-window.png',
+  },
+  {
+    id: 'projects', state: 'built', label: 'Built',
+    line: 'Project scheduling: Gantt charts, the critical path, resources, costs and baselines.',
+    points: ['Links with lags, constraints, calendars and slack', 'Resource leveling, cost, baselines, earned value', 'Opens Microsoft Project .mpp and Primavera files'],
+    shot: 'projects-window.png',
   },
   {
     id: 'slides', state: 'planned', label: 'Planned',
     line: 'Presentations. Built later on; the app is not started.',
     note: 'Logo and Saffron are proposed, not yet reviewed.',
-  },
-  {
-    id: 'projects', state: 'built', label: 'Built',
-    line: 'Project scheduling: Gantt charts, the critical path, resources, costs and baselines.',
-    points: ['Links with lags, constraints, calendars and slack', 'Resource leveling, cost, baselines, earned value', 'Microsoft Project XML and Primavera XER files'],
-    shot: 'insys-projects/projects-gantt-light.png',
   },
   {
     id: 'video', state: 'planned', label: 'Planned',
@@ -76,10 +81,11 @@ const SUITE = [
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const icon = (id, size) => iconSvg(APPS[id]).replace('width="1024" height="1024"', `width="${size}" height="${size}"`);
+/** The app's version as its package.json has it: 1.5.0 is shown as 1.5, 1.0.1 in full. */
 function version(id) {
   const pkg = join(here, '..', '..', id, 'package.json');
   if (!existsSync(pkg)) return null;
-  return JSON.parse(readFileSync(pkg, 'utf8')).version.split('.').slice(0, 2).join('.');
+  return JSON.parse(readFileSync(pkg, 'utf8')).version.replace(/^(\d+\.\d+)\.0$/, '$1');
 }
 function picture(file) {
   const path = join(shots, file);
@@ -87,6 +93,12 @@ function picture(file) {
   return `data:image/png;base64,${readFileSync(path).toString('base64')}`;
 }
 
+// the status in SUITE is typed by hand; the code is not, so let the code have the last word
+for (const a of SUITE) {
+  if (!APPS[a.id]) throw new Error(`${a.id} has no icon in ../icons/build.mjs`);
+  if (a.state === 'planned' && version(a.id)) throw new Error(`${APPS[a.id].name} is listed as planned but insys/${a.id} holds version ${version(a.id)}: set its state in SUITE`);
+  if (a.state === 'built' && !version(a.id)) throw new Error(`${APPS[a.id].name} is listed as built but there is no insys/${a.id}/package.json`);
+}
 const built = SUITE.filter((a) => a.state === 'built');
 const building = SUITE.filter((a) => a.state === 'building');
 const planned = SUITE.filter((a) => a.state === 'planned');
@@ -124,7 +136,7 @@ const css = `
   .pill.planned{background:#eceae4;color:#52514e}
   .pill.planned::before{background:none;box-shadow:inset 0 0 0 2px currentColor}
 
-  .built-row{display:grid;grid-template-columns:repeat(${built.length % 3 === 0 ? 3 : 2},1fr);gap:28px}
+  .built-row{display:grid;grid-template-columns:repeat(2,1fr);gap:28px}
   .card{background:#fff;border:1px solid #e1e0d9;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
   .shot{aspect-ratio:16/10;background:#e6e5e0;border-bottom:1px solid #e1e0d9;overflow:hidden}
   .shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:left top}
@@ -216,7 +228,7 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
       <li><b>One version, one update</b>The suite carries a single version number and updates as a whole. Signing for Mac and Windows comes at this step.</li>
     </ol>
   </section>
-  <footer><span>${esc(today)}</span><span>Icons from insys/design/icons/build.mjs · versions from each app’s package.json</span></footer>
+  <footer><span>${esc(today)}</span><span>Icons from insys/design/icons/build.mjs · versions from each app’s package.json · windows photographed from the apps by shots.mjs</span></footer>
 </main>`;
 
 const familyHtml = `<!doctype html><meta charset="utf-8"><style>${css}
