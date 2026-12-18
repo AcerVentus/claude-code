@@ -146,9 +146,9 @@ export function screenReady(o) {
 export const previewAll = () => Promise.all([...included.keys()].map((id) => screenReady({ font: `g:${id}` })));
 
 // ---- font files for saving -----------------------------------------------------------
-/** Pull one font out of a collection file (.ttc) as a font file of its own. */
-function extractFace(font, source) {
-  const tables = Object.values(font.directory.tables).sort((a, b) => (a.tag < b.tag ? -1 : 1));
+/** Write one font as a font file of its own: out of a collection (.ttc), or leaving some tables out. */
+function extractFace(font, source, skip = []) {
+  const tables = Object.values(font.directory.tables).filter((t) => !skip.includes(t.tag)).sort((a, b) => (a.tag < b.tag ? -1 : 1));
   const n = tables.length;
   let size = 12 + 16 * n;
   for (const t of tables) size += (t.length + 3) & ~3;
@@ -167,23 +167,49 @@ function extractFace(font, source) {
   return out;
 }
 
+/** Small ready-made pictures of the letters, kept beside the outlines for tiny sizes on old screens. */
+const BITMAP_STRIKES = ['EBLC', 'EBDT', 'EBSC'];
+/** Tables that make a font draw in colour. Such letters cannot be stored as plain text and look the same. */
+const COLOUR_TABLES = ['COLR', 'sbix', 'CBDT', 'CBLC', 'SVG '];
+
+/**
+ * Get a font file ready to go into a PDF, or return null when it cannot go in as it is
+ * (its text is then saved as a picture, so that saving never depends on the font).
+ *   - no outlines at all (a picture-only font), outlines of a kind the PDF writer cannot cut down,
+ *     or letters drawn in colour: null;
+ *   - the maker does not allow embedding: null;
+ *   - a font with outlines that also carries small bitmaps (Calibri, Cambria, many Windows fonts):
+ *     the bitmaps are left out. With them present the PDF writer reads the bitmaps instead of the
+ *     outlines and saving fails with "Cannot decode glyph 0".
+ */
+export function prepareFontFile(bytes, { key, style = 'r', face = null } = {}) {
+  const fontkit = globalThis.fontkit;
+  let font = fontkit.create(bytes);
+  let rebuilt = false;
+  if (font.fonts) { // a collection: take the face that was asked for
+    font = (face && (font.fonts.find((f) => f.postscriptName === face.postscriptName) || font.fonts.find((f) => f.fullName === face.fullName))) || font.fonts[0];
+    rebuilt = true;
+  }
+  const tables = font.directory.tables;
+  if (!tables.glyf && !tables['CFF ']) return null;
+  if (tables.glyf && !tables.loca) return null;
+  if (COLOUR_TABLES.some((t) => tables[t])) return null;
+  const rules = (font['OS/2'] && font['OS/2'].fsType) || {};
+  if (rules.noEmbedding || rules.bitmapOnly) return null; // the font's maker does not allow it inside documents
+  // A "variable" font holds every weight in one file, and only its plain style can be copied out reliably.
+  if (tables.fvar && style !== 'r') return null;
+  const skip = BITMAP_STRIKES.filter((t) => tables[t]);
+  if (rebuilt || skip.length) bytes = extractFace(font, bytes, skip);
+  return { key, bytes, subset: !rules.noSubsetting };
+}
+
 async function systemFile(family, style) {
   const set = system.get(family);
   if (!set) return null;
   const used = pick(set, style);
   const face = set[used];
-  let bytes = new Uint8Array(await (await face.blob()).arrayBuffer());
-  const fontkit = globalThis.fontkit;
-  let font = fontkit.create(bytes);
-  if (font.fonts) { // a collection: take the face that was asked for
-    font = font.fonts.find((f) => f.postscriptName === face.postscriptName) || font.fonts.find((f) => f.fullName === face.fullName) || font.fonts[0];
-    bytes = extractFace(font, bytes);
-  }
-  const rules = (font['OS/2'] && font['OS/2'].fsType) || {};
-  if (rules.noEmbedding || rules.bitmapOnly) return null; // the font's maker does not allow it inside documents
-  // A "variable" font holds every weight in one file, and only its plain style can be copied out reliably.
-  if (font.directory.tables.fvar && used !== 'r') return null;
-  return { key: `sys:${family}|${used}`, bytes, subset: !rules.noSubsetting };
+  const bytes = new Uint8Array(await (await face.blob()).arrayBuffer());
+  return prepareFontFile(bytes, { key: `sys:${family}|${used}`, style: used, face });
 }
 
 /**
@@ -203,7 +229,7 @@ export function fontFile(o) {
         const used = pick(f.files, style);
         const res = await fetch(`vendor/fonts/${f.files[used]}`);
         if (!res.ok) return null;
-        return { key: `${id}|${used}`, bytes: new Uint8Array(await res.arrayBuffer()), subset: true };
+        return prepareFontFile(new Uint8Array(await res.arrayBuffer()), { key: `${id}|${used}`, style: 'r' });
       }
       if (systemState !== 'ready') await loadSystemFonts();
       if (systemState !== 'ready') { queueMicrotask(() => fileLoads.delete(key)); return null; } // ask again once the list is available
@@ -212,6 +238,9 @@ export function fontFile(o) {
   }
   return fileLoads.get(key);
 }
+
+/** Let go of the font files read so far (they are read again when next needed). */
+export const forgetFontFiles = () => fileLoads.clear();
 
 /** Writing systems whose letters join or reorder: these are saved as a picture so they stay correct. */
 export const needsShaping = (text) => /[\u0590-\u08ff\u0900-\u109f\u1780-\u18af\ufb1d-\ufdff\ufe70-\ufeff]/.test(text);

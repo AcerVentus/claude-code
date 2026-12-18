@@ -86,15 +86,20 @@ out = {"pages": len(r.pages), "encrypted": enc, "sizes": [[float(p.mediabox.widt
 print(json.dumps(out))
 `, file, password));
 
-/** The fonts a PDF uses, read with pypdf: [{ name, embedded }]. */
-export const pdfFonts = (file) => JSON.parse(py(`
+/**
+ * The fonts a PDF's pages use, read with pypdf: [{ name, embedded }]. Fonts used by drawings placed
+ * on a page (Form XObjects, which is how this app stores what the user adds) count as the page's.
+ */
+export const pdfFonts = (file, pageIndex = null) => JSON.parse(py(`
 import sys, json
 from pypdf import PdfReader
 out = {}
+seen = set()
 def walk(res):
-    fonts = res.get("/Font") if res else None
-    if not fonts: return
-    for f in fonts.get_object().values():
+    if not res: return
+    res = res.get_object()
+    fonts = res.get("/Font")
+    for f in (fonts.get_object().values() if fonts else []):
         f = f.get_object()
         name = str(f.get("/BaseFont", "?")).lstrip("/")
         d = f
@@ -102,10 +107,18 @@ def walk(res):
         desc = d.get("/FontDescriptor")
         desc = desc.get_object() if desc else {}
         out[name] = any(k in desc for k in ("/FontFile", "/FontFile2", "/FontFile3"))
-for p in PdfReader(sys.argv[1]).pages:
+    xo = res.get("/XObject")
+    for x in (xo.get_object().values() if xo else []):
+        key = getattr(x, "idnum", id(x))
+        if key in seen: continue
+        seen.add(key)
+        x = x.get_object()
+        if x.get("/Subtype") == "/Form": walk(x.get("/Resources"))
+pages = PdfReader(sys.argv[1]).pages
+for p in (pages if sys.argv[2] == 'all' else [pages[int(sys.argv[2])]]):
     walk(p.get("/Resources"))
 print(json.dumps([{"name": k, "embedded": v} for k, v in out.items()]))
-`, file));
+`, file, pageIndex == null ? 'all' : String(pageIndex)));
 
 /** Render a page with pdfium (not pdf.js) and return the average colour of a box given in view points. */
 export const pixelAt = (file, pageIndex, x, y, w = 4, h = 4) => JSON.parse(py(`

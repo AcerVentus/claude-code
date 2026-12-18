@@ -1,7 +1,7 @@
 // Everything that changes PDF bytes: page operations, drawing the user's
 // edits into pages, comments, watermarks, metadata. Built on pdf-lib.
 import {
-  PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFStream, PDFString, PDFHexString, PDFNumber, PDFPageTree,
+  PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFStream, PDFRawStream, PDFInvalidObject, PDFString, PDFHexString, PDFNumber, PDFPageTree,
   StandardFonts, rgb, degrees,
   pushGraphicsState, popGraphicsState, concatTransformationMatrix, setGraphicsState,
   moveTo, lineTo, appendBezierCurve, closePath, stroke, fill, fillAndStroke, rectangle,
@@ -10,6 +10,7 @@ import {
 } from '../vendor/pdf-lib.esm.min.js';
 
 import { LINE_HEIGHT, cssFont, baselineOf, textContext, isStandard, fontFile, screenReady, needsShaping } from './fonts.js';
+import * as layer from './layer.js';
 
 export { PDFDocument };
 
@@ -88,16 +89,79 @@ export function viewGeom(page) {
 const applyM = (M, x, y) => [M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]];
 
 // ---- loading and saving -------------------------------------------------------
+const latin1 = (u8) => new TextDecoder('latin1').decode(u8);
+
+/**
+ * Does the file itself say it is protected? Read from the last trailer, the one place that
+ * decides it. When that cannot be worked out the answer is yes, the careful one.
+ */
+function trailerNamesProtection(bytes) {
+  try {
+    const tail = latin1(bytes.subarray(Math.max(0, bytes.length - 2048)));
+    const m = /startxref\s+(\d+)\s*%%EOF\s*$/.exec(tail);
+    if (!m) return true;
+    const at = Number(m[1]);
+    if (!(at > 0 && at < bytes.length)) return true;
+    const rest = latin1(bytes.subarray(at, Math.min(bytes.length, at + 65536)));
+    let dict;
+    if (/^\s*xref\b/.test(rest)) { // a classic table: its dictionary follows it
+      const whole = latin1(bytes.subarray(at));
+      const t = whole.lastIndexOf('trailer');
+      if (t < 0) return true;
+      dict = whole.slice(t, whole.indexOf('startxref', t));
+    } else if (/^\s*\d+\s+\d+\s+obj\b/.test(rest)) { // a table kept in a stream: the stream's dictionary
+      const e = rest.indexOf('stream');
+      if (e < 0) return true;
+      dict = rest.slice(0, e);
+    } else return true;
+    return /\/Encrypt\b/.test(dict);
+  } catch { return true; }
+}
+
+const looksLikeProtection = (o) => o instanceof PDFDict && o.get(PDFName.of('Filter')) === PDFName.of('Standard') && o.has(PDFName.of('O')) && o.has(PDFName.of('U')) && o.has(PDFName.of('P'));
+/** The old file's own table of contents, which the PDF library sometimes carries along as if it were content. */
+const isOldTable = (o) => (o instanceof PDFInvalidObject && /\/Type\s*\/XRef\b/.test(latin1(o.data.subarray(0, 4096))))
+  || (o instanceof PDFRawStream && o.dict.get(PDFName.of('Type')) === PDFName.of('XRef'));
+
+/**
+ * Clear out what must not travel from the file that was read into the file that will be written.
+ *
+ * When the PDF library opens a protected file with its password, it keeps two things from the old
+ * file as if they were content: the record of the protection, and the old file's table of contents
+ * (which names that record). Written out again, they make the next reader take the new file for a
+ * protected one, or point it at a protection record that no longer exists: the file can then no
+ * longer be changed here, and other software refuses it. The protection record also holds a check
+ * value for the old password, which has no business staying in a file whose password was removed.
+ */
+function tidyAfterLoad(doc) {
+  const ctx = doc.context;
+  if (!doc.isEncrypted) delete ctx.trailerInfo.Encrypt;
+  for (const [ref, o] of ctx.enumerateIndirectObjects()) {
+    if (isOldTable(o) || (!doc.isEncrypted && looksLikeProtection(o))) ctx.delete(ref);
+  }
+}
+
 export async function load(bytes, password) {
   const opts = { updateMetadata: false, throwOnInvalidObject: false };
-  if (password != null) return PDFDocument.load(bytes, { ...opts, password });
-  try {
-    return await PDFDocument.load(bytes, opts);
-  } catch (err) {
-    // Files with only an "owner" password open with an empty user password.
-    if (/encrypt/i.test(String(err && (err.name + err.message)))) return PDFDocument.load(bytes, { ...opts, password: '' });
-    throw err;
+  let doc;
+  if (password != null) doc = await PDFDocument.load(bytes, { ...opts, password });
+  else {
+    try {
+      doc = await PDFDocument.load(bytes, opts);
+    } catch (err) {
+      if (!/encrypt|password/i.test(String(err && (err.name + err.message)))) throw err;
+      if (!trailerNamesProtection(bytes)) {
+        // Not protected at all: an earlier version of this app left an old protection record behind.
+        doc = await PDFDocument.load(bytes, { ...opts, ignoreEncryption: true });
+        doc.isEncrypted = false;
+      } else {
+        // Files with only an "owner" password open with an empty user password.
+        doc = await PDFDocument.load(bytes, { ...opts, password: '' });
+      }
+    }
   }
+  tidyAfterLoad(doc);
+  return doc;
 }
 
 export async function save(doc, { security = null, objectStreams = true } = {}) {
@@ -122,24 +186,7 @@ async function edit(bytes, password, fn) {
 /** Remove every object that can no longer be reached, so deleted pages really leave the file. */
 export function collectGarbage(doc, blocked = new Set()) {
   const ctx = doc.context;
-  const seen = new Set();
-  const stack = [];
-  const push = (o) => { if (o) stack.push(o); };
-  for (const key of ['Root', 'Info', 'Encrypt']) push(ctx.trailerInfo[key]);
-  while (stack.length) {
-    const o = stack.pop();
-    if (o instanceof PDFRef) {
-      if (seen.has(o.objectNumber) || blocked.has(o.objectNumber)) continue;
-      seen.add(o.objectNumber);
-      push(ctx.lookup(o));
-    } else if (o instanceof PDFDict) {
-      for (const [, v] of o.entries()) push(v);
-    } else if (o instanceof PDFArray) {
-      for (let i = 0; i < o.size(); i++) push(o.get(i));
-    } else if (o instanceof PDFStream) {
-      push(o.dict);
-    }
-  }
+  const seen = layer.reach(ctx, ['Root', 'Info', 'Encrypt'].map((k) => ctx.trailerInfo[k]), blocked);
   let removed = 0;
   for (const [ref] of ctx.enumerateIndirectObjects()) {
     if (!seen.has(ref.objectNumber)) { ctx.delete(ref); removed++; }
@@ -251,8 +298,66 @@ export const setMetadata = (bytes, pw, meta) => edit(bytes, pw, (doc) => {
 });
 
 // ---- drawing helpers ------------------------------------------------------------
+// Joined letters and pair spacing are off, to match the screen.
+const FONT_FEATURES = { liga: false, clig: false, kern: false };
+/** A font that cannot be cut down to the letters used goes in whole, unless it is bigger than this. */
+const WHOLE_FONT_LIMIT = 4 * 1024 * 1024;
+
+/**
+ * Can this font file be written into a PDF with this text? pdf-lib only finds out when the whole
+ * document is saved, and one font it cannot write then stops the save. So the same work is done
+ * here first, in a scratch document, where a failure costs nothing.
+ */
+async function fontWrites(bytes, subset, text) {
+  try {
+    const scratch = await PDFDocument.create();
+    scratch.registerFontkit(globalThis.fontkit);
+    const font = await scratch.embedFont(bytes, { subset, features: FONT_FEATURES });
+    font.encodeText(text || ' ');
+    await font.embed();
+    return true;
+  } catch (err) {
+    console.warn('A font could not be stored in the PDF; trying another way.', err);
+    return false;
+  }
+}
+
 class Painter {
-  constructor(doc) { this.doc = doc; this.fonts = new Map(); this.images = new Map(); }
+  /** `plain`: store no font files at all; text in any font but the three standard ones becomes a picture. */
+  constructor(doc, { plain = false } = {}) { this.doc = doc; this.plain = plain; this.fonts = new Map(); this.images = new Map(); this.pictured = new Set(); this.kept = new Map(); }
+
+  /**
+   * Get every font file the objects need ready before anything is drawn, each proven to write with
+   * the letters it will be used for. A font that cannot be cut down to those letters goes in whole;
+   * one that cannot go in at all is left out, and its text is saved as a picture.
+   */
+  async prepare(objsByPage) {
+    if (this.plain) return;
+    const need = new Map(); // font file key -> { file, text }
+    for (const objs of objsByPage) {
+      for (const o of objs || []) {
+        if (o.type !== 'text' || isStandard(o.font)) continue;
+        const file = await fontFile(o).catch(() => null);
+        if (!file) continue;
+        if (!need.has(file.key)) need.set(file.key, { file, text: '' });
+        need.get(file.key).text += String(o.text || '').replace(/[\t\r\n]/g, ' ');
+      }
+    }
+    for (const [key, { file, text }] of need) {
+      let font = null;
+      const ways = [...(file.subset ? [true] : []), ...(file.bytes.length <= WHOLE_FONT_LIMIT ? [false] : [])];
+      for (const subset of ways) {
+        if (!(await fontWrites(file.bytes, subset, text))) continue;
+        try {
+          this.doc.registerFontkit(globalThis.fontkit);
+          font = await this.doc.embedFont(file.bytes, { subset, features: FONT_FEATURES });
+          font.insysChars = new Set(font.getCharacterSet());
+        } catch { font = null; }
+        if (font) break;
+      }
+      this.fonts.set(key, font);
+    }
+  }
 
   /** The PDF font for a piece of text, or null when its font cannot go into a PDF (it is then saved as a picture). */
   async font(o) {
@@ -261,31 +366,34 @@ class Painter {
       if (!this.fonts.has(name)) this.fonts.set(name, await this.doc.embedFont(StandardFonts[name]));
       return this.fonts.get(name);
     }
-    const file = await fontFile(o);
-    if (!file) return null;
-    if (!this.fonts.has(file.key)) {
-      let font = null;
-      try {
-        this.doc.registerFontkit(globalThis.fontkit);
-        // Only the letters used are stored. Joined letters and pair spacing are off, to match the screen.
-        font = await this.doc.embedFont(file.bytes, { subset: file.subset, features: { liga: false, clig: false, kern: false } });
-        font.insysChars = new Set(font.getCharacterSet());
-      } catch { font = null; }
-      this.fonts.set(file.key, font);
-    }
-    return this.fonts.get(file.key);
+    if (this.plain) return null;
+    const file = await fontFile(o).catch(() => null);
+    return (file && this.fonts.get(file.key)) || null;
   }
 
+  /** The image object for a picture. One the file already holds from an earlier save is used as it is. */
   async image(asset) {
+    if (!this.images.has(asset.id) && this.kept.has(asset.id)) this.images.set(asset.id, { ref: this.kept.get(asset.id) });
     if (!this.images.has(asset.id)) {
-      const kind = imageKind(asset.bytes);
-      this.images.set(asset.id, kind === 'jpg' ? await this.doc.embedJpg(asset.bytes) : await this.doc.embedPng(asset.bytes));
+      let img;
+      try {
+        img = imageKind(asset.bytes) === 'jpg' ? await this.doc.embedJpg(asset.bytes) : await this.doc.embedPng(asset.bytes);
+      } catch (err) {
+        // A picture the screen can show but the PDF writer cannot read as it is: draw it again and store that.
+        console.warn('A picture could not be stored as it is; storing a redrawn copy.', err);
+        const bmp = await createImageBitmap(new Blob([asset.bytes]));
+        const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+        canvas.getContext('2d').drawImage(bmp, 0, 0);
+        bmp.close();
+        img = await this.doc.embedPng(new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+      }
+      this.images.set(asset.id, img);
     }
     return this.images.get(asset.id);
   }
 
-  gs(page, opacity, extra = {}) {
-    return page.node.newExtGState('GS', this.doc.context.obj({ Type: 'ExtGState', ca: opacity, CA: opacity, ...extra }));
+  gs(res, opacity, extra = {}) {
+    return res.newExtGState('GS', this.doc.context.obj({ Type: 'ExtGState', ca: opacity, CA: opacity, ...extra }));
   }
 }
 
@@ -324,9 +432,10 @@ function rotAbout(deg, cx, cy) {
 
 /** Text that the built-in PDF fonts cannot show is drawn as a sharp picture instead. */
 async function rasterText(o, m) {
-  const scale = 4;
   const pad = o.size * 0.25;
-  const canvas = new OffscreenCanvas(Math.ceil((m.w + pad * 2) * scale), Math.ceil((m.h + pad * 2) * scale));
+  // Four times the size for sharpness, less for a very large block of text: a canvas has a largest size.
+  const scale = Math.max(0.25, Math.min(4, 8000 / Math.max(m.w + pad * 2, m.h + pad * 2, 1)));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.ceil((m.w + pad * 2) * scale)), Math.max(1, Math.ceil((m.h + pad * 2) * scale)));
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
   ctx.font = cssFont(o);
@@ -349,12 +458,31 @@ function canEncode(font, text) {
   try { font.encodeText(text); return true; } catch { return false; }
 }
 
-/** Draw one object into the page's content, in view coordinates (the caller has set the matrix). */
-async function objectOps(painter, page, o, assets) {
+/** The numbers each kind of object is drawn from. One that is not a real number would spoil the page it is written to. */
+const NUMBERS = {
+  whiteout: ['x', 'y', 'w', 'h'], redact: ['x', 'y', 'w', 'h'], rect: ['x', 'y', 'w', 'h', 'width'], ellipse: ['x', 'y', 'w', 'h', 'width'],
+  line: ['x1', 'y1', 'x2', 'y2', 'width'], arrow: ['x1', 'y1', 'x2', 'y2', 'width'], ink: ['width'], image: ['x', 'y', 'w', 'h'], text: ['x', 'y', 'size'], note: ['x', 'y'],
+};
+/** Refuse an object that cannot be drawn, before any of it is written. */
+export function checkObject(o) {
+  const bad = (v) => typeof v !== 'number' || !Number.isFinite(v);
+  for (const k of NUMBERS[o.type] || []) if (bad(o[k])) throw new Error(`${o.type}: ${k} is not a number`);
+  for (const k of ['opacity', 'rot']) if (o[k] != null && bad(o[k])) throw new Error(`${o.type}: ${k} is not a number`);
+  if (o.type === 'text' && !(o.size > 0)) throw new Error('text: no size');
+  if (o.type === 'ink' && (!Array.isArray(o.points) || o.points.some((p) => !p || bad(p[0]) || bad(p[1])))) throw new Error('ink: a point is not a number');
+  if (isMarkup(o.type) && (!Array.isArray(o.rects) || o.rects.some((r) => !r || [r.x, r.y, r.w, r.h].some(bad)))) throw new Error(`${o.type}: an area is not a number`);
+  if (o.cover && [o.cover.x, o.cover.y, o.cover.w, o.cover.h].some(bad)) throw new Error('text: its cover is not a number');
+}
+
+/**
+ * The drawing operators for one object, in view coordinates (the caller sets the matrix).
+ * `res` is where the fonts and pictures it uses are named: a page, or one drawing of its own.
+ */
+async function objectOps(painter, res, o, assets) {
   const ops = [];
   const withAlpha = (inner) => {
     const a = o.opacity == null ? 1 : o.opacity;
-    return a < 1 ? [pushGraphicsState(), setGraphicsState(painter.gs(page, a)), ...inner, popGraphicsState()] : inner;
+    return a < 1 ? [pushGraphicsState(), setGraphicsState(painter.gs(res, a)), ...inner, popGraphicsState()] : inner;
   };
   switch (o.type) {
     case 'whiteout':
@@ -388,12 +516,12 @@ async function objectOps(painter, page, o, assets) {
       const asset = assets.get(o.asset);
       if (!asset) break;
       const img = await painter.image(asset);
-      const key = page.node.newXObject('Im', img.ref);
+      const key = res.newXObject('Im', img.ref);
       const inner = [];
       if (o.rot) inner.push(concatTransformationMatrix(...rotAbout(o.rot, o.x + o.w / 2, o.y + o.h / 2)));
       inner.push(concatTransformationMatrix(o.w, 0, 0, -o.h, o.x, o.y + o.h), drawObject(key));
       const a = o.opacity == null ? 1 : o.opacity;
-      ops.push(pushGraphicsState(), ...(a < 1 ? [setGraphicsState(painter.gs(page, a))] : []), ...inner, popGraphicsState());
+      ops.push(pushGraphicsState(), ...(a < 1 ? [setGraphicsState(painter.gs(res, a))] : []), ...inner, popGraphicsState());
       break;
     }
     case 'text': {
@@ -405,7 +533,7 @@ async function objectOps(painter, page, o, assets) {
       if (o.cover) ops.push(setFillingColor(color(o.cover.color || '#ffffff')), rectangle(o.cover.x, o.cover.y, o.cover.w, o.cover.h), fill());
       const font = await painter.font(o);
       if (m.lines.every((l) => canEncode(font, l))) {
-        const key = page.node.newFontDictionary(font.name, font.ref);
+        const key = res.newFontDictionary(font.name, font.ref);
         ops.push(beginText(), setFillingColor(color(o.color)), setFontAndSize(key, o.size));
         m.lines.forEach((line, i) => {
           if (!line) return;
@@ -413,9 +541,10 @@ async function objectOps(painter, page, o, assets) {
         });
         ops.push(endText());
       } else if (text.trim()) {
+        if (!font) painter.pictured.add(o.font);
         const r = await rasterText({ ...o, text }, m);
         const img = await painter.doc.embedPng(r.bytes);
-        const key = page.node.newXObject('Im', img.ref);
+        const key = res.newXObject('Im', img.ref);
         const w = m.w + r.pad * 2, hh = m.h + r.pad * 2;
         ops.push(concatTransformationMatrix(w, 0, 0, -hh, o.x - r.pad, o.y - r.pad + hh), drawObject(key));
       }
@@ -496,25 +625,99 @@ function addNoteAnnot(doc, page, g, o) {
 export const NOTE_SIZE = 20;
 
 /**
- * Draw the user's objects into the document. `objsByPage[i]` is the list for
- * page i. Comments become real annotations; everything else becomes page content.
+ * Write the user's objects into the document. `objsByPage[i]` is the list for page i; a page with
+ * no list at all is left exactly as it is.
+ *
+ * Comments become real PDF annotations. Everything else is drawn as page content and, unless it is
+ * a redaction or `flatten` is set, also kept as an editable item (see layer.js): this app gives it
+ * back as an object when the file is opened again. An item that has not changed since the file was
+ * opened keeps the drawing it already has in the file, untouched.
+ *
+ * With `plain`, no font file is stored: text in any but the standard fonts becomes a picture.
+ * With `flatten`, everything is drawn for good and nothing is kept editable.
  */
-export async function applyObjects(doc, objsByPage, assets) {
-  const painter = new Painter(doc);
+export async function applyObjects(doc, objsByPage, assets, { plain = false, flatten = false } = {}) {
+  const ctx = doc.context;
+  const painter = new Painter(doc, { plain });
+  const skipped = [];
   const pages = doc.getPages();
+  const wrapOps = { open: (M) => [pushGraphicsState(), concatTransformationMatrix(...M)], close: () => [popGraphicsState()] };
+
+  // First decide, page by page, what has to be drawn and what can stay as it is in the file.
+  const plans = [];
+  const oldRoots = [];
   for (let i = 0; i < pages.length; i++) {
     const objs = objsByPage[i];
-    if (!objs || !objs.length) continue;
+    if (!objs) continue;
     const page = pages[i];
+    // pdf-lib would otherwise put another save/restore pair around the page's content on every save.
+    page.node.autoNormalizeCTM = false;
     const g = viewGeom(page);
-    const drawn = [];
-    for (const o of objs) {
-      if (isMarkup(o.type)) addMarkupAnnot(doc, page, g, o);
-      else if (o.type === 'note') addNoteAnnot(doc, page, g, o);
-      else drawn.push(...await objectOps(painter, page, o, assets));
+    let was = layer.readLayer(ctx, page.node, g);
+    if (was && was.state === 'drawn') {
+      // A layer that was never taken off this page for editing: what it draws stays, as ordinary content.
+      layer.forgetLayer(ctx, page.node, was);
+      was = null;
     }
-    if (drawn.length) page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...g.M), ...drawn, popGraphicsState());
+    if (was) {
+      oldRoots.push(was.priv);
+      if (was.valid) for (const [id, ref] of was.assets) if (!painter.kept.has(id)) painter.kept.set(id, ref);
+    }
+    const plan = { i, page, g, was, comments: [], permanent: [], layered: [] };
+    const before = new Map(was && was.valid ? was.items.map((it) => [it.o.id, it]) : []);
+    const ids = new Set();
+    for (const o of objs) {
+      if (isComment(o.type)) { plan.comments.push(o); continue; }
+      let storable = !flatten && layer.LAYER_TYPES.has(o.type) && !ids.has(o.id);
+      if (storable) {
+        // Only what can certainly be read back is kept editable; anything else is still drawn.
+        try { layer.cleanItem(JSON.parse(layer.itemText(o))); } catch { storable = false; }
+      }
+      if (!storable) { plan.permanent.push(o); continue; }
+      ids.add(o.id);
+      const it = before.get(o.id);
+      const keep = it && !it.used && it.text === layer.itemText(o) && (o.type !== 'image' || was.assets.has(o.asset)) ? it : null;
+      if (keep) keep.used = true;
+      plan.layered.push({ o, keep });
+    }
+    plans.push(plan);
   }
+  const old = layer.reach(ctx, oldRoots);
+
+  await painter.prepare(plans.map((p) => [...p.permanent, ...p.layered.filter((x) => !x.keep).map((x) => x.o)]));
+
+  for (const plan of plans) {
+    const { page, g } = plan;
+    // Each item on its own: one that cannot be written is left out and reported, and the rest is saved.
+    const attempt = async (o, fn) => {
+      try { checkObject(o); await fn(); } catch (err) {
+        console.error(`An item on page ${plan.i + 1} could not be written into the PDF and was left out.`, err);
+        skipped.push({ page: plan.i + 1, type: o.type });
+      }
+    };
+    for (const o of plan.comments) await attempt(o, () => (isMarkup(o.type) ? addMarkupAnnot(doc, page, g, o) : addNoteAnnot(doc, page, g, o)));
+    const permanent = [];
+    for (const o of plan.permanent) await attempt(o, async () => { permanent.push(...await objectOps(painter, page.node, o, assets)); });
+    const entries = [];
+    for (const { o, keep } of plan.layered) {
+      await attempt(o, async () => {
+        if (keep) { entries.push({ o, sig: keep.sig, ref: keep.ref }); return; }
+        const scope = new layer.Scope(ctx);
+        const ops = await objectOps(painter, scope, o, assets);
+        if (o.type === 'image' && !painter.images.has(o.asset)) throw new Error('image: its picture is missing');
+        const sig = layer.newSig();
+        entries.push({ o, sig, ref: layer.makeForm(ctx, g, sig, ops, scope) });
+      });
+    }
+    const assetRefs = new Map();
+    for (const e of entries) if (e.o.type === 'image') assetRefs.set(e.o.asset, painter.images.has(e.o.asset) ? painter.images.get(e.o.asset).ref : plan.was.assets.get(e.o.asset));
+    layer.writeLayer(ctx, page.node, g, { was: plan.was, permanent, entries, assets: assetRefs, wrapOps });
+  }
+  // What the old layers held and nothing uses now (a deleted item's drawing, a removed picture) leaves the file.
+  layer.sweep(ctx, old);
+  // `pictured`: the fonts whose text went in as a picture because no font file could be stored for them.
+  // `skipped`: items that could not be written at all.
+  return { pictured: [...painter.pictured], skipped };
 }
 
 /** Remove annotations (by pdf.js id such as "12R") from pages; used when comments are taken over for editing. */
