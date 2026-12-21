@@ -76,14 +76,32 @@ function cell(col, t) {
   }
 }
 
+// The task whose name is being typed in the list. The list is drawn afresh whenever something
+// changes (the clicks of a double-click open the details panel, for one), and the box must not
+// vanish from under someone who is typing: row() puts it back with what was typed so far.
+let renaming = null; // { id, input }
 function rename(t, titleEl) {
-  const input = h('input', { type: 'text', class: 'rename', value: t.title });
-  const done = (save) => { if (save && input.value.trim() && input.value.trim() !== t.title) app.commit('Rename task', (d) => ops.updateTask(d, t.id, { title: input.value.trim() })); else app.render(); };
+  const before = renaming && renaming.id === t.id ? renaming.input : null;
+  const input = h('input', { type: 'text', class: 'rename', value: before ? before.value : t.title });
+  const mine = renaming = { id: t.id, input };
+  const done = (save) => {
+    if (renaming !== mine) return; // this box was replaced by a newer one, or has finished already
+    renaming = null;
+    if (save && input.value.trim() && input.value.trim() !== t.title) app.commit('Rename task', (d) => ops.updateTask(d, t.id, { title: input.value.trim() })); else app.render();
+  };
   input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); else if (e.key === 'Escape') { input.value = t.title; input.blur(); } });
-  input.addEventListener('blur', () => done(true));
+  // Leaving the box keeps the new name. A redraw also takes the focus away, just before it removes the
+  // box, so wait until the redraw is over: by then row() has made a newer box and this one is void.
+  input.addEventListener('blur', () => queueMicrotask(() => { if (renaming !== mine) return; if (input.isConnected) done(true); else renaming = null; }));
   input.addEventListener('click', (e) => e.stopPropagation());
+  input.addEventListener('dblclick', (e) => e.stopPropagation());
   titleEl.replaceChildren(input);
-  input.focus(); input.select();
+  const focus = () => {
+    if (renaming !== mine || !input.isConnected) return;
+    input.focus();
+    if (before) input.setSelectionRange(before.selectionStart, before.selectionEnd); else input.select();
+  };
+  if (input.isConnected) focus(); else queueMicrotask(focus); // a row being drawn is not in the window yet
 }
 
 export function taskMenu(t, at) {
@@ -115,6 +133,7 @@ function row(t, cols, { depth = 0, summary = false, outline = false, order }) {
   const done = idx.done(t);
   const kids = idx.children(t.id).length;
   const title = h('span', { class: 'title', ondblclick: (e) => { e.stopPropagation(); rename(t, title); } }, t.title);
+  if (renaming && renaming.id === t.id) rename(t, title);
   const el = h('div', {
     class: `row${done ? ' done' : ''}${app.detailId === t.id ? ' open' : ''}${app.selected.has(t.id) ? ' sel' : ''}${summary ? ' group' : ''}`, tabindex: 0, role: 'row', dataset: { id: t.id, key: idx.key(t) },
     onclick: () => app.openTask(t.id),
@@ -209,6 +228,8 @@ export const list = {
   },
   status() { return app.selected.size ? 'Choose what to change for the ticked tasks in the bar above the list.' : 'Click a cell to change it. Double-click a name to rename. Right-click a task for more.'; },
   render(stage) {
+    // a task that was being renamed and is no longer in the list (finished, filtered out) is not being renamed any more
+    queueMicrotask(() => { if (renaming && !renaming.input.isConnected) renaming = null; });
     const idx = app.index, s = settings(), cols = columns();
     const tasks = app.tasks(app.prefs.showDone ? 'all' : 'open');
     const outline = app.scope.kind === 'project' && s.group === 'none' && s.sort === 'manual';

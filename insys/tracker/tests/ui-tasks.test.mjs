@@ -96,9 +96,26 @@ test('cells of the list change a task in place: status, person, priority, date, 
   assert.equal((await task(page, 'WEB-9')).due, '2027-02-12');
   await row.locator('[data-cell="progress"]').click(); await pick(page, '50%');
   assert.equal((await task(page, 'WEB-9')).progress, 50);
-  await row.locator('.title').dblclick();
-  await page.locator('.row[data-key="WEB-9"] input.rename').fill('Wire the interface to the API'); await page.keyboard.press('Enter'); await drawn(page);
+  // A double-click on the name, at a person's speed. Each of its two clicks also opens the details panel and
+  // draws the list again, and the box to type in has to still be there afterwards, holding the keyboard.
+  const renameBox = page.locator('.row[data-key="WEB-9"] input.rename');
+  const typingIn = () => page.evaluate(() => document.activeElement.className);
+  await row.locator('.title').dblclick({ delay: 60 }); await drawn(page); await page.waitForTimeout(150); await drawn(page);
+  assert.equal(await renameBox.count(), 1, 'the box for the new name stays after the double-click');
+  assert.equal(await typingIn(), 'rename');
+  await page.keyboard.type('Wire the interface'); // the old name was selected, so typing replaces it
+  // the list is drawn again while the name is half typed (another change coming in): nothing typed is lost
+  await page.evaluate(() => window.insysApp.app.render()); await drawn(page);
+  assert.equal(await renameBox.inputValue(), 'Wire the interface');
+  assert.equal(await typingIn(), 'rename');
+  assert.equal((await task(page, 'WEB-9')).title, 'Connect the interface to the API', 'a half-typed name is not kept by a redraw');
+  await page.keyboard.type(' to the API'); await page.keyboard.press('Enter'); await drawn(page);
   assert.equal((await task(page, 'WEB-9')).title, 'Wire the interface to the API');
+  assert.equal(await renameBox.count(), 0);
+  // Escape leaves the name as it was
+  await page.locator('.row[data-key="WEB-9"]').focus(); await page.keyboard.press('F2'); await page.keyboard.type('Not this'); await page.keyboard.press('Escape'); await drawn(page);
+  assert.equal((await task(page, 'WEB-9')).title, 'Wire the interface to the API');
+  assert.equal(await page.locator('input.rename').count(), 0);
   // the round box finishes a task, and it leaves the list of open work
   await row.locator('.donebox').click(); await drawn(page);
   assert.equal((await task(page, 'WEB-9')).done, true);

@@ -62,7 +62,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the picture named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.doc);
-  assert.equal(await page.evaluate(() => window.insysApp.version), '1.0.1');
+  assert.equal(await page.evaluate(() => window.insysApp.version), '1.0.2');
   const s = await state(page);
   assert.deepEqual([s.w, s.h, s.layers.length, s.dirty, s.file.name, s.file.format], [96, 64, 1, false, 'harbour.png', 'png']);
   assert.equal(await page.evaluate(() => window.insysApp.file.path), docPath);
@@ -266,4 +266,31 @@ test('closing with changes that are not saved asks first, and Cancel keeps the w
   for (let i = 0; i < 60 && fs.statSync(project).mtimeMs === stamp; i++) await new Promise((r) => setTimeout(r, 200));
   assert.notEqual(fs.statSync(project).mtimeMs, stamp, 'the project was written before the window closed');
   assert.equal(oracle('zipinfo', project).manifest.layers.length, layers);
+});
+
+test('the app asks the internet for nothing', { skip }, async (t) => {
+  // "The app makes no network requests": a fresh start of the app, with the engine's own record of its
+  // network activity switched on. Nothing in that record may be a web address. (Before 1.0.2 the engine's
+  // spelling checker fetched a dictionary from a Google server at every start on Windows and Linux.)
+  await app?.close().catch(() => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'insys-photo-net-'));
+  const netlog = path.join(dir, 'net.json'), file = path.join(dir, 'quay.png');
+  fs.writeFileSync(file, encodePng(source));
+  const extra = [`--log-net-log=${netlog}`, '--no-sandbox', `--user-data-dir=${path.join(dir, 'profile')}`, file];
+  const exe = process.env.INSYS_APP_EXE;
+  const app2 = await electron.launch(exe ? { executablePath: path.resolve(exe), args: extra } : { executablePath: require('electron'), args: [root, ...extra], cwd: root });
+  try {
+    const win = await app2.firstWindow();
+    await win.waitForSelector('body[data-ready="1"]');
+    await win.waitForFunction(() => window.insysApp.doc);
+    assert.equal(await app2.evaluate(({ session }) => session.defaultSession.isSpellCheckerEnabled()), false);
+    await win.waitForTimeout(2500); // anything that fetches at startup has its chance
+  } finally {
+    await app2.close().catch(() => {});
+    let urls = null;
+    try { urls = [...new Set([...fs.readFileSync(netlog, 'utf8').matchAll(/"url":"([^"]+)"/g)].map((m) => m[1]))]; } catch { /* no record was written */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (urls) assert.deepEqual(urls.filter((u) => /^(https?|wss?|ftp):/i.test(u)), [], 'the app asked the internet for nothing');
+    else t.diagnostic('no network record was written on this system; the check for network requests did not run');
+  }
 });

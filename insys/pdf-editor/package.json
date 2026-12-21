@@ -47,7 +47,7 @@
     "@expo-google-fonts/source-code-pro": "^0.4.2",
     "@expo-google-fonts/source-sans-3": "^0.4.2",
     "@expo-google-fonts/tinos": "^0.4.2",
-    "electron": "^45.6.1",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "dependencies": {

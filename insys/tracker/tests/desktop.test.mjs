@@ -57,7 +57,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts on the welcome card, sandboxed, and reports its version', { skip }, async () => {
   assert.equal(await page.isVisible('#welcome .card'), true);
-  assert.equal(await state(() => window.insysApp.app.version), '1.0.1');
+  assert.equal(await state(() => window.insysApp.app.version), '1.0.2');
   assert.equal(await page.evaluate(() => location.protocol), 'insys:');
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined', 'the page has no access to Node');
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined');

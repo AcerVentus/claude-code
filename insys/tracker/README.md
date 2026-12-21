@@ -1,12 +1,22 @@
 # InSys Tracker
 
-Version 1.0.1. A project and task tracker for Mac and Windows, part of the InSys
+Version 1.0.2. A project and task tracker for Mac and Windows, part of the InSys
 suite: lists, boards, a timeline with dependencies and a critical path, a
 calendar, sprints, workload and reports. It runs entirely on your own computer:
 a workspace is one file, nothing is uploaded, and the app makes no network
 requests.
 
 ![The Tracker icon](../design/icons/tracker/icon-512.png)
+
+## New in 1.0.2
+
+Found by the check of the whole suite before the installers.
+
+- **Double-click a task's name to rename it.** The box to type in appeared and
+  was gone again at once, because each click of the double-click also opened
+  the details panel and drew the list again. (F2 worked.) Now the box stays,
+  and a list that is drawn again while a name is half typed keeps what was
+  typed.
 
 ## New in 1.0.1
 

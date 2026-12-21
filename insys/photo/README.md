@@ -1,11 +1,22 @@
 # InSys Photo
 
-Version 1.0.1. A photo editor with layers for Mac and Windows, part of the InSys
+Version 1.0.2. A photo editor with layers for Mac and Windows, part of the InSys
 suite. It opens and saves PNG, JPEG, WebP and Photoshop (`.psd`) files and its
 own project files, and it runs entirely on your own computer: pictures are
 never uploaded, and the app makes no network requests.
 
 ![The icon family](../design/icons/family.png)
+
+## New in 1.0.2
+
+Found by the check of the whole suite before the installers.
+
+- **The app really does ask the internet for nothing.** On Windows and Linux
+  the engine under the app fetched a spelling dictionary from a Google server
+  each time the app started, although Photo checks no spelling. That is
+  switched off, requests to web addresses are cancelled, and the desktop test
+  now reads the app's own record of its network activity and fails if a web
+  address appears in it.
 
 ## New in 1.0.1
 

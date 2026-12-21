@@ -2,7 +2,7 @@
 // Everything that touches the disk or the operating system lives here. The
 // page (app/) runs sandboxed and may only read and write files the user picked.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, clipboard, nativeImage, ClipboardItem } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, clipboard, nativeImage, ClipboardItem, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -17,6 +17,12 @@ const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 protocol.registerSchemesAsPrivileged([
   { scheme: 'insys', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
 ]);
+
+// This app makes no network requests. As a last line of defence it is given no way to find any server
+// by name, with or without a proxy, so that nothing in it can reach the internet even by mistake.
+// (The spelling checker is the one part that would try: see whenReady below.)
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
+app.commandLine.appendSwitch('no-proxy-server');
 
 // ---- per-window state -------------------------------------------------------
 const winState = new Map(); // webContents.id -> { allowed:Set<string>, dirty, pendingFile, pendingNew, closing, pristine }
@@ -439,6 +445,15 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    // This app makes no network requests. Its windows check no spelling, but on Windows and Linux the
+    // spelling checker of the engine would still fetch a dictionary from a Google server each time the
+    // app starts. So the place it would download from is pointed at the app itself, it is told to check
+    // no language and is switched off, and any request to a web address is cancelled.
+    const ses = session.defaultSession;
+    ses.setSpellCheckerDictionaryDownloadURL('insys://app/no-dictionaries/');
+    if (!isMac) ses.setSpellCheckerLanguages([]); // on the Mac the system checks spelling and there is nothing to download
+    ses.setSpellCheckerEnabled(false);
+    ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, done) => done({ cancel: true }));
     protocol.handle('insys', (request) => {
       const url = new URL(request.url);
       if (url.host !== 'app') return new Response('Not found', { status: 404 });
