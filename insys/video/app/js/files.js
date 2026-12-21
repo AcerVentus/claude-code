@@ -138,7 +138,7 @@ export async function newFile() {
   resetRuntime();
   app.history.reset(newProject());
   app.file = { path: null, name: 'Untitled' };
-  if (native) native.recoveryClear().catch(() => {});
+  clearRecovery();
   emit('file');
   projectChanged();
   emit('selection'); emit('bin'); emit('playhead', {});
@@ -193,7 +193,7 @@ export async function openBytes(file) {
   try {
     await busy('Opening the project…', () => loadProject(new Uint8Array(file.data), { path: file.path, name: file.name }));
     if (native && file.path) native.remember(file.path);
-    if (native) native.recoveryClear().catch(() => {});
+    clearRecovery();
     return true;
   } catch (err) { await dialog({ title: 'Could not open the project', content: h('p', {}, String(err.message || err)) }); return false; }
 }
@@ -221,20 +221,35 @@ export async function save({ as = false } = {}) {
       if (!target) return false;
     }
     app.file = { path: target.path, name: target.name.replace(new RegExp(`\\.${EXT}$`, 'i'), '') };
+    await clearRecovery();      // the copy kept for a crash is gone before the project counts as saved
     app.history.markSaved();
-    if (native) native.recoveryClear().catch(() => {});
     emit('file');
     toast('Project saved.', { ms: 1800 });
     return true;
   } catch (err) { await dialog({ title: 'The project could not be saved', content: h('p', {}, String(err.message || err)) }); return false; }
 }
 
-/** Every half minute, while there are unsaved changes, a copy goes to the app's own folder (desktop only). */
+/**
+ * Every half minute, while there are unsaved changes, a copy goes to the app's own folder (desktop only).
+ * Writing the copy and taking it away go one after the other, never at once: a copy still being
+ * written when the project is saved must not land after the save and be offered at the next start.
+ */
 let lastRecovered = null;
-export async function recoveryTick() {
-  if (!native || !app.history.dirty || app.history.current === lastRecovered) return;
-  const current = app.history.current;
-  try { await native.recoveryWrite(await pack(app.file.path), { name: app.file.name, path: app.file.path }); lastRecovered = current; } catch { /* tried again at the next tick */ }
+let recoveryTurn = Promise.resolve();
+const inTurn = (fn) => { recoveryTurn = recoveryTurn.then(fn, fn); return recoveryTurn; };
+export function recoveryTick() {
+  return inTurn(async () => {
+    if (!native || !app.history.dirty || app.history.current === lastRecovered) return;
+    const current = app.history.current;
+    try { await native.recoveryWrite(await pack(app.file.path), { name: app.file.name, path: app.file.path }); lastRecovered = current; } catch { /* tried again at the next tick */ }
+  });
+}
+/** Take the copy away: the work is saved, or was given up on purpose. */
+export function clearRecovery() {
+  return inTurn(async () => {
+    lastRecovered = null;
+    if (native) await native.recoveryClear().catch(() => {});
+  });
 }
 
 // ---- finding missing files again -----------------------------------------------------------------

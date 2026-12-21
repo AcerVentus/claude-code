@@ -177,6 +177,20 @@ test('work that was never saved comes back after the app is cut off', { skip }, 
   await s.menuClick(['File', 'Save']);
   await s.page.waitForFunction(() => !window.insysApp.app.history.dirty);
   assert.equal(fs.existsSync(path.join(s.data, 'recovery', 'unsaved.insysvideo')), false);
+  // a copy that is still being written when the project is saved does not outlive the save:
+  // the write is held up for a moment here, as a busy disk would hold it
+  await s.app.evaluate(() => {
+    const fsp = process.mainModule.require('node:fs/promises');
+    const mkdir = fsp.mkdir;
+    fsp.mkdir = async (dir, ...rest) => {
+      if (/recovery$/.test(String(dir))) { fsp.mkdir = mkdir; await new Promise((done) => setTimeout(done, 500)); }
+      return mkdir(dir, ...rest);
+    };
+  });
+  await s.run('marker', 130);
+  await s.state(async () => { const { files } = window.insysApp; const copy = files.recoveryTick(); await files.save(); await copy; });
+  assert.equal(await s.state(() => window.insysApp.app.history.dirty), false);
+  assert.equal(fs.existsSync(path.join(s.data, 'recovery', 'unsaved.insysvideo')), false);
 });
 
 test('Export writes a film through the dialogs, and the app can read its own film back frame for frame', { skip }, async () => {

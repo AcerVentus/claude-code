@@ -282,7 +282,7 @@ const commands = {
     const saved = await saveFile({ data: png, defaultName: `${app.file.name} ${timecode(app.playhead, s.fps).replace(/[:;]/g, '-')}.png`, kind: 'png', title: 'Save this frame as a picture' });
     if (saved) toast(`Saved ${saved.name}.`);
   },
-  close: async () => { if (await files.settleChanges('closing')) { if (native) { await native.recoveryClear().catch(() => {}); native.closeNow(); } } },
+  close: async () => { if (await files.settleChanges('closing')) { if (native) { await files.clearRecovery(); native.closeNow(); } } },
 };
 for (const [tool] of TOOLS) commands[`tool-${tool}`] = () => { app.tool = tool; drawToggles(); };
 const inText = () => { const el = document.activeElement; return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'color', 'button'].includes(el.type)) || el.isContentEditable); };
