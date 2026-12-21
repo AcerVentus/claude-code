@@ -18,6 +18,9 @@ export const root = path.resolve(here, '..');
 // On Linux the app needs a display; run under xvfb-run on a machine without one.
 export const skip = process.platform === 'linux' && !process.env.DISPLAY ? 'no display (use: xvfb-run -a npm test)' : false;
 
+/** The size of the page every test session starts with (the app's own size for a new window). */
+const WINDOW = [1440, 900];
+
 /** Start the app with its own empty settings folder. `gpu: 'off'` draws without the graphics card. */
 export async function launch({ files = [], gpu = 'auto', tmp = null, env = {} } = {}) {
   const dir = tmp || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'insys-video-test-')));
@@ -32,6 +35,14 @@ export async function launch({ files = [], gpu = 'auto', tmp = null, env = {} } 
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') problems.push(`console error: ${m.text()}`); });
   await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  // The tests work the window at one size. On a small screen (GitHub's Windows machines have 1024 × 768)
+  // the system opens the window smaller than the app asks for, and clips on the timeline are then out of
+  // the mouse's reach. A size set after the window is open is honoured, so it is set here every time.
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), WINDOW);
+  await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, WINDOW, { timeout: 15000 }).catch(async () => {
+    const got = await page.evaluate(() => `${window.innerWidth} × ${window.innerHeight}`);
+    throw new Error(`The tests need a window of ${WINDOW.join(' × ')} and this screen gave ${got}.`);
+  });
 
   const session = {
     app, page, dir, home, problems,

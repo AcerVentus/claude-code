@@ -88,10 +88,15 @@ jobs:
         with:
           node-version: 22
 
+      # ffmpeg-static is ffmpeg as a ready program, for the tests only: it makes films of the
+      # kinds people bring (B-frames, MOV, MKV, MPEG-TS, AAC, MP3, FLAC, surround) so that
+      # this system's own decoders are tried on them. The app does not use or ship it.
       - name: Install the app and the test tools
+        shell: bash
         run: |
           npm ci
-          npm install --no-save playwright@1.63.0
+          npm install --no-save playwright@1.63.0 ffmpeg-static@5.3.0
+          echo "INSYS_FFMPEG=$(node -p "require('ffmpeg-static')")" >> "$GITHUB_ENV"
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 

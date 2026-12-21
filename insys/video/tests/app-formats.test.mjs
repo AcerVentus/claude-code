@@ -2,7 +2,8 @@
 // MKV and MPEG-TS, sound in AAC, MP3, FLAC, Vorbis and WAV at another sample rate, still
 // pictures, phone footage that is stored turned, and footage at a frame rate that is not the
 // project's. Files this version cannot read must be refused in plain words, never half-read.
-// The films made with ffmpeg are tested only where ffmpeg is installed (the Linux run).
+// The films made with ffmpeg are tested where ffmpeg is installed, or named in INSYS_FFMPEG
+// (the workflow does that on Mac and Windows); elsewhere those tests are skipped and say so.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,9 +12,10 @@ import { spawnSync } from 'node:child_process';
 import { launch, skip, filmColour } from './helpers-app.mjs';
 
 let s, page, one;
-const ffmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+const FFMPEG = process.env.INSYS_FFMPEG || 'ffmpeg';   // the workflow names the program on Mac and Windows
+const ffmpeg = spawnSync(FFMPEG, ['-version']).status === 0;
 const noFfmpeg = skip || (ffmpeg ? false : 'ffmpeg is not installed here');
-const ff = (...args) => { const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args]); assert.equal(r.status, 0, `ffmpeg ${args.join(' ')}: ${r.stderr}`); };
+const ff = (...args) => { const r = spawnSync(FFMPEG, ['-v', 'error', '-y', ...args]); assert.equal(r.status, 0, `ffmpeg ${args.join(' ')}: ${r.stderr}`); };
 const fresh = async () => { await s.state(() => { window.insysApp.app.history.markSaved(); }); await s.run('new'); };
 /** A new project holding one file, on the timeline from frame 0. Returns the media as the project keeps it. */
 async function alone(file) {
