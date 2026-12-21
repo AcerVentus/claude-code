@@ -67,10 +67,21 @@ test('the desktop app starts on the welcome card, sandboxed, and reports its ver
 });
 
 test('starting with the sample makes a workspace file, and every change saves itself', { skip }, async () => {
+  // Slow the disk down for the first write, so that "the app says it is saved" and "the file is written"
+  // cannot be mistaken for each other. (On a slow disk the app once said "Saved" over an empty file.)
+  await app.evaluate(() => {
+    const fsp = process.mainModule.require('node:fs/promises'), rename = fsp.rename;
+    fsp.rename = async (...args) => { fsp.rename = rename; await new Promise((r) => setTimeout(r, 1500)); return rename(...args); };
+  });
   await page.click('[data-action="start-sample"]');
   await page.waitForSelector('#pane-work .nav');
-  await saved();
   workspace = await state(() => window.insysApp.app.path);
+  // the file has its name but nothing in it yet: the app says so, and counts the workspace as not saved
+  assert.equal(fs.readFileSync(workspace, 'utf8'), '', 'the first write is still on its way');
+  assert.equal(await page.textContent('#statusSaved'), 'Saving…');
+  assert.equal(await state(() => window.insysApp.isDirty()), true);
+  await saved();
+  assert.ok(fs.statSync(workspace).size > 0, '"Saved" is shown only once the file is written');
   assert.equal(path.dirname(workspace), path.join(home, 'workspaces'));
   assert.equal(path.basename(workspace), 'Sample workspace.istrack');
   const first = onDisk(workspace);
