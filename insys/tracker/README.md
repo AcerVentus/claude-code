@@ -18,6 +18,11 @@ Found by the check of the whole suite before the installers.
   and a list that is drawn again while a name is half typed keeps what was
   typed.
 
+- **"Saved" means the file is written.** The status at the foot of the window
+  said "Saved" as soon as a write had started, and a new workspace said it
+  before its first write, while the file was still empty. On a slow disk a
+  window closed at that moment could leave an empty file behind. Now it says
+  "Saving…" until the write has finished, and closing waits for it.
 - **The app really does ask the internet for nothing.** On Windows and Linux
   the engine under the app fetched its spelling word list from a Google
   server each time the app started. Now the word lists are inside the app

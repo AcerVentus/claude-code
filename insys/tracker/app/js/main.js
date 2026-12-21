@@ -39,7 +39,13 @@ function applyTheme() {
 dark.addEventListener('change', applyTheme);
 
 // ---- saving --------------------------------------------------------------------
-let saveTimer = null, saving = Promise.resolve(), dirty = false, saveError = null;
+let saveTimer = null, saving = Promise.resolve(), dirty = false, writing = 0, saveError = null;
+/**
+ * True until everything is in the file: a change is waiting to be written (dirty), or a write has
+ * started and not finished (writing). "Saved" is shown, and the window may close without asking,
+ * only when this is false.
+ */
+const unsaved = () => dirty || writing > 0;
 function scheduleSave() {
   dirty = true;
   if (native) native.setState({ dirty: true, title: app.state.name, path: app.path });
@@ -51,8 +57,11 @@ function scheduleSave() {
 async function saveNow() {
   clearTimeout(saveTimer);
   if (!app.store || !dirty) return saving;
-  dirty = false;
+  dirty = false; // a change made from here on belongs to the next write
+  writing++;     // and this one is not saved until its write has finished
   const data = serialise(app.state);
+  if (native) native.setState({ dirty: true, title: app.state.name, path: app.path });
+  renderStatus();
   saving = saving.then(async () => {
     try {
       if (native) await native.writeFile(app.path, new TextEncoder().encode(data), { recent: true });
@@ -62,7 +71,8 @@ async function saveNow() {
       dirty = true; saveError = err.message || String(err);
       toast(`Could not save the workspace: ${saveError}`, { error: true });
     }
-    if (native) native.setState({ dirty, title: app.state.name, path: app.path });
+    writing--;
+    if (native) native.setState({ dirty: unsaved(), title: app.state.name, path: app.path });
     renderStatus();
   });
   return saving;
@@ -226,7 +236,7 @@ function renderStatus(view) {
   if (view) $('statusHint').textContent = view.status ? view.status() : view.hint;
   const s = summary(app.index, app.tasks('all'), app.today);
   $('statusFacts').textContent = `${s.open} open · ${s.overdue} overdue · ${s.done} done`;
-  $('statusSaved').textContent = saveError ? 'Not saved' : dirty ? 'Saving…' : native ? 'Saved' : 'Saved in this browser';
+  $('statusSaved').textContent = saveError ? 'Not saved' : unsaved() ? 'Saving…' : native ? 'Saved' : 'Saved in this browser';
   $('statusSaved').className = saveError ? 'bad' : '';
 }
 
@@ -397,7 +407,7 @@ document.addEventListener('keydown', (e) => {
 async function boot() {
   applyTheme();
   applyIcons(document);
-  window.insysApp = { app, ops, actions, saveNow, openBytes, show, views: VIEWS, isDirty: () => dirty };
+  window.insysApp = { app, ops, actions, saveNow, openBytes, show, views: VIEWS, isDirty: unsaved };
   if (native) {
     native.onMenu((action) => app.run(action));
     native.onOpenFile((file) => { saveNow().then(() => openBytes({ ...file, data: new Uint8Array(file.data) })); });
@@ -413,5 +423,5 @@ async function boot() {
   }
   draw();
 }
-window.addEventListener('beforeunload', () => { if (dirty && !native) { try { localStorage.setItem(LOCAL_KEY, serialise(app.state)); } catch { /* nothing more to do */ } } });
+window.addEventListener('beforeunload', () => { if (unsaved() && !native) { try { localStorage.setItem(LOCAL_KEY, serialise(app.state)); } catch { /* nothing more to do */ } } });
 boot();
