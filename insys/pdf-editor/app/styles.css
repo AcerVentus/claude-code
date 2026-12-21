@@ -146,3 +146,19 @@ body.placing .objLayer { pointer-events: auto !important; cursor: copy !importan
   #printArea img:last-child { page-break-after: auto; break-after: auto; }
   @page { margin: 0; }
 }
+
+/* Compress: the fine settings and the expected size */
+.compress .levels { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+.compress .levels .radio { margin: 0; }
+.compress .tune { display: grid; grid-template-columns: max-content 1fr max-content; gap: 8px 10px; align-items: center; margin: 12px 0 6px; font-size: 13px; }
+.compress .tune .name { color: var(--muted); font-size: 12px; }
+.compress .tune input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.compress .tune output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.compress .tune select { grid-column: 2 / 4; width: 100%; }
+.compress .tune .tick { grid-column: 1 / 4; display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.compress .tune .tick small { display: block; color: var(--ink2); }
+.compress .estimate { position: sticky; bottom: -10px; display: grid; grid-template-columns: 1fr max-content; gap: 0 12px; align-items: baseline; margin: 12px -20px -10px; padding: 10px 20px; background: var(--raised); border-top: 1px solid var(--line); }
+.compress .estimate span { color: var(--muted); font-size: 12px; }
+.compress .estimate b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.compress .estimate small { grid-column: 1 / 3; text-align: right; color: var(--ink2); min-height: 1.3em; }
+.compress .estimate[data-state="working"] b { color: var(--ink2); font-weight: 600; }

@@ -59,7 +59,7 @@ const app = {
   // `docs` is every open document, one per tab; `doc` is the one on screen. `sel` and `selPages`
   // belong to the document on screen and are put away with it when another tab is shown.
   doc: null, docs: [], tool: 'select', sel: null, selPages: new Set(), viewer, eventBus, store, toolProps,
-  actions: {}, version: '1.5.0', platform: 'web', windowId: 0,
+  actions: {}, version: '1.6.0', platform: 'web', windowId: 0,
 };
 window.insysApp = app;
 
@@ -800,17 +800,22 @@ function splitForRedaction(list) {
  * The document as it should be saved: what was added is written in and kept editable for next
  * time, comments are written, redactions are made for good, the password is applied.
  */
-async function buildOutput({ security = app.doc.security, progress = () => {} } = {}) {
+/**
+ * The file as Save would write it. `from` stands in for the document's own bytes (unprotected),
+ * to ask what the file would be if they were these; `quiet` keeps the answer from being
+ * reported as a save (used to work out a size without saving anything).
+ */
+async function buildOutput({ security = app.doc.security, progress = () => {}, from = null, quiet = false } = {}) {
   const d = app.doc;
-  let base = await baseBytes();
-  let password = d.password;
+  let base = from || await baseBytes();
+  let password = from ? null : d.password;
   let objs = d.objs;
   const hasObjs = objs.some((l) => l.length);
-  const samePassword = (security ? security.userPassword || '' : '') === (d.password || '') && !(security && security.ownerPassword);
+  const samePassword = (security ? security.userPassword || '' : '') === (password || '') && !(security && security.ownerPassword);
   if (!hasObjs && samePassword && !d.layered) return base;
-  d.pictured = [];
-  d.skipped = [];
+  if (!quiet) { d.pictured = []; d.skipped = []; }
   const report = (r) => {
+    if (quiet) return;
     d.pictured = [...new Set([...d.pictured, ...r.pictured.filter((id) => !isStandard(id)).map(fontName)])];
     d.skipped = [...d.skipped, ...r.skipped];
   };
