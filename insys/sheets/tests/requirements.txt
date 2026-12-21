@@ -1,0 +1,3 @@
+# Independent spreadsheet tools the tests use to check what the app wrote.
+openpyxl>=3.1,<4
+lxml>=5
