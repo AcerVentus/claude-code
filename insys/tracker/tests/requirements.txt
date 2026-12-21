@@ -1,0 +1,7 @@
+# Independent tools the tests use to check the files the app writes.
+openpyxl>=3.1,<4
+icalendar>=6,<7
+# MPXJ reads and writes Microsoft Project files. It needs Java; the tests that use
+# it are skipped when it is not installed.
+mpxj>=16,<17
+jpype1>=1.5
