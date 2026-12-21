@@ -4,6 +4,7 @@
 import { secondsToFrame, frameToSample, fpsOf, SAMPLE_RATE } from './core/time.js';
 import { timelineEnd } from './core/model.js';
 
+const LEAD_LIMIT = 0.5;    // seconds: the furthest ahead of the sound a frame is asked for while playing
 const players = new Set();
 
 export class Player {
@@ -20,6 +21,10 @@ export class Player {
     this.token = 0;          // of the newest request
     this.shown = 0;          // token of the frame on screen
     this.asked = 0; this.drawn = 0; this.skipped = 0; this.lastMs = 0;
+    this.sentAt = new Map(); // token -> when it was asked for, until it or a newer one arrives
+    this.lag = null;         // while playing: how long a frame takes from being asked for to being on screen (ms, smoothed)
+    this.gap = null;         // while playing: the time from one frame reaching the screen to the next (ms, smoothed)
+    this.arrivedAt = 0;
     this.quality = 1;        // 1: as large as the viewer shows it; 0.5 and 0.25 draw fewer pixels while playing
     this.waiters = [];
     engine.on('frame', (m) => { if (m.view === view) this.#arrived(m); });
@@ -37,26 +42,45 @@ export class Player {
     const w = Math.max(16, Math.round(width * scale)), h = Math.max(16, Math.round((w * height) / width));
     return { w, h };
   }
-  /** Draw the current frame. Resolves when it is on screen (or was overtaken by a newer one). */
-  show() {
+  /**
+   * Draw the current frame (while playing: the frame that will be due when it reaches the screen).
+   * Resolves when it is on screen (or was overtaken by a newer one).
+   */
+  show(frame = this.frame) {
     const project = this.getProject();
     if (!project) { this.ctx.fillStyle = '#000'; this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height); return Promise.resolve(); }
     const { w, h } = this.size(project);
     const token = ++this.token;
     this.asked++;
-    this.engine.send('show', { view: this.view, frame: this.frame, width: w, height: h, token, playing: this.playing });
+    this.sentAt.set(token, performance.now());
+    this.engine.send('show', { view: this.view, frame, width: w, height: h, token, playing: this.playing });
     return new Promise((resolve) => this.waiters.push({ token, resolve }));
   }
   #arrived(m) {
     this.waiters = this.waiters.filter((w) => { if (w.token <= m.token) { w.resolve(); return false; } return true; });
+    const sent = this.sentAt.get(m.token);
+    for (const token of this.sentAt.keys()) if (token <= m.token) this.sentAt.delete(token);
     if (m.token < this.shown || m.error || !m.pixels) return;
     this.skipped += Math.max(0, m.token - this.shown - 1);
     this.shown = m.token;
     this.drawn++;
     this.lastMs = m.ms;
+    if (this.playing && sent != null) {
+      const now = performance.now(), took = now - sent, since = now - this.arrivedAt;
+      this.lag = this.lag == null ? took : this.lag + (took - this.lag) * 0.25;
+      if (this.arrivedAt && since < 1000) this.gap = this.gap == null ? since : this.gap + (since - this.gap) * 0.25;
+      this.arrivedAt = now;
+    }
     if (this.canvas.width !== m.width || this.canvas.height !== m.height) { this.canvas.width = m.width; this.canvas.height = m.height; }
     this.ctx.putImageData(new ImageData(m.pixels, m.width, m.height), 0, 0);
     this.canvas.dataset.frame = String(m.frame);
+  }
+
+  /** While playing: how far ahead of the sound to ask for a frame, in seconds. */
+  lead() {
+    const frameMs = 1000 / fpsOf(this.fps);
+    const onScreen = Math.max(frameMs, this.gap ?? frameMs);   // a frame is shown for at least its own length
+    return Math.min(LEAD_LIMIT, ((this.lag ?? this.lastMs ?? 0) + 8 + onScreen / 2) / 1000);
   }
 
   end() { const p = this.getProject(); return p ? timelineEnd(p) : 0; }
@@ -98,9 +122,12 @@ export class Player {
         const at = this.engine.position();
         if (at == null) return;
         frame = secondsToFrame(at / SAMPLE_RATE, this.fps);
-        // a frame takes a moment to be drawn and put on screen, so the one asked for is the one that
-        // will be due when it gets there (never more than a twenty-fifth of a second ahead)
-        due = secondsToFrame(at / SAMPLE_RATE + Math.min(0.04, ((this.lastMs || 0) + 8) / 1000), this.fps);
+        // A frame takes a moment to be drawn and put on screen, and then stays there until the next
+        // one comes. So the frame asked for is the one due halfway through its time on screen: it is
+        // as often a little early as a little late, and never late on average. Both times are measured
+        // on this computer as it plays. A slow one with no graphics card takes several frames' time,
+        // and with a fixed small allowance its picture trailed the sound by that much.
+        due = secondsToFrame(at / SAMPLE_RATE + this.lead(), this.fps);
       } else { frame = this.startFrame + Math.trunc(((performance.now() - this.startTime) / 1000) * fpsOf(this.fps) * this.rate); due = frame; }
       const stop = this.getRange() ? this.getRange()[1] : this.end();
       if (this.rate > 0 && frame >= stop) {
@@ -109,9 +136,13 @@ export class Player {
       }
       if (this.rate < 0 && frame <= 0) { this.pause(); this.frame = 0; if (this.onFrame) this.onFrame(0); this.show(); return; }
       if (this.rate > 0) due = Math.max(frame, Math.min(due, stop - 1));
-      if (due !== this.frame) { this.frame = due; if (this.onFrame) this.onFrame(due); this.show(); }
+      // the playhead stands where the sound is; the picture asked for is the one due when it arrives
+      if (frame !== this.frame) { this.frame = frame; if (this.onFrame) this.onFrame(frame); }
+      if (due !== this.sought) { this.sought = due; this.show(due); }
     };
     this.raf = requestAnimationFrame(tick);
+    this.sought = this.frame;
+    this.arrivedAt = 0;
     this.show();
   }
   pause() {
