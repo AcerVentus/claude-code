@@ -26,31 +26,41 @@ export async function checkOffline(t, { electron, electronPath, root, exe = proc
   const app = await electron.launch(exe ? { executablePath: path.resolve(exe), args: extra, env: launchEnv } : { executablePath: electronPath, args: [root, ...extra], cwd: root, env: launchEnv });
   const proc = app.process();
   const mac = process.platform === 'darwin';
-  let found = null, spell = null;
+  let found = null, spell = null, box = null;
   try {
     const win = await app.firstWindow();
     await win.waitForSelector(ready, { timeout: 30000 });
     spell = await app.evaluate(({ app, session }) => ({ languages: session.defaultSession.getSpellCheckerLanguages(), folder: app.getPath('userData') }));
     if (!mac) {
+      const TYPED = 'speling is hard ';
       await win.evaluate(() => {
         const box = document.createElement('textarea');
-        box.spellcheck = true;
+        box.id = 'insysSpellBox'; box.spellcheck = true;
         box.style.cssText = 'position:fixed;left:40px;top:40px;width:400px;height:60px;z-index:2147483647;font:16px sans-serif;padding:2px';
-        document.body.append(box); box.focus();
+        // what is typed here is for this box alone: the app's own keyboard shortcuts must not see it
+        for (const type of ['keydown', 'keypress', 'keyup']) box.addEventListener(type, (e) => e.stopPropagation());
+        document.body.append(box);
       });
-      await win.keyboard.type('speling is hard ');
       // the engine checks a little after the typing stops; ask until it has
-      for (let i = 0; i < 10 && !(found && found.word); i++) {
+      for (let i = 0; i < 12 && !(found && found.word); i++) {
+        // An app that is still starting can take the keyboard for itself (its first card, its grid). Make sure
+        // the words are in the box, and type them again if they are not: text is checked when it is typed.
+        box = await win.evaluate(() => { const b = document.getElementById('insysSpellBox'); if (document.activeElement !== b) b.focus(); return { value: b.value, focused: document.activeElement === b }; });
+        if (box.value !== TYPED) {
+          await win.evaluate(() => { const b = document.getElementById('insysSpellBox'); b.value = ''; b.focus(); });
+          await win.keyboard.type(TYPED);
+        }
         await win.waitForTimeout(700);
         const answer = app.evaluate(({ BrowserWindow }) => new Promise((done) => {
           const wc = BrowserWindow.getAllWindows()[0].webContents;
           wc.removeAllListeners('context-menu'); // the app's own menu must not open over the test
-          wc.once('context-menu', (_e, p) => done({ word: p.misspelledWord, suggestions: p.dictionarySuggestions }));
+          wc.once('context-menu', (_e, p) => done({ word: p.misspelledWord, suggestions: p.dictionarySuggestions, editable: p.isEditable, checking: p.spellcheckEnabled }));
           setTimeout(() => done(null), 3000);
         }));
         await win.mouse.click(40 + 25, 40 + 14, { button: 'right' });
         found = await answer;
       }
+      box = await win.evaluate(() => { const b = document.getElementById('insysSpellBox'); return { value: b.value, focused: document.activeElement === b, under: (document.elementFromPoint(65, 54) || {}).id || '' }; });
     } else await win.waitForTimeout(2500); // anything that fetches at startup has its chance
     if (also) await also({ app, win, languages: spell.languages });
   } finally {
@@ -69,6 +79,6 @@ export async function checkOffline(t, { electron, electronPath, root, exe = proc
   assert.deepEqual(lists.filter((f) => f.endsWith('.bdic')), ['en-GB-10-2.bdic', 'en-US-10-2.bdic'], 'the word lists inside the app were put where the engine looks for them');
   assert.equal(spell.languages.length, 1, `spelling is checked in one language (${spell.languages})`);
   assert.ok(['en-US', 'en-GB'].includes(spell.languages[0]), `spelling is checked in English (${spell.languages})`);
-  assert.equal(found && found.word, 'speling', 'the spelling checker knows a misspelt word without fetching anything');
+  assert.equal(found && found.word, 'speling', `the spelling checker knows a misspelt word without fetching anything (the text box: ${JSON.stringify(box)}; the engine's answer: ${JSON.stringify(found)})`);
   assert.ok(found.suggestions.includes('spelling'), `and offers the right word (${found.suggestions})`);
 }
