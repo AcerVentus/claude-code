@@ -35,8 +35,12 @@ async function listen(seconds) {
     // the engine drew it and how long it was on its way, and every moment the window itself stood still.
     const viewer = window.insysApp.players.timeline, show = viewer.show.bind(viewer), asked = new Map();
     window.frameLog = []; window.stallLog = [];
-    viewer.show = (...args) => { const done = show(...args); asked.set(viewer.token, performance.now()); return done; };
-    engine.on('frame', (m) => { if (m.view === 'timeline') { const now = performance.now(); window.frameLog.push([Math.round(now), m.frame, Math.round(m.ms), Math.round(now - (asked.get(m.token) ?? now)), viewer.playing ? 1 : 0]); } });
+    // The last number says whether the frame was asked for while playing. Not whether it arrived
+    // while playing: on a busy computer the frames asked for before Play (the end of each clip as
+    // it was put on the timeline, then the start) can still be on their way when Play is pressed,
+    // and they are no part of the playing. A frame asked for before this log began is one of those.
+    viewer.show = (...args) => { const done = show(...args); asked.set(viewer.token, [performance.now(), viewer.playing ? 1 : 0]); return done; };
+    engine.on('frame', (m) => { if (m.view === 'timeline') { const now = performance.now(), [at, playing] = asked.get(m.token) ?? [now, 0]; window.frameLog.push([Math.round(now), m.frame, Math.round(m.ms), Math.round(now - at), playing]); } });
     window.headLog = [];
     const look = () => { if (viewer.playing) { const at = engine.position(); if (at != null) window.headLog.push([viewer.frame, at]); } requestAnimationFrame(look); };
     requestAnimationFrame(look);
@@ -185,7 +189,7 @@ test('a window that stands still now and then: the picture never steps back, and
   assert.ok(got.stalls.length >= 3, `the window stood still ${got.stalls.length} times`);
   // Playing forwards, the pictures come in order. (When single long waits set how far ahead frames
   // were fetched, the picture jumped half a second ahead after a stall and then walked back.)
-  const shown = got.frames.filter((f) => f[4]).map((f) => f[1]);   // while playing (stopping draws the playhead's own frame)
+  const shown = got.frames.filter((f) => f[4]).map((f) => f[1]);   // asked for while playing (stopping draws the playhead's own frame)
   const back = shown.filter((f, i) => i && f < shown[i - 1]);
   assert.deepEqual(back, [], `no picture is older than the one before it (${shown.join(' ')})`);
   // and a stall does not teach the viewer to fetch far ahead: what it takes for the usual time a
