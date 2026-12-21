@@ -411,6 +411,8 @@ async function start() {
     if (b && !b.disabled) run(b.dataset.action);
   });
   document.addEventListener('keydown', onKey);
+  // the loudspeaker is got ready at the first click or key, so that the first Play starts at once
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => engine.prepareSound(), { once: true, capture: true });
   for (const v of document.querySelectorAll('.viewer')) v.addEventListener('pointerdown', () => run('focus', v.dataset.view));
   $('timelineTime').addEventListener('click', () => run('goto'));
   $('volume').addEventListener('input', (e) => engine.setVolume(Number(e.target.value) / 100));

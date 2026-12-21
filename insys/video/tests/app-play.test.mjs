@@ -43,23 +43,20 @@ async function listen(seconds) {
   return { clock, player, took, log: await s.state(() => window.heardLog) };
 }
 
-test('while playing, the sound is the clock and the picture keeps to it', { skip }, async (t) => {
-  await open();
-  await timeline();
-  const { clock, player, log, took } = await listen(2.4);
-  assert.ok(clock, 'the clock runs while playing');
-  if (!clock.alive) { t.diagnostic('this computer has no sound output, so a timer stood in for the loudspeaker'); assert.equal(clock.timer, true); assert.ok(player.frame >= 72 && player.frame < 110, `after 2.4 s of film the playhead is at frame ${player.frame}`); return; }
+/**
+ * What listen() noted, held against the film: its beeps are heard at their level and nothing between
+ * them, and the frame on screen is the frame of the sound being heard. `level` is the listening level.
+ */
+function inStep(t, { clock, player, log }, level = 1) {
   const heard = log.length ? log[log.length - 1][0] : 0;
-  t.diagnostic(`sound output latency ${clock.latency} samples; 2.4 s of film took ${(took / 1000).toFixed(1)} s to play; ${player.drawn} frames drawn, ${player.skipped} skipped`);
   assert.ok(heard >= 2.4 * 48000, `2.4 s of the film is heard within 30 s (${(heard / 48000).toFixed(2)} s was)`);
-  assert.ok(took < 8000, `playing 2.4 s of film takes ${(took / 1000).toFixed(1)} s`);
   assert.ok(log.length > 100, `the loudspeaker reported ${log.length} times`);
   // samples are counted without a gap: each report is later than the one before
   for (let i = 1; i < log.length; i++) assert.ok(log[i][0] >= log[i - 1][0], 'the count of samples heard only goes up');
-  // the beeps of the film are really played: loud at the start of seconds 0, 1 and 2, quiet between
+  // the beeps of the film are really played: at half level at the start of seconds 0, 1 and 2, quiet between
   const peakIn = (from, to) => Math.max(0, ...log.filter((m) => m[0] > from && m[0] <= to).map((m) => m[1]));
   const beeps = [peakIn(0, 4800), peakIn(48000, 52800), peakIn(96000, 100800)], gaps = [peakIn(9600, 43200), peakIn(57600, 91200)];
-  assert.ok(beeps.every((v) => v > 0.4), `each beep reaches the loudspeaker (peaks ${beeps.map((v) => v.toFixed(2))})`);
+  assert.ok(beeps.every((v) => v > 0.4 * level && v < 0.6 * level), `each beep reaches the loudspeaker at its level (peaks ${beeps.map((v) => v.toFixed(2))}, expected about ${0.5 * level})`);
   assert.ok(gaps.every((v) => v < 0.02), `and silence between them (peaks ${gaps.map((v) => v.toFixed(3))})`);
   // the frame on screen belongs to the sound being heard: never more than three frames from it once running
   const late = log.filter((m) => m[0] > 24000 && !m[3] && Number.isFinite(m[2])).map((m) => (m[0] - clock.latency) / 1600 - m[2]);
@@ -67,9 +64,57 @@ test('while playing, the sound is the clock and the picture keeps to it', { skip
   t.diagnostic(`picture against sound: worst ${worst.toFixed(1)} frames, mean ${(late.reduce((a, b) => a + b, 0) / late.length).toFixed(2)} frames`);
   assert.ok(worst <= 3.5, `picture and sound are ${worst.toFixed(1)} frames apart at worst`);
   assert.ok(Math.abs(player.frame - heard / 1600) < 8, `when ${(heard / 48000).toFixed(2)} s had been heard the playhead was at frame ${player.frame}`);
+}
+
+test('while playing, the sound is the clock and the picture keeps to it', { skip }, async (t) => {
+  await open();
+  await timeline();
+  const got = await listen(2.4);
+  const { clock, player, took } = got;
+  assert.ok(clock, 'the clock runs while playing');
+  if (!clock.alive) { t.diagnostic('this computer has no sound output, so a timer stood in for the loudspeaker'); assert.equal(clock.timer, true); assert.ok(player.frame >= 72 && player.frame < 110, `after 2.4 s of film the playhead is at frame ${player.frame}`); return; }
+  t.diagnostic(`sound output latency ${clock.latency} samples; 2.4 s of film took ${(took / 1000).toFixed(1)} s to play; ${player.drawn} frames drawn, ${player.skipped} skipped`);
+  assert.ok(took < 8000, `playing 2.4 s of film takes ${(took / 1000).toFixed(1)} s`);
+  inStep(t, got);
   // stopping leaves the playhead on the frame that was showing, and that frame is drawn in full
   const at = await s.state(() => window.insysApp.app.playhead);
   await s.page.waitForSelector(`#timelineCanvas[data-frame="${at}"]`);
+  assert.deepEqual(s.problems, []);
+  await s.quit(); s = null;
+});
+
+test('a loudspeaker that is slow to start: the picture waits for it, and a listening level set beforehand holds', { skip }, async (t) => {
+  await open();
+  await timeline();
+  // On some computers the sound output takes a second to get going the first time (GitHub's Mac did).
+  // The same is made to happen here: setting the loudspeaker up takes a second and a half longer.
+  await s.state(() => {
+    const real = AudioWorklet.prototype.addModule;
+    AudioWorklet.prototype.addModule = async function addModule(...args) { await new Promise((r) => setTimeout(r, 1500)); return real.apply(this, args); };
+    const level = document.getElementById('volume');
+    level.value = '50'; level.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const got = await listen(2.4);
+  if (!got.clock || !got.clock.alive) { t.diagnostic('this computer has no sound output; nothing to hold the picture against'); return; }
+  t.diagnostic(`with a slow start, 2.4 s of film took ${(got.took / 1000).toFixed(1)} s to play`);
+  assert.ok(got.took >= 3500, `the film waited for the loudspeaker (${got.took} ms for 2.4 s of film)`);
+  assert.equal(got.clock.timer, false, 'the sound stayed the clock');
+  inStep(t, got, 0.5);
+  assert.deepEqual(s.problems, []);
+  await s.quit(); s = null;
+});
+
+test('with no sound output at all the film still plays, timed by a plain timer', { skip }, async () => {
+  await open();
+  await timeline();
+  await s.state(() => { window.AudioContext = class { constructor() { throw new Error('no sound output on this computer'); } }; });
+  const got = await listen(2);
+  assert.ok(got.clock && got.clock.timer, 'a timer stands in for the loudspeaker');
+  assert.equal(got.log.length, 0, 'nothing is heard');
+  assert.ok(got.player.frame >= 60 && got.player.frame < 80, `after 2 s of film the playhead is at frame ${got.player.frame}`);
+  assert.ok(got.took > 1700 && got.took < 4000, `2 s of film took ${got.took} ms`);
+  // Space stops it where it is
+  assert.equal(await s.state(() => window.insysApp.players.timeline.playing), false);
   assert.deepEqual(s.problems, []);
   await s.quit(); s = null;
 });

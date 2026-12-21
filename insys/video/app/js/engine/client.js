@@ -3,6 +3,10 @@
 // files being written.
 import { SAMPLE_RATE } from '../core/time.js';
 
+// How long Play waits for the loudspeaker, in milliseconds: to be set up, to start running, and to say
+// that it is playing. Past these the film plays without sound, timed by a plain timer.
+const SETUP_LIMIT = 4000, RESUME_LIMIT = 2500, HEARD_LIMIT = 1500;
+
 export class Engine {
   constructor() {
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module', name: 'insys-video-engine' });
@@ -50,37 +54,57 @@ export class Engine {
   closeStream(stream) { this.writers.delete(stream); }
 
   // ---- sound ------------------------------------------------------------------------------------
-  async #loudspeaker() {
-    if (this.sound) return this.sound;
-    const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
-    await context.audioWorklet.addModule(new URL('./sound-worklet.js', import.meta.url));
-    const node = new AudioWorkletNode(context, 'insys-player', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-    node.connect(context.destination);
-    const channel = new MessageChannel();
-    node.port.postMessage({ type: 'engine', port: channel.port1 }, [channel.port1]);
-    this.send('soundPort', { port: channel.port2 }, [channel.port2]);
-    node.port.onmessage = (e) => {
-      const m = e.data;
-      if (m.type !== 'heard' || m.run !== this.run || !this.clock) return;
-      this.clock.heard = m.at; this.clock.heardAt = performance.now(); this.clock.starved = m.starved; this.clock.alive = true;
-      this.#emit('heard', m);
-    };
-    this.sound = { context, node };
-    return this.sound;
+  /** Set the loudspeaker up, once: a sound context and the small player that runs inside it. */
+  #loudspeaker() {
+    if (!this.soundReady) {
+      this.soundReady = (async () => {
+        const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
+        await context.audioWorklet.addModule(new URL('./sound-worklet.js', import.meta.url));
+        const node = new AudioWorkletNode(context, 'insys-player', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+        node.connect(context.destination);
+        const channel = new MessageChannel();
+        node.port.postMessage({ type: 'engine', port: channel.port1 }, [channel.port1]);
+        if (this.volume != null) node.port.postMessage({ type: 'volume', value: this.volume });   // a level chosen before the first Play
+        this.send('soundPort', { port: channel.port2 }, [channel.port2]);
+        node.port.onmessage = (e) => {
+          const m = e.data;
+          if (m.type !== 'heard' || m.run !== this.run || !this.clock || this.clock.timer) return;
+          this.clock.heard = m.at; this.clock.heardAt = performance.now(); this.clock.starved = m.starved; this.clock.alive = true;
+          this.#emit('heard', m);
+        };
+        this.sound = { context, node };
+        return this.sound;
+      })();
+      this.soundReady.catch(() => { this.soundReady = null; });      // a failure is tried again at the next Play
+    }
+    return this.soundReady;
   }
-  /** Start playing sound from a sample of the timeline. The clock starts with it. */
+  /** Get the loudspeaker ready ahead of the first Play, so that it starts without a wait. */
+  prepareSound() { this.#loudspeaker().catch(() => {}); }
+  /**
+   * Start playing sound from a sample of the timeline. The clock starts with it: until the loudspeaker
+   * is ready (the first time, and on some computers, that takes a moment) the picture waits on its
+   * first frame, so the two begin together. Only where there is no sound output at all does a plain
+   * timer stand in for the loudspeaker, and then no sound is started for this run.
+   */
   async play(sample, view = 'timeline') {
     const run = ++this.run;
-    this.clock = { start: sample, heard: sample, heardAt: performance.now(), startedAt: performance.now(), starved: true, alive: false, timer: false, latency: 0 };
+    const clock = this.clock = { start: sample, heard: sample, heardAt: 0, startedAt: performance.now(), readyAt: 0, starved: true, alive: false, timer: false, latency: 0 };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms, null));
+    const byTimer = () => { if (run === this.run && !clock.timer) { clock.timer = true; clock.startedAt = performance.now(); } };
     try {
-      const { context, node } = await this.#loudspeaker();
+      const sound = await Promise.race([this.#loudspeaker(), wait(SETUP_LIMIT)]);
       if (run !== this.run) return;
-      if (context.state !== 'running') await Promise.race([context.resume(), new Promise((r) => setTimeout(r, 300))]);
+      if (!sound) return byTimer();
+      const { context, node } = sound;
+      if (context.state !== 'running') await Promise.race([context.resume(), wait(RESUME_LIMIT)]);
       if (run !== this.run) return;
-      this.clock.latency = Math.round(((context.outputLatency || 0) + (context.baseLatency || 0)) * SAMPLE_RATE);
+      if (context.state !== 'running') return byTimer();
+      clock.latency = Math.round(((context.outputLatency || 0) + (context.baseLatency || 0)) * SAMPLE_RATE);
       node.port.postMessage({ type: 'start', run, at: sample });
       this.send('soundStart', { run, sample, view });
-    } catch { if (run === this.run) this.clock.timer = true; }
+      clock.readyAt = performance.now();
+    } catch { byTimer(); }
   }
   stop() {
     this.run++;
@@ -91,15 +115,20 @@ export class Engine {
   setVolume(value) { this.volume = value; if (this.sound) this.sound.node.port.postMessage({ type: 'volume', value }); }
   /**
    * Where playback is now, as a sample of the timeline: the last sample heard, carried forward by
-   * the time since. On a computer with no loudspeaker (nothing is ever heard) a plain timer stands in.
+   * the time since. Before the loudspeaker is ready it is the place playing starts from. On a
+   * computer with no sound output a plain timer stands in.
    */
   position() {
     const c = this.clock;
     if (!c) return null;
     const now = performance.now();
-    if (!c.alive && !c.timer && now - c.startedAt > 700) { c.timer = true; c.startedAt = now; this.send('soundStop'); }
     if (c.timer) return c.start + Math.round(((now - c.startedAt) / 1000) * SAMPLE_RATE);
-    if (!c.alive) return c.start;
+    if (!c.readyAt) return c.start;
+    if (!c.alive) {
+      // the loudspeaker was started and says nothing: go on without it, and make sure it stays silent
+      if (now - c.readyAt > HEARD_LIMIT) { c.timer = true; c.startedAt = now; this.send('soundStop'); if (this.sound) this.sound.node.port.postMessage({ type: 'stop' }); }
+      return c.start;
+    }
     const carried = c.starved ? 0 : Math.min(40, now - c.heardAt);
     return Math.max(c.start, c.heard + Math.round((carried / 1000) * SAMPLE_RATE) - c.latency);
   }
