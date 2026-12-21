@@ -23,4 +23,11 @@ mkdirSync(join(out, 'suite'), { recursive: true });
 cpSync(join(design, 'suite.css'), join(out, 'suite', 'suite.css'));
 cpSync(join(design, 'icons', 'sheets', 'icon.svg'), join(out, 'suite', 'icon.svg'));
 cpSync(join(design, 'icons', 'sheets', 'icon-small.svg'), join(out, 'suite', 'icon-small.svg'));
+// The suite's shared scripts: a tool row that stays one row, and number ranges such as "2-5, 8".
+for (const f of ['overflow.js', 'ranges.js']) cpSync(join(design, 'js', f), join(out, 'suite', f));
+// Kept off the internet, with spelling word lists inside the app: the suite's script for the main
+// process, and the word lists themselves (see insys/design/dictionaries/README.md).
+cpSync(join(design, 'js', 'offline.cjs'), join(out, 'suite', 'offline.cjs'));
+mkdirSync(join(out, 'dictionaries'), { recursive: true });
+for (const f of ['en-US-10-2.bdic', 'en-GB-10-2.bdic', 'LICENSE']) cpSync(join(design, 'dictionaries', f), join(out, 'dictionaries', f));
 console.log('vendor: copied libraries and the suite look to app/vendor');

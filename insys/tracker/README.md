@@ -1,12 +1,48 @@
 # InSys Tracker
 
-Version 1.0. A project and task tracker for Mac and Windows, part of the InSys
+Version 1.0.2. A project and task tracker for Mac and Windows, part of the InSys
 suite: lists, boards, a timeline with dependencies and a critical path, a
 calendar, sprints, workload and reports. It runs entirely on your own computer:
 a workspace is one file, nothing is uploaded, and the app makes no network
 requests.
 
 ![The Tracker icon](../design/icons/tracker/icon-512.png)
+
+## New in 1.0.2
+
+Found by the check of the whole suite before the installers.
+
+- **Double-click a task's name to rename it.** The box to type in appeared and
+  was gone again at once, because each click of the double-click also opened
+  the details panel and drew the list again. (F2 worked.) Now the box stays,
+  and a list that is drawn again while a name is half typed keeps what was
+  typed.
+
+- **"Saved" means the file is written.** The status at the foot of the window
+  said "Saved" as soon as a write had started, and a new workspace said it
+  before its first write, while the file was still empty. On a slow disk a
+  window closed at that moment could leave an empty file behind. Now it says
+  "Saving…" until the write has finished, and closing waits for it.
+- **The app really does ask the internet for nothing.** On Windows and Linux
+  the engine under the app fetched its spelling word list from a Google
+  server each time the app started. Now the word lists are inside the app
+  (English, with American or British spelling to suit the system), the app is
+  given no way to reach a server, and the desktop test reads the app's own
+  record of its network activity and fails if a web address appears in it. On
+  a Mac the system checks spelling, as before.
+
+## New in 1.0.1
+
+Fixes first made in InSys PDF Editor, brought to Tracker.
+
+- **The options of a view never slide off the edge.** On a narrow window the
+  options at the right of the tool row (Group, Sort, Show finished, Columns and
+  the like) were out of sight. Now the ones that do not fit move under a
+  **More options** button (⋯) at the end of the row. The name of the place and
+  the filter box always stay.
+- **No dark line under the menu bar on Windows.** The window behind the page
+  now has the colour of the app bar in the theme in use, and the window
+  follows the theme chosen in the app.
 
 ## What it does
 

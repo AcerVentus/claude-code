@@ -6,8 +6,8 @@
 :root[data-theme="dark"] { --accent: #3fb97a; --accent-ink: #04170c; --accent-hover: #5fcb92; --accent-soft: #12331f; }
 
 #docName { color: var(--muted); font-size: 12px; padding: 0 6px; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
-/* The tool strip holds more than a narrow window can show in one row: it wraps onto a second row and never hides a tool. */
-#toolbar { flex-wrap: wrap; height: auto; min-height: var(--strip-h); overflow: visible; row-gap: 2px; padding-top: 4px; padding-bottom: 4px; }
+/* The tool strip is always one row (it used to wrap onto a second one and take that height from the cells).
+   The tools a narrow window cannot show move under "More tools" at the end of the row: keepOneRow in main.js. */
 #toolbar .sep { margin: 0 3px; }
 #toolbar select { flex: none; height: 28px; }
 #fontName { width: 116px; }

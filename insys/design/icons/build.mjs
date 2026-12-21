@@ -45,14 +45,21 @@ export const APPS = {
       <circle cx="384" cy="600" r="22" fill="#ffc83d"/>`,
   },
   writer: {
-    name: 'Writer (example)', colour: 'Iris', light: '#7d86f5', deep: '#434bc6', status: 'example of a future app',
+    name: 'InSys Writer', colour: 'Harbour', light: '#4a94ea', deep: '#1f5fb4', status: 'shipping',
     glyph: (c) => `
       <rect x="312" y="232" width="400" height="440" rx="32" fill="#fff"/>
-      <rect x="364" y="300" width="296" height="30" rx="15" fill="${c}"/>
-      <rect x="364" y="372" width="296" height="30" rx="15" fill="${c}" opacity=".55"/>
-      <rect x="364" y="444" width="296" height="30" rx="15" fill="${c}" opacity=".55"/>
-      <rect x="364" y="516" width="150" height="30" rx="15" fill="${c}" opacity=".55"/>
-      <rect x="536" y="500" width="14" height="62" rx="7" fill="#ffc83d"/>`,
+      <rect x="364" y="290" width="190" height="42" rx="21" fill="${c}"/>
+      <rect x="364" y="374" width="296" height="28" rx="14" fill="${c}" opacity=".5"/>
+      <rect x="364" y="438" width="296" height="28" rx="14" fill="${c}" opacity=".5"/>
+      <rect x="364" y="502" width="296" height="28" rx="14" fill="${c}" opacity=".5"/>
+      <rect x="364" y="566" width="132" height="28" rx="14" fill="${c}" opacity=".5"/>
+      <rect x="514" y="546" width="20" height="68" rx="10" fill="#ffc83d"/>`,
+    small: (c) => `
+      <rect x="212" y="150" width="600" height="660" rx="56" fill="#fff"/>
+      <rect x="296" y="250" width="290" height="84" rx="42" fill="${c}"/>
+      <rect x="296" y="420" width="432" height="60" rx="30" fill="${c}" opacity=".5"/>
+      <rect x="296" y="560" width="210" height="60" rx="30" fill="${c}" opacity=".5"/>
+      <rect x="548" y="520" width="52" height="140" rx="26" fill="#ffc83d"/>`,
   },
   sheets: {
     name: 'InSys Sheets', colour: 'Fern', light: '#3fb97a', deep: '#177a48', status: 'shipping',
@@ -77,8 +84,27 @@ export const APPS = {
       <path d="M226 760V624l160-174 130 150 70-76 212 200v36z" fill="#fff" stroke="#fff" stroke-width="16" stroke-linejoin="round"/>
       <circle cx="668" cy="424" r="56" fill="#ffc83d"/>`,
   },
+  video: {
+    name: 'InSys Video', colour: 'Lagoon', light: '#2ec4c6', deep: '#0b7a82', status: 'proposed logo, app not built yet',
+    glyph: (c) => `
+      <rect x="312" y="232" width="400" height="272" rx="32" fill="#fff"/>
+      <path d="M472 312v112l100-56z" fill="${c}" stroke="${c}" stroke-width="22" stroke-linejoin="round"/>
+      <rect x="312" y="548" width="268" height="54" rx="16" fill="#fff"/>
+      <rect x="640" y="548" width="72" height="54" rx="16" fill="#fff" opacity=".55"/>
+      <path d="M328 618h62v54h-62a16 16 0 0 1-16-16v-22a16 16 0 0 1 16-16z" fill="#fff" opacity=".3"/>
+      <rect x="390" y="618" width="95" height="54" fill="#fff" opacity=".5"/>
+      <path d="M485 618h79a16 16 0 0 1 16 16v22a16 16 0 0 1-16 16h-79z" fill="#fff" opacity=".75"/>
+      <rect x="640" y="618" width="72" height="54" rx="16" fill="#fff"/>
+      <rect x="599" y="532" width="22" height="150" rx="11" fill="#ffc83d"/>`,
+    small: (c) => `
+      <rect x="172" y="170" width="680" height="430" rx="56" fill="#fff"/>
+      <path d="M446 290v190l166-95z" fill="${c}" stroke="${c}" stroke-width="36" stroke-linejoin="round"/>
+      <rect x="172" y="690" width="340" height="120" rx="32" fill="#fff"/>
+      <rect x="640" y="690" width="212" height="120" rx="32" fill="#fff" opacity=".6"/>
+      <rect x="544" y="650" width="64" height="200" rx="32" fill="#ffc83d"/>`,
+  },
   slides: {
-    name: 'Slides (example)', colour: 'Saffron', light: '#f3ac3a', deep: '#c9730b', status: 'example of a future app',
+    name: 'InSys Slides', colour: 'Saffron', light: '#f3ac3a', deep: '#c9730b', status: 'proposed logo, app planned and not built yet',
     glyph: (c) => `
       <rect x="312" y="262" width="400" height="300" rx="32" fill="#fff"/>
       <rect x="376" y="430" width="56" height="76" rx="10" fill="${c}"/>
@@ -86,6 +112,20 @@ export const APPS = {
       <rect x="536" y="322" width="56" height="184" rx="10" fill="#ffffff"/>
       <rect x="536" y="322" width="56" height="184" rx="10" fill="${c}" opacity=".55"/>
       <path d="M512 562v52M440 656l72-42 72 42" fill="none" stroke="#fff" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>`,
+  },
+  projects: {
+    name: 'InSys Projects', colour: 'Cerise', light: '#f0628f', deep: '#b61f57', status: 'shipping',
+    glyph: () => `
+      <path d="M352 300v98h60M442 416v98h40M532 570v54h76" fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+      <rect x="312" y="236" width="250" height="92" rx="26" fill="#fff"/>
+      <rect x="402" y="352" width="270" height="92" rx="26" fill="#fff"/>
+      <rect x="492" y="468" width="140" height="92" rx="26" fill="#fff" opacity=".6"/>
+      <path d="M664 578l46 46-46 46-46-46z" fill="#ffc83d" stroke="#ffc83d" stroke-width="12" stroke-linejoin="round"/>`,
+    small: () => `
+      <rect x="150" y="170" width="460" height="170" rx="52" fill="#fff"/>
+      <rect x="350" y="427" width="524" height="170" rx="52" fill="#fff"/>
+      <rect x="150" y="684" width="360" height="170" rx="52" fill="#fff" opacity=".6"/>
+      <path d="M720 664l105 105-105 105-105-105z" fill="#ffc83d" stroke="#ffc83d" stroke-width="28" stroke-linejoin="round"/>`,
   },
 };
 

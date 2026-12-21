@@ -3,7 +3,7 @@
 // (app/) runs sandboxed and may only read and write files the user picked, plus
 // the workspace files this app made for them.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, Notification } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, Notification, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -19,6 +19,12 @@ const VIEWS = [['overview', 'Overview'], ['list', 'List'], ['board', 'Board'], [
 // Tests point the app at a throwaway folder so they never touch real workspaces.
 const TEST_HOME = process.env.INSYS_TRACKER_DATA || '';
 if (TEST_HOME) app.setPath('userData', path.join(TEST_HOME, 'data'));
+
+// This app makes no network requests. The engine is given no way to find a server by name, and the
+// word lists its spelling checker would otherwise fetch from a Google server (Windows and Linux)
+// come from inside the app: see insys/design/js/offline.cjs.
+const offline = require('./app/vendor/suite/offline.cjs');
+offline.beforeReady(app, path.join(APP_DIR, 'vendor', 'dictionaries'));
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'insys', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
@@ -55,12 +61,21 @@ const allowed = new Set();   // files the page may write: chosen in a dialog or 
 const backedUp = new Set();  // workspace files already copied to .bak in this run
 let win = { dirty: false, closing: false, pendingFile: null };
 
+// The colour of the window behind the page. On Windows a hair of it can show between the menu bar and
+// the page, so it is the colour of the app bar (--raised in the suite stylesheet) in the theme in use,
+// and it changes with the theme. (InSys PDF Editor 1.3.2 fixed the dark line this used to draw.)
+function windowBackground() { return nativeTheme.shouldUseDarkColors ? '#222221' : '#ffffff'; }
+function paintWindows() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setBackgroundColor(windowBackground());
+}
+nativeTheme.on('updated', paintWindows);
+
 function createWindow(fileToOpen) {
   win = { dirty: false, closing: false, pendingFile: fileToOpen || null };
   mainWindow = new BrowserWindow({
     width: 1440, height: 900, minWidth: 880, minHeight: 540,
     title: 'InSys Tracker',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d0d' : '#f9f9f7',
+    backgroundColor: windowBackground(),
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
   });
@@ -303,6 +318,13 @@ function registerIpc() {
       mainWindow.setRepresentedFilename(s.path && allowed.has(s.path) ? s.path : '');
     }
   });
+  // The theme chosen in the app also sets how the system treats its windows (title bar, menus), and
+  // the colour of the window behind the page, so that a light window never shows a dark edge.
+  ipcMain.handle('set-theme', (_e, theme) => {
+    if (!['system', 'light', 'dark'].includes(theme)) return;
+    nativeTheme.themeSource = theme;
+    paintWindows();
+  });
   ipcMain.handle('close-now', (e) => { if (fromMain(e)) { win.closing = true; mainWindow.close(); } });
   ipcMain.handle('show-in-folder', (e, p) => { if (fromMain(e) && allowed.has(p)) shell.showItemInFolder(p); });
   ipcMain.handle('print', (e) => new Promise((resolve) => { e.sender.print({ printBackground: true }, (ok, reason) => resolve({ ok, reason })); }));
@@ -354,6 +376,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    // requests to web addresses are cancelled, and spelling is checked with the word lists inside the app
+    offline.whenReady(app, session.defaultSession);
     protocol.handle('insys', (request) => {
       const url = new URL(request.url);
       if (url.host !== 'app') return new Response('Not found', { status: 404 });

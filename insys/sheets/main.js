@@ -2,7 +2,7 @@
 // Everything that touches the disk or the operating system lives here. The
 // page (app/) runs sandboxed and may only read and write files the user picked.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, clipboard } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, clipboard, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -10,6 +10,12 @@ const { pathToFileURL } = require('node:url');
 
 const APP_DIR = path.join(__dirname, 'app');
 const isMac = process.platform === 'darwin';
+
+// This app makes no network requests. The engine is given no way to find a server by name, and the
+// word lists its spelling checker would otherwise fetch from a Google server (Windows and Linux)
+// come from inside the app: see insys/design/js/offline.cjs.
+const offline = require('./app/vendor/suite/offline.cjs');
+offline.beforeReady(app, path.join(APP_DIR, 'vendor', 'dictionaries'));
 const MAX_RECENT = 12;
 
 protocol.registerSchemesAsPrivileged([
@@ -44,11 +50,20 @@ function clearRecent() {
 }
 
 // ---- windows ----------------------------------------------------------------
+// The colour of the window behind the page. On Windows a hair of it can show between the menu bar and
+// the page, so it is the colour of the app bar (--raised in the suite stylesheet) in the theme in use,
+// and it changes with the theme. (InSys PDF Editor 1.3.2 fixed the dark line this used to draw.)
+function windowBackground() { return nativeTheme.shouldUseDarkColors ? '#222221' : '#ffffff'; }
+function paintWindows() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setBackgroundColor(windowBackground());
+}
+nativeTheme.on('updated', paintWindows);
+
 function createWindow(fileToOpen) {
   const win = new BrowserWindow({
-    width: 1360, height: 880, minWidth: 760, minHeight: 480,
+    width: 1400, height: 880, minWidth: 760, minHeight: 480,
     title: 'InSys Sheets',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1f2227' : '#eef0f3',
+    backgroundColor: windowBackground(),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -214,6 +229,10 @@ function buildMenu() {
         { label: 'Data Validation…', click: send('validation') },
         { label: 'Remove Duplicates…', click: send('remove-duplicates') },
         { label: 'Text to Columns…', click: send('text-to-columns') },
+        { type: 'separator' },
+        { label: 'Delete a Range of Rows…', click: send('delete-row-range') },
+        { label: 'Delete a Range of Columns…', click: send('delete-col-range') },
+        { type: 'separator' },
         { label: 'Named Ranges…', click: send('names') },
       ],
     },
@@ -333,6 +352,13 @@ function registerIpc() {
     }
   });
 
+  // The theme chosen in the app also sets how the system treats its windows (title bar, menus), and
+  // the colour of the window behind the page, so that a light window never shows a dark edge.
+  ipcMain.handle('set-theme', (_e, theme) => {
+    if (!['system', 'light', 'dark'].includes(theme)) return;
+    nativeTheme.themeSource = theme;
+    paintWindows();
+  });
   ipcMain.handle('close-now', (e) => {
     const win = winOf(e);
     if (win) { stateOf(e.sender).closing = true; win.close(); }
@@ -372,6 +398,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    // requests to web addresses are cancelled, and spelling is checked with the word lists inside the app
+    offline.whenReady(app, session.defaultSession);
     protocol.handle('insys', (request) => {
       const url = new URL(request.url);
       if (url.host !== 'app') return new Response('Not found', { status: 404 });

@@ -10,12 +10,20 @@ This folder is the source of that look:
 | File | What it is |
 |---|---|
 | `suite.css` | Colours, sizes, the window layout and the common controls. Every app links it. |
+| `js/overflow.js` | `keepOneRow`: a row of tools that stays one row, with a "More tools" tray for what does not fit. Apps copy it into `app/vendor/suite`. |
+| `js/ranges.js` | Number ranges as people type them (`2-5, 8`): `parseRanges`, `parseGroups`, `formatRanges`. For pages, rows and anything else that is counted. |
+| `js/offline.cjs` | For an app's main process: the app is given no way to reach a server, web requests are cancelled, and the spelling checker gets its word lists from inside the app. Every InSys app is offline only. |
+| `js/offline-check.mjs` | `checkOffline`: the desktop test that goes with it. Starts the app with the engine's network record on and fails if a web address appears, or if a misspelt word is not known. |
+| `dictionaries/` | The spelling word lists (English, American and British) that `offline.cjs` hands to the engine, with their licence and how to update them. |
 | `icons/build.mjs` | The icon recipe. One entry per app; run it to produce every icon file. |
 | `icons/<app>/` | The finished icons: `icon.svg`, `icon-small.svg`, `icon-windows.svg`, and for shipping apps `icon.png`, `icon.icns` (macOS), `icon.ico` (Windows). |
 | `icons/family.png` | The picture above. |
+| `overview/shots.mjs` | Takes the window pictures for the overview from the apps as they are now: starts each built app in its browser mode, gives it a small made-up sample and photographs it. Run `npm install` in each app, then `node insys/design/overview/shots.mjs --out <folder of window pictures>`. |
+| `overview/build.mjs` | Draws the "suite so far" picture: every app's icon, status, version and window, and the plan for the single suite installer. Statuses and wording live in its `SUITE` list; it stops if an app with code is listed as planned. Run `shots.mjs` first, then `node insys/design/overview/build.mjs --shots <folder of window pictures> --out <folder>`. |
 
-InSys PDF Editor is the first app built on it. The tracker and the three
-"example" icons show how the recipe extends; they are proposals, not shipped.
+InSys PDF Editor is the first app built on it. Icons whose app is not built yet
+(their `status` in `build.mjs` is not `shipping`) are proposals: only their SVG
+drawings are written.
 
 ## The icon family
 
@@ -46,17 +54,26 @@ this for every app, so never put a Mac-margin picture into an `.ico`.
 
 ### Colours
 
-Each app owns one colour pair. Pick a hue that is at least 40 degrees away from
-every pair already taken.
+Each app owns one colour pair. Pick a hue as far as possible from every pair
+already taken, and at least 30 degrees away. (The rule was 40 degrees while the
+wheel had six colours. Lagoon, the seventh, sits about 30 degrees from Fern and
+from Harbour: the only gap of 40 left was lime, which looks closer to Fern to
+the eye than teal does and carries a white glyph poorly. Iris was first drawn
+at hue 236, only 24 degrees from Harbour; it was moved to hue 249, which is 37
+degrees from Harbour and 48 from Orchid. Harbour was first given to Tracker and
+Iris to Writer; the two were swapped so that the word processor is the blue one
+and the tracker the violet one.)
 
 | App | Colour | Light | Deep |
 |---|---|---|---|
 | PDF Editor | Ember | `#f47a45` | `#cf3d18` |
-| Tracker (the existing InSys) | Harbour | `#4a94ea` | `#1f5fb4` |
-| Writer (example) | Iris | `#7d86f5` | `#434bc6` |
+| InSys Tracker | Iris | `#9180f5` | `#5540c6` |
+| InSys Writer (planned, app not built) | Harbour | `#4a94ea` | `#1f5fb4` |
 | InSys Sheets | Fern | `#3fb97a` | `#177a48` |
 | InSys Photo | Orchid | `#d768dc` | `#8f239c` |
-| Slides (example) | Saffron | `#f3ac3a` | `#c9730b` |
+| InSys Video (logo only, app not built) | Lagoon | `#2ec4c6` | `#0b7a82` |
+| InSys Slides (planned, app not built) | Saffron | `#f3ac3a` | `#c9730b` |
+| InSys Projects | Cerise | `#f0628f` | `#b61f57` |
 
 ### Adding an icon for a new app
 
@@ -119,9 +136,26 @@ part of the document"; tools go at the left.)
   rail (see `fitRail` in InSys PDF Editor).
   Do not put tools in a row across the top: it takes height from the document.
   (`.ix-strip`, the old row, is still in the stylesheet for apps not yet moved.)
+- **A row of tools is one row.** The same rule on its side, for every row of
+  tools across the top (the app bar, and `.ix-strip` where an app still has
+  one): it never wraps onto a second line and nothing slides out of reach off
+  its edge. Give the row `.ix-fit` through `keepOneRow` in `js/overflow.js`:
+  the tools that do not fit move, last ones first, into a tray (`.ix-tray`)
+  that opens under a "More tools" button at the end of the row. The tray holds
+  the same controls, so they keep their state. (InSys Sheets 1.1 was the first:
+  its tool row used to wrap onto a second line on a window under about 1340
+  pixels wide.)
 - **Notices.** A message about the document (`.ix-notice`, under the app bar)
   always has an x that dismisses it; it then stays away for as long as that
   document is open. Nothing that takes room from the document is permanent.
+- **The window behind the page.** On Windows a one-pixel strip of the window
+  itself can show between the native menu bar and the page. Give the window
+  the colour of the topmost row of the page in the theme in use (`--raised`
+  where the app bar is on top, `--surface` where a row of document tabs is),
+  repaint it when the theme changes, and have the window follow the theme
+  chosen in the app (`windowBackground`, `paintWindows` and the `set-theme`
+  message in each app's `main.js`). Otherwise a light window in a dark system
+  shows a dark line across its top.
 - **Tool options.** What can be set for the tool in use, or for the selected
   item, floats in a small bar at the foot of the stage (`.ix-float`). It lies
   over the stage rather than taking a row, so the document does not move when

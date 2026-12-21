@@ -68,6 +68,7 @@
     <button class="tool" data-action="pivot" data-icon="pivot" title="Insert a pivot table"><span>Pivot</span></button>
     <button class="tool" data-menu="condfmt" data-icon="condfmt" title="Conditional formatting"><span>Rules</span></button>
     <button class="tool" data-action="validation" data-icon="validate" title="Data validation"><span>Validate</span></button>
+    <button class="tb more" id="toolbarMore" data-icon="more" title="The tools that do not fit in the window" aria-label="More tools" hidden></button>
   </div>
   <div id="formulabar">
     <input id="nameBox" type="text" spellcheck="false" autocomplete="off" aria-label="Cell or name" title="Type a cell, a range or a name and press Enter">
@@ -92,7 +93,10 @@
     </div>
   </aside>
   <section class="ix-stage" id="stage">
-    <div id="notice" class="ix-notice" hidden></div>
+    <div id="notice" class="ix-notice" role="status" hidden>
+      <span id="noticeText"></span>
+      <button class="x" id="noticeClose" data-icon="close" title="Dismiss this message" aria-label="Dismiss this message"></button>
+    </div>
     <div id="gridHost" tabindex="0" aria-label="Cells">
       <canvas id="gridCanvas"></canvas>
       <div id="chartLayer"></div>

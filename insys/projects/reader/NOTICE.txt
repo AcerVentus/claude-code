@@ -1,0 +1,38 @@
+InSys Projects: the file reader
+================================
+
+To open Microsoft Project files (.mpp, .mpt, .mpx) and Primavera P6 XML files, and to write
+Primavera P6 XML, InSys Projects runs a small program of its own (insys-reader.jar) that uses
+the open-source libraries below. They are used unchanged, as separate files in the "lib"
+folder next to this notice, and each stays under its own licence. Replacing one of these
+files with another build of the same library is possible and permitted.
+
+MPXJ 16.12.0
+    Reads and writes project files. Copyright Jon Iles and contributors.
+    GNU Lesser General Public License, version 2.1 or later: see licence.mpxj.txt
+    Source code: https://www.mpxj.org and https://github.com/joniles/mpxj
+
+Libraries MPXJ uses
+    Apache POI                                   Apache License 2.0 (licence.poi.txt)
+    Apache Commons Codec, Collections, IO,
+      Lang, Logging and Math                     Apache License 2.0
+    Apache Log4j API                             Apache License 2.0
+    Jackson (annotations, core, databind)        Apache License 2.0
+    Jackcess                                     Apache License 2.0
+    RTF Parser Kit                               Apache License 2.0 (licence.rtfparserkit.txt)
+    SparseBitSet                                 Apache License 2.0
+    Jakarta XML Binding API, JAXB runtime,
+      Jakarta Activation, istack-commons, TXW2   Eclipse Distribution License 1.0 (BSD 3-clause)
+    JGoodies Binding and Common                  BSD 3-clause (licence.jgoodies.*.txt)
+    jsoup                                        MIT License (licence.jsoup.txt)
+  The full text of the Apache License 2.0 is in licence.poi.txt; each library's own notices
+  are inside its .jar file, under META-INF.
+
+Java runtime
+    The "runtime" folder is a reduced build of Eclipse Temurin (OpenJDK) 21, made with the
+    jlink tool. GNU General Public License, version 2, with the Classpath Exception. Its
+    licence and the notices of the software inside it are in runtime/legal.
+    Source code: https://adoptium.net and https://github.com/openjdk/jdk21u
+
+Microsoft Project is a trademark of Microsoft Corporation. Primavera is a trademark of
+Oracle Corporation. InSys Projects is not affiliated with either company.

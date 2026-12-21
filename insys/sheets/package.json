@@ -1,7 +1,7 @@
 {
   "name": "insys-sheets",
   "productName": "InSys Sheets",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "InSys Sheets: spreadsheets with formulas, charts and pivot tables on your own computer.",
   "author": "InSys",
   "license": "MIT",
@@ -19,7 +19,7 @@
     "dist:linux": "electron-builder --linux"
   },
   "devDependencies": {
-    "electron": "^45.6.1",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "dependencies": {

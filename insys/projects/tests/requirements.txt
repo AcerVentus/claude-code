@@ -1,0 +1,5 @@
+# MPXJ is an independent reader, writer and scheduler for Microsoft Project and Primavera files.
+# The tests use it to check the schedules the app works out and the files it writes. It needs Java;
+# the tests that use it are skipped when it is not installed.
+mpxj>=16,<17
+jpype1>=1.5

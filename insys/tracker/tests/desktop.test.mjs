@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { checkOffline } from '../../design/js/offline-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -57,7 +58,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts on the welcome card, sandboxed, and reports its version', { skip }, async () => {
   assert.equal(await page.isVisible('#welcome .card'), true);
-  assert.equal(await state(() => window.insysApp.app.version), '1.0.0');
+  assert.equal(await state(() => window.insysApp.app.version), '1.0.2');
   assert.equal(await page.evaluate(() => location.protocol), 'insys:');
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined', 'the page has no access to Node');
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined');
@@ -66,10 +67,21 @@ test('the desktop app starts on the welcome card, sandboxed, and reports its ver
 });
 
 test('starting with the sample makes a workspace file, and every change saves itself', { skip }, async () => {
+  // Slow the disk down for the first write, so that "the app says it is saved" and "the file is written"
+  // cannot be mistaken for each other. (On a slow disk the app once said "Saved" over an empty file.)
+  await app.evaluate(() => {
+    const fsp = process.mainModule.require('node:fs/promises'), rename = fsp.rename;
+    fsp.rename = async (...args) => { fsp.rename = rename; await new Promise((r) => setTimeout(r, 1500)); return rename(...args); };
+  });
   await page.click('[data-action="start-sample"]');
   await page.waitForSelector('#pane-work .nav');
-  await saved();
   workspace = await state(() => window.insysApp.app.path);
+  // the file has its name but nothing in it yet: the app says so, and counts the workspace as not saved
+  assert.equal(fs.readFileSync(workspace, 'utf8'), '', 'the first write is still on its way');
+  assert.equal(await page.textContent('#statusSaved'), 'Saving…');
+  assert.equal(await state(() => window.insysApp.isDirty()), true);
+  await saved();
+  assert.ok(fs.statSync(workspace).size > 0, '"Saved" is shown only once the file is written');
   assert.equal(path.dirname(workspace), path.join(home, 'workspaces'));
   assert.equal(path.basename(workspace), 'Sample workspace.istrack');
   const first = onDisk(workspace);
@@ -113,6 +125,35 @@ test('the native menu drives the window', { skip }, async () => {
   await page.waitForSelector('#personAdd');
   await page.keyboard.press('Escape');
   await saved();
+});
+
+test('the theme chosen in the app is also the theme of the window itself, and no dark line can show under the menu bar', { skip }, async () => {
+  const source = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  const usesDark = () => app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+  // On Windows a hair of the window can show between the menu bar and the page: it has the colour of the app bar.
+  const behind = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase());
+  const topRow = () => page.evaluate(() => {
+    const [r, g, b] = getComputedStyle(document.querySelector('#topbar')).backgroundColor.match(/\d+/g).map(Number);
+    return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  });
+  // The test driver pins the page to a light colour scheme unless told to leave it to the window.
+  await page.emulateMedia({ colorScheme: null });
+  await page.evaluate(() => window.insysApp.app.run('theme-dark'));
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await page.waitForTimeout(200);
+  assert.equal(await source(), 'dark');
+  assert.equal(await usesDark(), true);
+  assert.equal(await behind(), await topRow(), 'in the dark theme the window behind the page has the colour of the app bar');
+  await page.evaluate(() => window.insysApp.app.run('theme-light'));
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.waitForTimeout(200);
+  assert.equal(await source(), 'light');
+  assert.equal(await usesDark(), false);
+  assert.equal(await behind(), await topRow(), 'in the light theme the window behind the page has the colour of the app bar');
+  assert.equal(await behind(), '#ffffff');
+  await page.evaluate(() => window.insysApp.app.run('theme-system'));
+  await page.waitForTimeout(100);
+  assert.equal(await source(), 'system');
 });
 
 test('the page may only write files the user chose', { skip }, async () => {
@@ -214,4 +255,9 @@ test('a new workspace gets its own file and never overwrites another', { skip },
   await saved();
   assert.equal(onDisk(fresh).tasks.length, 0);
   assert.ok(onDisk(workspace).tasks.length > 20, 'the workspace that was open is untouched');
+});
+
+test('the app asks the internet for nothing, and checks spelling with the word lists inside it', { skip }, async (t) => {
+  await app?.close().catch(() => {});
+  await checkOffline(t, { electron, electronPath: require('electron'), root, env: (dir) => ({ INSYS_TRACKER_DATA: dir }) });
 });

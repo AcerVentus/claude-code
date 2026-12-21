@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('insysNative', {
   writeFile: (path, data, opts) => ipcRenderer.invoke('write-file', path, data, opts),
   setState: (state) => ipcRenderer.invoke('set-state', state),
   closeNow: () => ipcRenderer.invoke('close-now'),
+  setTheme: (theme) => ipcRenderer.invoke('set-theme', theme),
   showInFolder: (path) => ipcRenderer.invoke('show-in-folder', path),
   print: () => ipcRenderer.invoke('print'),
   openInNewWindow: (path) => ipcRenderer.invoke('open-in-new-window', path),
