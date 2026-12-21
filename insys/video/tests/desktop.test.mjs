@@ -22,8 +22,9 @@ const work = path.join(tmp, 'work');                 // the person's folder: pro
 fs.mkdirSync(path.join(work, 'footage'), { recursive: true });
 const projectFile = path.join(work, 'holiday.insysvideo');
 let s = null;
-const start = async (...files) => { s = await launch({ files, tmp }); return s; };
-const stop = async () => { if (s) { await s.quit(); s = null; } };
+// (an app left open by a test that failed is closed first: a second copy would only hand its file to the first and leave)
+const start = async (...files) => { await stop(); s = await launch({ files, tmp }); return s; };
+const stop = async () => { if (s) { await s.quit({ keep: true }); s = null; } };
 after(async () => { await stop(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
 
 const tracks = () => s.state(() => Object.fromEntries(window.insysApp.app.project.tracks.map((t) => [t.id, t.clips.map((c) => [c.start, c.duration, c.srcIn])])));
@@ -84,12 +85,15 @@ test('closing with unsaved changes asks first', { skip }, async () => {
   assert.match(await dialogText(), /Save the changes to this project\?/);
   await pressDialog('Cancel');
   assert.equal(await s.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1, 'Cancel keeps the window');
-  // Save writes the file (keeping the earlier one as a backup) and then closes
-  const closed = s.app.waitForEvent('close');
+  // Save writes the file (keeping the earlier one as a backup) and then closes the window. On Windows
+  // and Linux the app ends with its last window; on a Mac it stays in the Dock, as Mac apps do.
+  const mac = process.platform === 'darwin';
+  const closed = mac ? s.page.waitForEvent('close') : s.app.waitForEvent('close');
   await s.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   await s.page.waitForSelector('#dialogs .dlg');
   await s.page.click('#dialogs .dlg button:text-is("Save")').catch(() => {});
   await closed;
+  if (mac) { assert.equal(await s.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 0, 'the window is closed'); await stop(); }
   s = null;
   const saved = JSON.parse(strFromU8(unzipSync(new Uint8Array(fs.readFileSync(projectFile)))['project.json']));
   assert.deepEqual(saved.markers.map((m) => m.frame), [10, 45]);

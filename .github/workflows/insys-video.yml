@@ -105,6 +105,7 @@ jobs:
       # and encoders, and the export is read back frame for frame. The first
       # lines of the engine test say what this machine can read and write.
       - name: Test the desktop app on ${{ matrix.name }}
+        timeout-minutes: 20
         run: npm run test:app
 
       # The Mac build is signed "ad hoc" (no certificate, no secrets). The
@@ -135,6 +136,7 @@ jobs:
       # installer can still be downloaded and tried when this step finds a
       # problem.
       - name: Test the packaged app on ${{ matrix.name }}
+        timeout-minutes: 10
         run: node --test --test-concurrency=1 --test-timeout=300000 tests/desktop.test.mjs tests/app-engine.test.mjs
         env:
           INSYS_APP_EXE: ${{ github.workspace }}/insys/video/${{ matrix.packaged }}
