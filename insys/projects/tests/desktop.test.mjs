@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 import { readerSkip, sampleFile } from './helpers-reader.mjs';
+import { checkOffline } from '../../design/js/offline-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -450,4 +451,9 @@ test('the baseline goes out as a Primavera file of its own, and a baseline is ta
   const taken = await state(() => window.insysProjects.app.doc.tasks.map((t) => (t.baselines[1] ? [t.baselines[1].start, t.baselines[1].finish] : null)));
   assert.deepEqual(taken, kept, 'baseline 1 now holds what baseline 0 held');
   assert.equal(await state(() => window.insysProjects.app.prefs.baseline), 1);
+});
+
+test('the app asks the internet for nothing, and checks spelling with the word lists inside it', opts, async (t) => {
+  await stop();
+  await checkOffline(t, { electron, electronPath: require('electron'), root, env: (dir) => ({ INSYS_PROJECTS_DATA: dir }), ready: 'html[data-ready="1"]' });
 });

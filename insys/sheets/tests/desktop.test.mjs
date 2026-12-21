@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { checkOffline } from '../../design/js/offline-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -58,7 +59,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the workbook named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.state.path);
-  assert.equal(await state(() => window.insysApp.version), '1.1.0');
+  assert.equal(await state(() => window.insysApp.version), '1.1.1');
   assert.equal(await state(() => window.insysApp.state.path), docPath);
   assert.deepEqual(await state(() => window.insysApp.wb().sheets.map((s) => s.name)), ['Sales', 'Notes & more']);
   assert.equal(await cell('A1'), 74.25);
@@ -225,4 +226,9 @@ test('closing with unsaved changes asks first, and Cancel keeps the window open'
   }).catch(() => {});
   for (let i = 0; i < 50 && readBack(file, 'Sales', ['H30'])[0] !== 'from'; i++) await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(readBack(file, 'Sales', ['H30', 'I31']), ['from', 2]);
+});
+
+test('the app asks the internet for nothing, and checks spelling with the word lists inside it', { skip }, async (t) => {
+  await app?.close().catch(() => {});
+  await checkOffline(t, { electron, electronPath: require('electron'), root });
 });

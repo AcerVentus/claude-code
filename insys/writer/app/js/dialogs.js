@@ -669,7 +669,7 @@ export async function languageDialog() {
   const v = await formDialog({
     title: 'Language of the document',
     fields: [{ name: 'lang', label: 'Check spelling in', type: 'select', value: cur, options }, check('spell', 'Underline words that look misspelt', app.settings.spell !== false),
-      { type: 'info', text: isMac() ? 'On a Mac the spelling checker follows the languages chosen in System Settings.' : 'The first time a language is used, its word list is fetched from the internet.' }],
+      { type: 'info', text: isMac() ? 'On a Mac the spelling checker follows the languages chosen in System Settings.' : 'Spelling is checked in English, with American or British spelling to suit the language chosen. Words in other languages are not underlined: their word lists are not in the app, and the app fetches nothing from the internet.' }],
   });
   if (!v) return;
   ed.exec(C.patchSettings({ lang: v.lang }));

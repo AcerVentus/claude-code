@@ -25,4 +25,9 @@ cpSync(join(design, 'icons', 'tracker', 'icon.svg'), join(out, 'suite', 'icon.sv
 cpSync(join(design, 'icons', 'tracker', 'icon-small.svg'), join(out, 'suite', 'icon-small.svg'));
 // The suite's shared script for a row of tools that stays one row.
 cpSync(join(design, 'js', 'overflow.js'), join(out, 'suite', 'overflow.js'));
+// Kept off the internet, with spelling word lists inside the app: the suite's script for the main
+// process, and the word lists themselves (see insys/design/dictionaries/README.md).
+cpSync(join(design, 'js', 'offline.cjs'), join(out, 'suite', 'offline.cjs'));
+mkdirSync(join(out, 'dictionaries'), { recursive: true });
+for (const f of ['en-US-10-2.bdic', 'en-GB-10-2.bdic', 'LICENSE']) cpSync(join(design, 'dictionaries', f), join(out, 'dictionaries', f));
 console.log('vendor: copied libraries and the suite look to app/vendor');

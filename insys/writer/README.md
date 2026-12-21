@@ -1,11 +1,28 @@
 # InSys Writer
 
-Version 1.1. A word processor for Mac and Windows, part of the InSys suite:
+Version 1.1.1. A word processor for Mac and Windows, part of the InSys suite:
 letters, reports and long documents on real pages, with Word files (.docx) in
 and out. It runs entirely on your own computer: a document is one file, nothing
 is uploaded, and the app makes no network requests.
 
 ![The Writer icon](../design/icons/writer/icon-512.png)
+
+## New in 1.1.1
+
+Found by the check of the whole suite before the installers.
+
+- **The app really does ask the internet for nothing.** On Windows and Linux
+  the engine under the app fetched its spelling word list from a Google
+  server each time the app started. Now the word lists are inside the app
+  (English, with American or British spelling),
+  the app is given no way to reach a server, and the desktop test reads the
+  app's own record of its network activity and fails if a web address appears
+  in it. On a Mac the system checks spelling, as before.
+- **Spelling follows the language of the document, in English.** A document
+  in English (United Kingdom), (India) or (Australia) is checked with British
+  spelling, one in English (United States) with American. A document in any
+  other language is not underlined: its word list is not in the app. Before,
+  that word list was fetched from the internet.
 
 ## New in 1.1
 
@@ -70,8 +87,8 @@ the document, captions for figures and tables.
 **Review.** Tracked changes with the author and time of each one, shown marked,
 "as it will be" or "as it was", accepted or rejected one by one or all at once;
 comments with replies and "resolved"; find and replace with match case, whole
-words and patterns; spelling as you type in the language of the document (the
-desktop app); word count; read aloud; a lock against accidental changes.
+words and patterns; spelling as you type, in English with American or British
+spelling to suit the language of the document (the desktop app); word count; read aloud; a lock against accidental changes.
 
 **Files.** Opens and saves Word documents (.docx) and templates (.dotx). Also
 opens Markdown, web pages and plain text, and exports PDF, a web page, Markdown

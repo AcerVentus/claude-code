@@ -2,7 +2,7 @@
 // Everything that touches the disk or the operating system lives here. The
 // page (app/) runs sandboxed and may only read and write files the user picked.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, clipboard } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, clipboard, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -10,6 +10,12 @@ const { pathToFileURL } = require('node:url');
 
 const APP_DIR = path.join(__dirname, 'app');
 const isMac = process.platform === 'darwin';
+
+// This app makes no network requests. The engine is given no way to find a server by name, and the
+// word lists its spelling checker would otherwise fetch from a Google server (Windows and Linux)
+// come from inside the app: see insys/design/js/offline.cjs.
+const offline = require('./app/vendor/suite/offline.cjs');
+offline.beforeReady(app, path.join(APP_DIR, 'vendor', 'dictionaries'));
 const MAX_RECENT = 12;
 
 protocol.registerSchemesAsPrivileged([
@@ -392,6 +398,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    // requests to web addresses are cancelled, and spelling is checked with the word lists inside the app
+    offline.whenReady(app, session.defaultSession);
     protocol.handle('insys', (request) => {
       const url = new URL(request.url);
       if (url.host !== 'app') return new Response('Not found', { status: 404 });

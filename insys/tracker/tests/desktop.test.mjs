@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { checkOffline } from '../../design/js/offline-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -243,4 +244,9 @@ test('a new workspace gets its own file and never overwrites another', { skip },
   await saved();
   assert.equal(onDisk(fresh).tasks.length, 0);
   assert.ok(onDisk(workspace).tasks.length > 20, 'the workspace that was open is untouched');
+});
+
+test('the app asks the internet for nothing, and checks spelling with the word lists inside it', { skip }, async (t) => {
+  await app?.close().catch(() => {});
+  await checkOffline(t, { electron, electronPath: require('electron'), root, env: (dir) => ({ INSYS_TRACKER_DATA: dir }) });
 });

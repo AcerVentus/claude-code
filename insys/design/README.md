@@ -12,6 +12,9 @@ This folder is the source of that look:
 | `suite.css` | Colours, sizes, the window layout and the common controls. Every app links it. |
 | `js/overflow.js` | `keepOneRow`: a row of tools that stays one row, with a "More tools" tray for what does not fit. Apps copy it into `app/vendor/suite`. |
 | `js/ranges.js` | Number ranges as people type them (`2-5, 8`): `parseRanges`, `parseGroups`, `formatRanges`. For pages, rows and anything else that is counted. |
+| `js/offline.cjs` | For an app's main process: the app is given no way to reach a server, web requests are cancelled, and the spelling checker gets its word lists from inside the app. Every InSys app is offline only. |
+| `js/offline-check.mjs` | `checkOffline`: the desktop test that goes with it. Starts the app with the engine's network record on and fails if a web address appears, or if a misspelt word is not known. |
+| `dictionaries/` | The spelling word lists (English, American and British) that `offline.cjs` hands to the engine, with their licence and how to update them. |
 | `icons/build.mjs` | The icon recipe. One entry per app; run it to produce every icon file. |
 | `icons/<app>/` | The finished icons: `icon.svg`, `icon-small.svg`, `icon-windows.svg`, and for shipping apps `icon.png`, `icon.icns` (macOS), `icon.ico` (Windows). |
 | `icons/family.png` | The picture above. |

@@ -3,7 +3,7 @@
 // (app/) runs sandboxed and may only read and write files the user picked, plus
 // the workspace files this app made for them.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, Notification } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, Notification, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -19,6 +19,12 @@ const VIEWS = [['overview', 'Overview'], ['list', 'List'], ['board', 'Board'], [
 // Tests point the app at a throwaway folder so they never touch real workspaces.
 const TEST_HOME = process.env.INSYS_TRACKER_DATA || '';
 if (TEST_HOME) app.setPath('userData', path.join(TEST_HOME, 'data'));
+
+// This app makes no network requests. The engine is given no way to find a server by name, and the
+// word lists its spelling checker would otherwise fetch from a Google server (Windows and Linux)
+// come from inside the app: see insys/design/js/offline.cjs.
+const offline = require('./app/vendor/suite/offline.cjs');
+offline.beforeReady(app, path.join(APP_DIR, 'vendor', 'dictionaries'));
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'insys', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
@@ -370,6 +376,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    // requests to web addresses are cancelled, and spelling is checked with the word lists inside the app
+    offline.whenReady(app, session.defaultSession);
     protocol.handle('insys', (request) => {
       const url = new URL(request.url);
       if (url.host !== 'app') return new Response('Not found', { status: 404 });

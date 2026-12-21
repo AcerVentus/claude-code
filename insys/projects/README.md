@@ -1,6 +1,6 @@
 # InSys Projects
 
-Version 1.1.0. Project scheduling for Mac and Windows, part of the InSys suite:
+Version 1.1.1. Project scheduling for Mac and Windows, part of the InSys suite:
 an outline of tasks with a Gantt chart, links with lags, constraints and
 calendars, the critical path with slack, resources with leveling, costs,
 baselines and earned value. It is the suite's answer to Microsoft Project and
@@ -16,6 +16,18 @@ InSys Tracker is for a team's day-to-day tasks (boards, sprints, who does what
 this week). InSys Projects is for the schedule itself: what depends on what,
 what drives the end date, who is overloaded, what it costs and how far the
 plan has drifted from what was agreed.
+
+## New in 1.1.1
+
+Found by the check of the whole suite before the installers.
+
+- **The app really does ask the internet for nothing.** On Windows and Linux
+  the engine under the app fetched its spelling word list from a Google
+  server each time the app started. Now the word lists are inside the app
+  (English, with American or British spelling to suit the system),
+  the app is given no way to reach a server, and the desktop test reads the
+  app's own record of its network activity and fails if a web address appears
+  in it. On a Mac the system checks spelling, as before.
 
 ## What it does
 

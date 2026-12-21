@@ -2,7 +2,7 @@
 // Everything that touches the disk or the operating system lives here. The page
 // (app/) runs sandboxed and may only read and write files the user picked.
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell, nativeTheme, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -18,6 +18,12 @@ const isWordFile = (p) => /\.docx$/i.test(p);
 // Tests point the app at a throwaway folder so they never touch real settings or documents.
 const TEST_HOME = process.env.INSYS_WRITER_DATA || '';
 if (TEST_HOME) app.setPath('userData', path.join(TEST_HOME, 'data'));
+
+// This app makes no network requests. The engine is given no way to find a server by name, and the
+// word lists its spelling checker would otherwise fetch from a Google server (Windows and Linux)
+// come from inside the app: see insys/design/js/offline.cjs.
+const offline = require('./app/vendor/suite/offline.cjs');
+offline.beforeReady(app, path.join(APP_DIR, 'vendor', 'dictionaries'));
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'insys', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
@@ -369,13 +375,11 @@ function registerIpc() {
     return { path: res.filePath, name: path.basename(res.filePath) };
   });
   // The spelling checker follows the language of the document where the system lets an app choose (not on a Mac).
+  // It checks with the word lists inside the app (English, American and British spelling). A document in
+  // any other language is not checked at all: nothing is fetched, and no red line goes under every word.
   ipcMain.handle('set-spell-language', (e, lang) => {
     if (!fromMain(e) || isMac || typeof lang !== 'string') return false;
-    const ses = e.sender.session;
-    const have = ses.availableSpellCheckerLanguages || [];
-    const pick = have.includes(lang) ? lang : have.find((l) => l === lang.split('-')[0]) || have.find((l) => l.split('-')[0] === lang.split('-')[0]);
-    if (!pick) return false;
-    try { ses.setSpellCheckerLanguages([pick]); return true; } catch { return false; }
+    return !!offline.setLanguage(e.sender.session, lang);
   });
   ipcMain.handle('open-external', (_e, url) => { if (typeof url === 'string' && /^(https?|mailto|tel):/i.test(url)) shell.openExternal(url); });
 }
@@ -401,6 +405,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    // requests to web addresses are cancelled, and spelling is checked with the word lists inside the app
+    offline.whenReady(app, session.defaultSession);
     protocol.handle('insys', (request) => {
       const url = new URL(request.url);
       if (url.host !== 'app') return new Response('Not found', { status: 404 });

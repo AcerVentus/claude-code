@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { exportDocx } from '../app/js/core/docx-export.js';
 import { importDocx } from '../app/js/core/docx-import.js';
 import { emptyDoc, para, text, plainText } from '../app/js/core/model.js';
+import { checkOffline } from '../../design/js/offline-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -345,4 +346,20 @@ test('after a crash, a document with unsaved changes is brought back', opts, asy
   for (let i = 0; i < 50 && fs.readdirSync(dir).length; i++) await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(fs.readdirSync(dir), []);
   assert.deepEqual(onDisk(path.join(tmp, 'Recovered.docx')), ['Dear Sam,', 'Thank you for the book. PS: see you soon. Not saved yet.']);
+});
+
+test('the app asks the internet for nothing, and checks spelling with the word lists inside it', opts, async (t) => {
+  await stop();
+  await checkOffline(t, { electron, electronPath: require('electron'), root, env: (dir) => ({ INSYS_WRITER_DATA: dir }),
+    // the language of a document chooses the word list; a language the app has no list for is not checked at all
+    also: async ({ app: app2, win }) => {
+      if (process.platform === 'darwin') return;
+      const languages = () => app2.evaluate(({ session }) => session.defaultSession.getSpellCheckerLanguages());
+      assert.equal(await win.evaluate(() => window.insysNative.setSpellLanguage('en-IN')), true);
+      assert.deepEqual(await languages(), ['en-GB']);
+      assert.equal(await win.evaluate(() => window.insysNative.setSpellLanguage('fr-FR')), false);
+      assert.deepEqual(await languages(), []);
+      assert.equal(await win.evaluate(() => window.insysNative.setSpellLanguage('en-US')), true);
+      assert.deepEqual(await languages(), ['en-US']);
+    } });
 });

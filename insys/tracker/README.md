@@ -18,6 +18,14 @@ Found by the check of the whole suite before the installers.
   and a list that is drawn again while a name is half typed keeps what was
   typed.
 
+- **The app really does ask the internet for nothing.** On Windows and Linux
+  the engine under the app fetched its spelling word list from a Google
+  server each time the app started. Now the word lists are inside the app
+  (English, with American or British spelling to suit the system), the app is
+  given no way to reach a server, and the desktop test reads the app's own
+  record of its network activity and fails if a web address appears in it. On
+  a Mac the system checks spelling, as before.
+
 ## New in 1.0.1
 
 Fixes first made in InSys PDF Editor, brought to Tracker.
