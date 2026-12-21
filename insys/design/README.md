@@ -74,6 +74,7 @@ and the tracker the violet one.)
 | InSys Video | Lagoon | `#2ec4c6` | `#0b7a82` |
 | InSys Slides (planned, app not built) | Saffron | `#f3ac3a` | `#c9730b` |
 | InSys Projects | Cerise | `#f0628f` | `#b61f57` |
+| InSys Suite (the one installer, `insys/suite`) | Graphite | `#5d6673` | `#262b33` |
 
 ### Adding an icon for a new app
 

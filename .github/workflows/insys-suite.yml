@@ -1,0 +1,222 @@
+name: "InSys Suite"
+
+# Builds the one installer that holds every InSys app, for Mac and Windows,
+# and tests it: the suite's own tests, and every app's desktop tests run
+# against the suite's program.
+# This workflow does not call Claude, so the hardening rules for Claude jobs
+# do not apply to it. It needs no secrets and only reads the repository.
+
+on:
+  pull_request:
+    paths:
+      - "insys/**"
+      - ".github/workflows/insys-suite.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "insys/**"
+      - ".github/workflows/insys-suite.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: insys-suite-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: insys/suite
+
+env:
+  # The apps of the suite, as in insys/suite/scripts/assemble.mjs (APP_IDS).
+  INSYS_APPS: pdf-editor sheets photo tracker writer projects video
+
+jobs:
+  test:
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      # The suite is put together from the apps, so every app is installed
+      # first. ffmpeg is for InSys Video's tests only (it makes the films they
+      # open); neither the app nor the suite uses or ships it.
+      - name: Install every app, the suite and the test tools
+        run: |
+          for app in $INSYS_APPS; do
+            (cd "../$app" && npm ci && npm install --no-save playwright@1.63.0)
+          done
+          npm ci
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends xvfb ffmpeg poppler-utils
+          for app in pdf-editor sheets photo; do
+            python -m pip install -r "../$app/tests/requirements.txt"
+          done
+
+      - name: Make the PDF Editor's test PDFs
+        working-directory: insys/pdf-editor
+        run: python tests/make_fixtures.py
+
+      # Builds the file reader of InSys Projects, puts the apps together and
+      # packs the suite as a folder (Linux has no installer; this is the same
+      # packing step the Mac and Windows installers go through).
+      - name: Put the suite together and pack it
+        run: npm run dist:linux
+
+      - name: Test the suite from source
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" npm test
+
+      - name: Test the packed suite
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" npm test
+        env:
+          INSYS_SUITE_EXE: ${{ github.workspace }}/insys/suite/dist/linux-unpacked/insys-suite
+
+      # Each app's own desktop tests, with the suite's program standing in for
+      # the app's: the app must behave in the suite as it does installed alone.
+      - name: Test every app inside the packed suite
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/test-apps.mjs --exe dist/linux-unpacked/insys-suite
+        env:
+          PYTHON: python
+
+  package:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Mac job runs on an Intel Mac, as the apps' own jobs do: it
+          # builds the installers for both kinds of Mac (Apple silicon and
+          # Intel) and runs the tests against the Intel build, which is the one
+          # this machine can start.
+          - name: Mac
+            os: macos-15-intel
+            script: dist:mac
+            packaged: dist/mac/InSys Suite.app/Contents/MacOS/InSys Suite
+          - name: Windows
+            os: windows-latest
+            script: dist:win
+            packaged: dist/win-unpacked/InSys Suite.exe
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      # ffmpeg-static is ffmpeg as a ready program, for InSys Video's tests
+      # only: it makes the films they open. Nothing that ships uses it.
+      - name: Install every app, the suite and the test tools
+        run: |
+          for app in $INSYS_APPS; do
+            (cd "../$app" && npm ci && npm install --no-save playwright@1.63.0)
+          done
+          (cd ../video && npm install --no-save playwright@1.63.0 ffmpeg-static@5.3.0)
+          echo "INSYS_FFMPEG=$(cd ../video && node -p "require('ffmpeg-static')")" >> "$GITHUB_ENV"
+          npm ci
+          npm install --no-save playwright@1.63.0
+          for app in pdf-editor sheets photo; do
+            python -m pip install -r "../$app/tests/requirements.txt"
+          done
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+      - name: Make the PDF Editor's test PDFs
+        working-directory: insys/pdf-editor
+        run: python tests/make_fixtures.py
+
+      # The build script first makes the file reader of InSys Projects for
+      # every system the installer is for (both kinds of Mac here), puts the
+      # apps together, then packs the suite. The Mac build is signed "ad hoc"
+      # (no certificate, no secrets). The packaging tool skips signing on pull
+      # requests unless told otherwise.
+      - name: Build the installer
+        run: npm run ${{ matrix.script }}
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+
+      # The signature covers every app and the Java runtime packed inside the
+      # suite. The second half checks that each build carries the runtime for
+      # its own kind of Mac (the Apple silicon one cannot be started here).
+      - name: Check the Mac app's signature is intact
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/InSys Suite.app"
+          codesign --verify --deep --strict --verbose=2 "dist/mac/InSys Suite.app"
+          file "dist/mac-arm64/InSys Suite.app/Contents/Resources/reader/runtime/bin/java" | grep -q arm64
+          file "dist/mac/InSys Suite.app/Contents/Resources/reader/runtime/bin/java" | grep -q x86_64
+          codesign --verify --strict "dist/mac-arm64/InSys Suite.app/Contents/Resources/reader/runtime/bin/java"
+          test -f "dist/mac-arm64/InSys Suite.app/Contents/Resources/reader/lib/mpxj.jar"
+          test -f "dist/mac-arm64/InSys Suite.app/Contents/Resources/icons/video.png"
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: InSys-Suite-${{ matrix.name }}
+          path: |
+            insys/suite/dist/*.dmg
+            insys/suite/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      # From here on the steps run after the upload, so that the installer can
+      # still be downloaded and tried when one of them finds a problem.
+      - name: Test the suite from source on ${{ matrix.name }}
+        run: npm test
+
+      - name: Test the packed suite on ${{ matrix.name }}
+        run: npm test
+        env:
+          INSYS_SUITE_EXE: ${{ github.workspace }}/insys/suite/${{ matrix.packaged }}
+
+      # Each app's own desktop tests, with the suite's program standing in for
+      # the app's: the app must behave in the suite as it does installed alone.
+      - name: Test every app inside the packed suite on ${{ matrix.name }}
+        run: node scripts/test-apps.mjs --exe "${{ matrix.packaged }}"
+        env:
+          PYTHON: python
+
+      # Runs the Setup program as a person's computer would (without its
+      # questions), and checks what it leaves: the program, a Start menu
+      # shortcut for each app with the app's own icon, and the file types.
+      - name: Install the suite on Windows and check what was installed
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-install.ps1
+
+      - name: Test the installed suite
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:INSYS_SUITE_EXE = $env:INSYS_SUITE_INSTALLED
+          npm test
+
+      - name: Uninstall the suite and check nothing is left
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-install.ps1 -Remove
