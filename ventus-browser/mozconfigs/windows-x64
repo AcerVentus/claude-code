@@ -1,0 +1,6 @@
+# Windows, 64-bit Intel/AMD. Cross-compiled on Linux, as Mozilla's own Windows builds are.
+ac_add_options --target=x86_64-pc-windows-msvc
+
+# Background services that belong to Firefox's updater and default-browser prompts.
+ac_add_options --disable-maintenance-service
+ac_add_options --disable-default-browser-agent

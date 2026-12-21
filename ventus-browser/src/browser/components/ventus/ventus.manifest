@@ -1,0 +1,5 @@
+# Hooks Ventus into each browser window. BrowserUtils.callModulesFromCategory imports the
+# module on the left and calls the function on the right with the window.
+category browser-window-before-initial-xul-layout chrome://ventus/content/VentusGlue.sys.mjs VentusGlue.beforeLayout
+category browser-window-delayed-startup chrome://ventus/content/VentusGlue.sys.mjs VentusGlue.delayedStartup
+category browser-window-unload-begin chrome://ventus/content/VentusGlue.sys.mjs VentusGlue.unload
