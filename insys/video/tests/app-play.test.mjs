@@ -28,13 +28,18 @@ async function listen(seconds) {
   await s.state(() => {
     const { engine } = window.insysApp;
     window.heardLog = [];
-    engine.on('heard', (m) => window.heardLog.push([m.at, m.peak, Number(document.getElementById('timelineCanvas').dataset.frame), m.starved ? 1 : 0]));
+    // [samples the report counts, its peak, the frame on screen, starved, samples heard by now, the window's clock]
+    // A report can be kept waiting; what has been heard by now is read from the loudspeaker's own clock.
+    engine.on('heard', (m) => window.heardLog.push([m.at, m.peak, Number(document.getElementById('timelineCanvas').dataset.frame), m.starved ? 1 : 0, engine.heardNow(), performance.now()]));
     // For telling a slow moment of the app from one of the computer: when each frame arrived, how long
     // the engine drew it and how long it was on its way, and every moment the window itself stood still.
     const viewer = window.insysApp.players.timeline, show = viewer.show.bind(viewer), asked = new Map();
     window.frameLog = []; window.stallLog = [];
     viewer.show = (...args) => { const done = show(...args); asked.set(viewer.token, performance.now()); return done; };
-    engine.on('frame', (m) => { if (m.view === 'timeline') { const now = performance.now(); window.frameLog.push([Math.round(now), m.frame, Math.round(m.ms), Math.round(now - (asked.get(m.token) ?? now))]); } });
+    engine.on('frame', (m) => { if (m.view === 'timeline') { const now = performance.now(); window.frameLog.push([Math.round(now), m.frame, Math.round(m.ms), Math.round(now - (asked.get(m.token) ?? now)), viewer.playing ? 1 : 0]); } });
+    window.headLog = [];
+    const look = () => { if (viewer.playing) { const at = engine.position(); if (at != null) window.headLog.push([viewer.frame, at]); } requestAnimationFrame(look); };
+    requestAnimationFrame(look);
     let beat = performance.now();
     setInterval(() => { const now = performance.now(); if (now - beat > 60) window.stallLog.push([Math.round(beat), Math.round(now - beat)]); beat = now; }, 10);
   });
@@ -46,17 +51,19 @@ async function listen(seconds) {
   }, Math.round(seconds * 48000), { timeout: 30000 }).catch(() => {});
   const took = Date.now() - began;
   const clock = await s.state(() => { const c = window.insysApp.engine.clock; return c ? { alive: c.alive, timer: c.timer, latency: c.latency } : null; });
-  // the playhead and what had been heard at that same moment, read together
-  const player = await s.state(() => { const p = window.insysApp.players.timeline, log = window.heardLog; return { frame: p.frame, playing: p.playing, drawn: p.drawn, skipped: p.skipped, lag: p.lag, heard: log.length ? log[log.length - 1][0] : 0 }; });
+  const player = await s.state(() => { const p = window.insysApp.players.timeline; return { frame: p.frame, playing: p.playing, drawn: p.drawn, skipped: p.skipped, lag: p.lag }; });
   await s.page.click('#timelinePlay');
-  return { clock, player, took, log: await s.state(() => window.heardLog), frames: await s.state(() => window.frameLog), stalls: await s.state(() => window.stallLog) };
+  return { clock, player, took, log: await s.state(() => window.heardLog), frames: await s.state(() => window.frameLog), stalls: await s.state(() => window.stallLog), heads: await s.state(() => window.headLog) };
 }
+
+/** The middle one of a list of numbers. */
+const usual = (list) => [...list].sort((a, b) => a - b)[list.length >> 1] || 0;
 
 /**
  * What listen() noted, held against the film: its beeps are heard at their level and nothing between
  * them, and the frame on screen is the frame of the sound being heard. `level` is the listening level.
  */
-function inStep(t, { clock, player, log, frames, stalls }, level = 1) {
+function inStep(t, { clock, player, log, frames, stalls, heads }, level = 1, { standingStill = 0 } = {}) {
   const heard = log.length ? log[log.length - 1][0] : 0;
   assert.ok(heard >= 2.4 * 48000, `2.4 s of the film is heard within 30 s (${(heard / 48000).toFixed(2)} s was)`);
   assert.ok(log.length > 100, `the loudspeaker reported ${log.length} times`);
@@ -67,27 +74,49 @@ function inStep(t, { clock, player, log, frames, stalls }, level = 1) {
   const beeps = [peakIn(0, 4800), peakIn(48000, 52800), peakIn(96000, 100800)], gaps = [peakIn(9600, 43200), peakIn(57600, 91200)];
   assert.ok(beeps.every((v) => v > 0.4 * level && v < 0.6 * level), `each beep reaches the loudspeaker at its level (peaks ${beeps.map((v) => v.toFixed(2))}, expected about ${0.5 * level})`);
   assert.ok(gaps.every((v) => v < 0.02), `and silence between them (peaks ${gaps.map((v) => v.toFixed(3))})`);
-  // The frame on screen belongs to the sound being heard. Two things are told apart. A standing gap
-  // between the two is a fault whatever the computer, so the mean must be small (GitHub's Mac showed
-  // 13 frames before Play waited for the loudspeaker, and 2 before frames were asked for ahead).
-  // How far single frames stray is a matter of speed: a computer that takes four frames' time to
-  // draw one shows each for that long, so the allowance grows with the time a frame took to arrive
-  // here, and is tight on a fast computer.
-  const late = log.filter((m) => m[0] > 24000 && !m[3] && Number.isFinite(m[2])).map((m) => (m[0] - clock.latency) / 1600 - m[2]);
+  // The frame on screen belongs to the sound being heard. Three things are told apart.
+  // A standing gap between the two is a fault whatever the computer, so the mean must be small:
+  // a frame, and a quarter of the time a frame takes to arrive (GitHub's Mac showed 13 frames before
+  // Play waited for the loudspeaker, and 2 before frames were asked for ahead). How far single frames stray is a matter of speed: a computer that takes four
+  // frames' time to draw one shows each for that long, so the allowance grows with the time a frame
+  // usually took to arrive here, and is tight on a fast computer. And a computer that stands still
+  // (the same Mac: the window for up to 0.9 s at a time, the engine 0.6 s on one frame) shows nothing
+  // new meanwhile, whatever the app does: those moments and the 150 ms after them are
+  // left out, and what is asked is that the picture is back in step after that.
+  // Standing still is told from being slow: it is a wait of a tenth of a second or more that is
+  // also three times what a frame usually takes on this computer.
+  const drewUsually = usual(frames.map((f) => f[2]));
+  const long = standingStill || Math.max(100, 3 * player.lag);   // (a test that makes the window stand still says for how long)
+  const still = [
+    ...stalls.filter(([, ms]) => ms > long).map(([from, ms]) => [from, from + ms, `the window stood still for ${ms} ms`]),
+    ...frames.filter((f) => f[2] > long && f[2] > 3 * drewUsually).map((f) => [f[0] - f[2], f[0], `frame ${f[1]} took ${f[2]} ms to draw`]),
+  ];
+  const disturbed = (at) => still.some(([from, to]) => at >= from && at <= to + 150);
+  const measured = log.filter((m) => m[0] > 24000 && !m[3] && Number.isFinite(m[2]));
+  const calm = measured.filter((m) => !disturbed(m[5]));
+  const late = calm.map((m) => (m[4] - clock.latency) / 1600 - m[2]);
   const sizes = late.map(Math.abs).sort((a, b) => a - b);
   const mean = late.reduce((a, b) => a + b, 0) / late.length, most = sizes[Math.floor(sizes.length * 0.9)], worst = sizes[sizes.length - 1];
-  const slow = player.lag / (1000 / 30);   // how many frames' time a frame took to reach the screen
-  t.diagnostic(`picture against sound: mean ${mean.toFixed(2)} frames, nine in ten within ${most.toFixed(1)}, worst ${worst.toFixed(1)}; a frame took ${Math.round(player.lag)} ms to reach the screen`);
-  // where the time went, when a picture was long in coming (times in ms on the window's clock)
-  const waits = frames.map((f, i) => ({ at: f[0], frame: f[1], drew: f[2], onItsWay: f[3], since: i ? f[0] - frames[i - 1][0] : 0 })).filter((f) => f.since > 80 || f.onItsWay > 80);
-  if (waits.length) t.diagnostic(`pictures long in coming: ${waits.slice(0, 12).map((f) => `frame ${f.frame} at ${f.at} came ${f.since} ms after the one before (drawn in ${f.drew} ms, ${f.onItsWay} ms from asking to arriving)`).join('; ')}`);
-  if (stalls.length) t.diagnostic(`the window itself stood still: ${stalls.slice(0, 12).map((x) => `${x[1]} ms from ${x[0]}`).join('; ')}`);
-  assert.ok(late.length > 50, `picture and sound were compared ${late.length} times`);
-  assert.ok(slow >= 0 && slow < 15, `a frame reaches the screen in ${Math.round(player.lag)} ms`);
-  assert.ok(Math.abs(mean) <= 1.5, `picture and sound are ${mean.toFixed(2)} frames apart on average`);
+  const slow = player.lag / (1000 / 30);   // how many frames' time a frame usually took to reach the screen
+  // the pace of this computer, for reading a failure: [usual, nine in ten, longest] in ms
+  const pace = (list) => { const v = [...list].sort((a, b) => a - b); return v.length ? `${v[v.length >> 1]}, ${v[Math.floor(v.length * 0.9)]}, ${v[v.length - 1]}` : 'none'; };
+  const playing = frames.filter((f) => f[4]);
+  t.diagnostic(`pace: a frame was drawn in [${pace(playing.map((f) => f[2]))}] ms and reached the screen in [${pace(playing.map((f) => f[3]))}] ms; the window stood still (over 60 ms) ${stalls.length} times, ${stalls.reduce((a, x) => a + x[1], 0)} ms in all, longest ${Math.max(0, ...stalls.map((x) => x[1]))} ms`);
+  if (still.length) t.diagnostic(`this computer stood still ${still.length} times while playing (${still.slice(0, 8).map((x) => x[2]).join('; ')}); ${measured.length - calm.length} of ${measured.length} comparisons were left out`);
+  // The playhead stands where the sound is (and not at the frame being fetched ahead): looked at on
+  // every screen refresh while playing, the sound is usually less than a frame and a half past it
+  // (more on a computer so slow that moving the playhead itself takes a frame's time).
+  const ahead = usual(heads.map(([frame, at]) => at / 1600 - frame));
+  assert.ok(heads.length > 30 && ahead > -0.5 && ahead < 1.5 + player.lag / (1000 / 30), `the sound is usually ${ahead.toFixed(2)} frames past the playhead (looked at ${heads.length} times)`);
+  assert.ok(Number.isFinite(slow) && slow >= 0 && slow < 15, `a frame usually reaches the screen in ${Math.round(player.lag)} ms`);
+  if (calm.length < measured.length / 3 || calm.length < 30) {
+    t.diagnostic(`this computer stood still for most of the film (${calm.length} of ${measured.length} comparisons left), so picture against sound was not judged`);
+    return;
+  }
+  t.diagnostic(`picture against sound: mean ${mean.toFixed(2)} frames, nine in ten within ${most.toFixed(1)}, worst ${worst.toFixed(1)}; a frame usually took ${Math.round(player.lag)} ms to reach the screen and ${Math.round(drewUsually)} ms to draw`);
+  assert.ok(Math.abs(mean) <= 1 + slow / 4, `picture and sound are ${mean.toFixed(2)} frames apart on average (a frame takes ${slow.toFixed(1)} frames' time to arrive)`);
   assert.ok(most <= 1.5 + slow, `nine times in ten picture and sound are within ${most.toFixed(1)} frames (a frame takes ${slow.toFixed(1)} frames' time to arrive)`);
   assert.ok(worst <= 5 + 2 * slow, `picture and sound are ${worst.toFixed(1)} frames apart at worst (a frame takes ${slow.toFixed(1)} frames' time to arrive)`);
-  assert.ok(Math.abs(player.frame - (player.heard - clock.latency) / 1600) < 4, `when ${(player.heard / 48000).toFixed(2)} s had been heard the playhead was at frame ${player.frame}`);
 }
 
 test('while playing, the sound is the clock and the picture keeps to it', { skip }, async (t) => {
@@ -140,6 +169,56 @@ test('a computer that is slow to draw: frames are asked for ahead of the sound, 
   // the picture is in step all the same, and the playhead stood where the sound was (not at the frames being fetched)
   inStep(t, got);
   assert.ok(got.player.lag >= 150, `the viewer measured how long a frame takes to arrive (${Math.round(got.player.lag)} ms)`);
+  assert.deepEqual(s.problems, []);
+  await s.quit(); s = null;
+});
+
+test('a window that stands still now and then: the picture never steps back, and is in step again right after', { skip }, async (t) => {
+  await open();
+  await timeline();
+  // GitHub's Mac stood still for a tenth of a second to nearly a second at a time while the sound
+  // played on. The same is made to happen here: every 0.6 s the window does nothing for 150 ms.
+  await s.state(() => { setInterval(() => { const from = performance.now(); while (performance.now() - from < 150) { /* standing still */ } }, 600); });
+  const got = await listen(2.4);
+  if (!got.clock || !got.clock.alive) { t.diagnostic('this computer has no sound output; nothing to hold the picture against'); return; }
+  assert.equal(got.clock.timer, false, 'the sound stayed the clock');
+  assert.ok(got.stalls.length >= 3, `the window stood still ${got.stalls.length} times`);
+  // Playing forwards, the pictures come in order. (When single long waits set how far ahead frames
+  // were fetched, the picture jumped half a second ahead after a stall and then walked back.)
+  const shown = got.frames.filter((f) => f[4]).map((f) => f[1]);   // while playing (stopping draws the playhead's own frame)
+  const back = shown.filter((f, i) => i && f < shown[i - 1]);
+  assert.deepEqual(back, [], `no picture is older than the one before it (${shown.join(' ')})`);
+  // and a stall does not teach the viewer to fetch far ahead: what it takes for the usual time a
+  // frame needs to reach the screen is the usual time, not one pulled up by the long waits
+  const onItsWay = usual(got.frames.filter((f) => f[4]).map((f) => f[3]));
+  assert.ok(got.player.lag <= 2 * onItsWay + 30, `the viewer reckons with ${Math.round(got.player.lag)} ms for a frame to reach the screen; it usually took ${onItsWay} ms`);
+  inStep(t, got, 1, { standingStill: 100 });
+  assert.deepEqual(s.problems, []);
+  await s.quit(); s = null;
+});
+
+test('the sound clock goes on while the window stands still', { skip }, async (t) => {
+  await open();
+  await timeline();
+  await s.run('go-start');
+  await s.page.click('#timelinePlay');
+  await s.page.waitForFunction(() => { const c = window.insysApp.engine.clock; return c && (c.timer || (c.alive && window.insysApp.engine.position() > 14400)); }, null, { timeout: 30000 });
+  // The window does nothing for 200 ms, so no report from the loudspeaker can reach it, and the
+  // clock is read before and straight after. The sound played on, so the clock is 200 ms further.
+  // (It used to run on for 40 ms at most after a report, and then set the film back by the rest.)
+  const got = await s.state(() => {
+    const { engine } = window.insysApp;
+    if (engine.clock.timer) return null;
+    const loudspeaker = engine.sound.context, before = engine.position(), heard = loudspeaker.currentTime, from = performance.now();
+    while (performance.now() - from < 200) { /* standing still */ }
+    // `since`: how long before the first reading the last report had come (the clock runs on a quarter of a second at most)
+    return { went: engine.position() - before, played: Math.round((loudspeaker.currentTime - heard) * 48000), since: Math.round(Math.max(0, heard - engine.clock.heardTime) * 48000), starved: engine.clock.starved };
+  });
+  await s.page.click('#timelinePlay');
+  if (got == null) { t.diagnostic('this computer has no sound output; a timer is the clock'); await s.quit(); s = null; return; }
+  t.diagnostic(`while the window stood still for 200 ms the loudspeaker played ${(got.played / 48).toFixed(0)} ms and the sound clock went on by ${(got.went / 48).toFixed(0)} ms`);
+  if (got.starved || got.played < 4800) t.diagnostic('the sound itself stopped for a moment on this computer, so there was nothing for the clock to follow');
+  else assert.ok(Math.abs(got.went - (Math.min(got.since + got.played, 12000) - Math.min(got.since, 12000))) <= 480, `the loudspeaker played ${(got.played / 48).toFixed(0)} ms and the sound clock went on by ${(got.went / 48).toFixed(0)} ms`);
   assert.deepEqual(s.problems, []);
   await s.quit(); s = null;
 });

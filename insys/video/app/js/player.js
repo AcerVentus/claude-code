@@ -5,6 +5,18 @@ import { secondsToFrame, frameToSample, fpsOf, SAMPLE_RATE } from './core/time.j
 import { timelineEnd } from './core/model.js';
 
 const LEAD_LIMIT = 0.5;    // seconds: the furthest ahead of the sound a frame is asked for while playing
+/**
+ * Add a time to the last few kept in `list` (nine at most) and give the usual one: their average
+ * with the two longest and the two shortest left out (the middle one while there are fewer than seven).
+ */
+function usual(list, ms) {
+  list.push(ms);
+  if (list.length > 9) list.shift();
+  const sorted = [...list].sort((a, b) => a - b);
+  if (sorted.length < 7) return sorted[sorted.length >> 1];
+  const middle = sorted.slice(2, -2);
+  return middle.reduce((a, b) => a + b, 0) / middle.length;
+}
 const players = new Set();
 
 export class Player {
@@ -22,8 +34,9 @@ export class Player {
     this.shown = 0;          // token of the frame on screen
     this.asked = 0; this.drawn = 0; this.skipped = 0; this.lastMs = 0;
     this.sentAt = new Map(); // token -> when it was asked for, until it or a newer one arrives
-    this.lag = null;         // while playing: how long a frame takes from being asked for to being on screen (ms, smoothed)
-    this.gap = null;         // while playing: the time from one frame reaching the screen to the next (ms, smoothed)
+    this.lag = null;         // while playing: how long a frame usually takes from being asked for to being on screen (ms)
+    this.gap = null;         // while playing: the usual time from one frame reaching the screen to the next (ms)
+    this.took = []; this.gaps = [];   // the last few of each, from which the usual one is taken
     this.arrivedAt = 0;
     this.quality = 1;        // 1: as large as the viewer shows it; 0.5 and 0.25 draw fewer pixels while playing
     this.waiters = [];
@@ -66,9 +79,12 @@ export class Player {
     this.drawn++;
     this.lastMs = m.ms;
     if (this.playing && sent != null) {
-      const now = performance.now(), took = now - sent, since = now - this.arrivedAt;
-      this.lag = this.lag == null ? took : this.lag + (took - this.lag) * 0.25;
-      if (this.arrivedAt && since < 1000) this.gap = this.gap == null ? since : this.gap + (since - this.gap) * 0.25;
+      // The usual time leaves the longest of the last nine out. A computer that stands still for half
+      // a second now and then must not make the viewer fetch pictures half a second ahead: the stall
+      // is over when the next frame is asked for, and that frame would come far too early.
+      const now = performance.now();
+      this.lag = usual(this.took, now - sent);
+      if (this.arrivedAt) this.gap = usual(this.gaps, now - this.arrivedAt);
       this.arrivedAt = now;
     }
     if (this.canvas.width !== m.width || this.canvas.height !== m.height) { this.canvas.width = m.width; this.canvas.height = m.height; }
@@ -79,7 +95,7 @@ export class Player {
   /** While playing: how far ahead of the sound to ask for a frame, in seconds. */
   lead() {
     const frameMs = 1000 / fpsOf(this.fps);
-    const onScreen = Math.max(frameMs, this.gap ?? frameMs);   // a frame is shown for at least its own length
+    const onScreen = Math.min(4 * frameMs, Math.max(frameMs, this.gap ?? frameMs));   // a frame is shown for at least its own length
     return Math.min(LEAD_LIMIT, ((this.lag ?? this.lastMs ?? 0) + 8 + onScreen / 2) / 1000);
   }
 
@@ -136,9 +152,10 @@ export class Player {
       }
       if (this.rate < 0 && frame <= 0) { this.pause(); this.frame = 0; if (this.onFrame) this.onFrame(0); this.show(); return; }
       if (this.rate > 0) due = Math.max(frame, Math.min(due, stop - 1));
-      // the playhead stands where the sound is; the picture asked for is the one due when it arrives
+      // the playhead stands where the sound is; the picture asked for is the one due when it arrives,
+      // and playing forwards never asks for a picture before one already asked for
       if (frame !== this.frame) { this.frame = frame; if (this.onFrame) this.onFrame(frame); }
-      if (due !== this.sought) { this.sought = due; this.show(due); }
+      if (this.rate > 0 ? due > this.sought : due !== this.sought) { this.sought = due; this.show(due); }
     };
     this.raf = requestAnimationFrame(tick);
     this.sought = this.frame;

@@ -6,6 +6,7 @@ import { SAMPLE_RATE } from '../core/time.js';
 // How long Play waits for the loudspeaker, in milliseconds: to be set up, to start running, and to say
 // that it is playing. Past these the film plays without sound, timed by a plain timer.
 const SETUP_LIMIT = 4000, RESUME_LIMIT = 2500, HEARD_LIMIT = 1500;
+const CARRY_LIMIT = 0.25;   // seconds the clock runs on from the loudspeaker's last report before it waits for the next
 
 export class Engine {
   constructor() {
@@ -69,7 +70,7 @@ export class Engine {
         node.port.onmessage = (e) => {
           const m = e.data;
           if (m.type !== 'heard' || m.run !== this.run || !this.clock || this.clock.timer) return;
-          this.clock.heard = m.at; this.clock.heardAt = performance.now(); this.clock.starved = m.starved; this.clock.alive = true;
+          this.clock.heard = m.at; this.clock.heardTime = m.time; this.clock.starved = m.starved; this.clock.alive = true;
           this.#emit('heard', m);
         };
         this.sound = { context, node };
@@ -89,7 +90,7 @@ export class Engine {
    */
   async play(sample, view = 'timeline') {
     const run = ++this.run;
-    const clock = this.clock = { start: sample, heard: sample, heardAt: 0, startedAt: performance.now(), readyAt: 0, starved: true, alive: false, timer: false, latency: 0 };
+    const clock = this.clock = { start: sample, heard: sample, heardTime: 0, startedAt: performance.now(), readyAt: 0, starved: true, alive: false, timer: false, latency: 0 };
     const wait = (ms) => new Promise((r) => setTimeout(r, ms, null));
     const byTimer = () => { if (run === this.run && !clock.timer) { clock.timer = true; clock.startedAt = performance.now(); } };
     try {
@@ -114,6 +115,17 @@ export class Engine {
   }
   setVolume(value) { this.volume = value; if (this.sound) this.sound.node.port.postMessage({ type: 'volume', value }); }
   /**
+   * How many samples have gone to the loudspeaker by now. The loudspeaker's last report says how
+   * many had gone at a time on its own clock; that clock is read again here, so a report that was
+   * kept waiting (the window stood still for a moment) does not set the film back.
+   */
+  heardNow() {
+    const c = this.clock;
+    if (!c || !c.alive || !this.sound) return c ? c.start : 0;
+    const since = c.starved ? 0 : Math.min(CARRY_LIMIT, Math.max(0, this.sound.context.currentTime - c.heardTime));
+    return c.heard + Math.round(since * SAMPLE_RATE);
+  }
+  /**
    * Where playback is now, as a sample of the timeline: the last sample heard, carried forward by
    * the time since. Before the loudspeaker is ready it is the place playing starts from. On a
    * computer with no sound output a plain timer stands in.
@@ -129,7 +141,6 @@ export class Engine {
       if (now - c.readyAt > HEARD_LIMIT) { c.timer = true; c.startedAt = now; this.send('soundStop'); if (this.sound) this.sound.node.port.postMessage({ type: 'stop' }); }
       return c.start;
     }
-    const carried = c.starved ? 0 : Math.min(40, now - c.heardAt);
-    return Math.max(c.start, c.heard + Math.round((carried / 1000) * SAMPLE_RATE) - c.latency);
+    return Math.max(c.start, this.heardNow() - c.latency);
   }
 }

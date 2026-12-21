@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 let Player = null;
 const posted = [];
 globalThis.currentTime = 0;
+globalThis.sampleRate = 48000;
 globalThis.AudioWorkletProcessor = class { constructor() { this.port = { onmessage: null, postMessage: (m) => posted.push(m) }; } };
 globalThis.registerProcessor = (_name, cls) => { Player = cls; };
 await import('../app/js/engine/sound-worklet.js');

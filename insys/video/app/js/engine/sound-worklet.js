@@ -46,7 +46,8 @@ class Player extends AudioWorkletProcessor {
       this.at += done;
       // tell the window (for the clock and the meter) and the engine (so it knows how far ahead it is)
       if (++this.quanta % 2 === 0 || done < n) {
-        this.port.postMessage({ type: 'heard', run: this.run, at: this.at, time: currentTime, starved: done < n, peak });
+        // `at` counts to the end of this block, so the time given is the end of this block too
+        this.port.postMessage({ type: 'heard', run: this.run, at: this.at, time: currentTime + n / sampleRate, starved: done < n, peak });
         if (this.engine) this.engine.postMessage({ type: 'heard', run: this.run, at: this.at });
       }
     }
