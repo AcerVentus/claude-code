@@ -1,6 +1,6 @@
 # InSys PDF Editor
 
-Version 1.5. A PDF viewer and editor for Mac and Windows, part of the InSys
+Version 1.6. A PDF viewer and editor for Mac and Windows, part of the InSys
 suite. It runs entirely on your own computer: files are never uploaded, and the
 app makes no network requests.
 
@@ -63,7 +63,8 @@ file for each range.
 a certificate (a `.p12` or `.pfx` digital ID) so that others can check the file
 has not been changed since; the app can also create a digital ID for you.
 
-**Tools.** Compress (four strengths), set or remove a password (AES-256),
+**Tools.** Compress (four levels or your own settings, with the expected size
+shown before you decide), set or remove a password (AES-256),
 watermark, page numbers, flatten forms, make edits permanent, export pages as
 pictures, export text, document properties.
 
@@ -161,6 +162,37 @@ Rules that follow from this:
 which is how most of the tests drive it. Opening and saving then go through
 the browser's file picker and downloads.
 
+## How Compress works
+
+Tools > Compress offers four levels (Light, Balanced, Strong, Maximum) and the
+settings behind them, which can be set by hand:
+
+- **Picture quality**, 10 to 95 percent, in steps of one.
+- **Picture resolution** in dots per inch, from 600 down to 50, or "keep every
+  picture at its size". The app reads each page's drawing instructions
+  (`app/js/placement.js`) to learn how large every picture is shown, and keeps
+  as many pixels as that size needs at the chosen resolution. A picture shown
+  one inch wide at 150 dots per inch keeps 150 pixels across; the same picture
+  filling the page keeps about 1240. Used in several places, the largest
+  counts. Where the size cannot be read with certainty (a picture used only by
+  a pattern or an annotation, or instructions the reader does not trust), the
+  picture is taken to fill a whole page, which never asks for too few pixels.
+- **Turn colour pictures grey.**
+- **Turn every page into a picture** (what Maximum does), at the chosen
+  resolution and quality.
+
+Light is 82 percent at 220 dots per inch, Balanced 62 percent at 150, Strong
+42 percent at 96, Maximum pages as pictures at 50 percent and 110.
+
+**Expected size.** As soon as the dialog opens, and again after every change,
+the app does the compression itself in the background and shows the size the
+saved file will have, with what you added and any password included. While it
+works, it shows a running guess ("about 3.2 MB") from the pictures done so
+far. The number shown at the end is not an estimate: it is the size of the
+document that Compress then hands you, so pressing Compress is instant. Sizes
+already worked out are remembered while the dialog is open. Nothing is
+changed until Compress is pressed, and Undo takes it back.
+
 ## Tests
 
 ```
@@ -183,8 +215,13 @@ profile, twice, to go on editing what the first session saved.
 `tests/reopen.test.mjs` does the same for every kind of item in fresh copies
 of the app: ten rounds of open, change and save, page operations, passwords,
 redaction, a computer without the font, and files another program rewrote.
+`tests/compress.test.mjs` checks that the expected size shown in the Compress
+dialog is the size of the file that is then saved (plain, with added items,
+with a password, as page pictures), that every setting moves it the right way,
+and, with pypdf, that pictures keep the pixels their size on the page calls
+for.
 
-## Known limits in 1.5
+## Known limits in 1.6
 
 - **Files saved by version 1.4.1 or earlier** have their edits as part of the
   page; those cannot be picked up again. Everything saved from 1.5 on can.
@@ -229,7 +266,13 @@ redaction, a computer without the font, and files another program rewrote.
 - A file cannot be both password-protected and certificate-signed.
 - Files that forbid changes (owner restrictions) open read-only.
 - Compression shrinks pictures. Files that are mostly text will not get much
-  smaller, and a few unusual picture formats are left as they are.
+  smaller, and a few unusual picture formats are left as they are (CMYK
+  pictures, 1-bit and 16-bit pictures, JPEG 2000).
+- Compress does not shrink a picture you added since the file was last opened;
+  the expected size shows that honestly. Save, open the file again, then
+  compress.
+- A picture that Compress made smaller stays that size if it is enlarged on
+  the page later.
 - No OCR: scanned pages stay pictures.
 - A file whose password was removed with version 1.4.1 or earlier still holds
   a leftover record of that protection. Opening and saving it once with 1.5

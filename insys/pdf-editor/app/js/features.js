@@ -4,7 +4,7 @@ import { h, toast, busy, dialog, formDialog, confirmBox, alertBox } from './ui.j
 import { native, pickFiles, saveFile, saveMany } from './platform.js';
 import { openPdf, renderPage, canvasBytes } from './pdfjs.js';
 import * as ops from './pdfops.js';
-import { LEVELS, compressImages, rasterisePages } from './compress.js';
+import { LEVELS, DPI_STEPS, Compressor, settingsOf, keyOf, levelOf } from './compress.js';
 import { readDigitalId, createDigitalId, signPdf } from './sign.js';
 import { newId } from './overlay.js';
 
@@ -186,30 +186,140 @@ export function installFeatures(app, { overlay, viewer, structural, buildOutput,
   A.compress = async () => {
     const d = app.doc;
     if (d.locked) { lockedNotice(); return; }
-    const v = await formDialog({
-      title: 'Compress this PDF',
-      fields: [
-        { type: 'info', text: `The document is ${mb(d.bytes.length)} now. Most of the saving comes from making pictures smaller, so documents that are mostly text shrink less.` },
-        { name: 'level', type: 'radio', value: 'balanced', options: Object.entries(LEVELS).map(([value, l]) => ({ value, label: l.label, desc: l.desc })) },
-      ],
-      okLabel: 'Compress',
+    overlay.finishEdit();
+    const base = await app.baseBytes();
+    // One job for the whole dialog: what is worked out to show the expected size is the very
+    // document the user gets when they press Compress.
+    const job = new Compressor(base, d.password);
+    const sizes = new Map(); // settings -> size of the file as it would be saved
+    let now = null;          // size of the file if it were saved as it is
+    const info = h('p', {}, 'Working out the size of the document…');
+    const nowReady = (async () => {
+      try { now = !d.dirty && d.savedBytes ? d.savedBytes.length : (await buildOutput({ quiet: true })).length; } catch (err) { console.error(err); now = base.length; }
+      info.textContent = `The document is ${mb(now)} now. Most of the saving comes from making pictures smaller, so documents that are mostly text shrink less.`;
+      return now;
+    })();
+    /** What the saved file would weigh with this result in place of the document. */
+    const savedSize = async (res) => {
+      await nowReady;
+      if (res.bytes.length >= res.before * 0.98) return now; // nothing would be changed
+      return (await buildOutput({ from: res.bytes, quiet: true })).length;
+    };
+
+    // ---- the choices
+    const levels = { ...LEVELS, custom: { label: 'Custom', desc: 'Your own settings, below.' } };
+    const radios = Object.entries(levels).map(([value, l]) => h('label', { class: 'radio' },
+      h('input', { type: 'radio', name: 'level', value, checked: value === 'balanced' }),
+      h('span', {}, h('b', {}, l.label), h('small', {}, l.desc))));
+    const quality = h('input', { type: 'range', name: 'quality', min: 10, max: 95, step: 1, 'aria-label': 'Picture quality' });
+    const qualityOut = h('output', {}, '');
+    const hint = { 300: 'for printing', 150: 'for screens and email', 72: 'smallest' };
+    const keepSize = h('option', { value: '0' }, 'Keep every picture at its size');
+    const dpi = h('select', { name: 'dpi', 'aria-label': 'Picture resolution' }, keepSize,
+      DPI_STEPS.map((v) => h('option', { value: String(v) }, `${v} dots per inch${hint[v] ? ` (${hint[v]})` : ''}`)));
+    const grey = h('input', { type: 'checkbox', name: 'grey' });
+    const pages = h('input', { type: 'checkbox', name: 'pages' });
+    const tune = h('div', { class: 'tune' },
+      h('span', { class: 'name' }, 'Picture quality'), quality, qualityOut,
+      h('span', { class: 'name' }, 'Picture resolution'), dpi,
+      h('label', { class: 'tick' }, grey, h('span', {}, 'Turn colour pictures grey')),
+      h('label', { class: 'tick' }, pages, h('span', {}, 'Turn every page into a picture', h('small', {}, 'Smallest for scans. Text can then no longer be selected or searched, and forms and links stop working.'))));
+    const big = h('b', {}, 'Working it out…');
+    const note = h('small', {}, '');
+    const est = h('div', { class: 'estimate', role: 'status', dataset: { state: 'working' } }, h('span', {}, 'Expected size'), big, note);
+
+    const read = () => settingsOf({ quality: Number(quality.value) / 100, dpi: Number(dpi.value), grey: grey.checked, pages: pages.checked });
+    const put = (v) => {
+      const s2 = settingsOf(v);
+      quality.value = String(Math.round(s2.quality * 100));
+      dpi.value = String(s2.dpi);
+      grey.checked = s2.grey;
+      pages.checked = s2.pages;
+    };
+    const tidy = () => {
+      // a page that becomes a picture has no size of its own to keep
+      keepSize.disabled = keepSize.hidden = pages.checked;
+      if (pages.checked && dpi.value === '0') dpi.value = '110';
+      qualityOut.textContent = `${quality.value}%`;
+    };
+
+    // ---- the expected size, worked out again whenever a choice changes
+    let turn = 0, timer = null;
+    const show = (state, main, small, bytes = null) => {
+      est.dataset.state = state;
+      if (bytes == null) delete est.dataset.bytes; else est.dataset.bytes = String(bytes);
+      big.textContent = main;
+      note.textContent = small;
+    };
+    const showDone = (size) => {
+      if (size >= now) show('same', mb(now), 'No smaller than now. This setting would change nothing.', now);
+      else show('done', mb(size), `${Math.min(99, Math.max(1, Math.round((1 - size / now) * 100)))}% smaller than now`, size);
+    };
+    const estimate = () => {
+      const mine = ++turn;
+      const s2 = read();
+      const key = keyOf(s2);
+      clearTimeout(timer);
+      if (sizes.has(key)) { showDone(sizes.get(key)); return; }
+      show('working', 'Working it out…', '');
+      timer = setTimeout(async () => {
+        try {
+          const res = await job.result(s2, {
+            alive: () => mine === turn,
+            onProgress: (p) => {
+              if (mine !== turn || !Number.isFinite(p.expected)) return;
+              const guess = Math.max(1024, p.expected + (now == null ? 0 : now - base.length));
+              show('working', `about ${mb(guess)}`, `Working it out… ${p.done} of ${p.total} ${s2.pages ? 'pages' : 'pictures'}`);
+            },
+          });
+          if (!res) return;
+          const size = await savedSize(res);
+          sizes.set(key, size);
+          if (mine === turn) showDone(size);
+        } catch (err) {
+          if (mine !== turn) return; // given up on: the dialog was closed, or the choice changed
+          console.error(err);
+          show('failed', 'Could not be worked out', 'Compress can still be tried.');
+        }
+      }, 350);
+    };
+    const body = h('div', { class: 'compress' }, info, h('div', { class: 'levels' }, radios), tune, est);
+    body.addEventListener('input', (e) => {
+      if (e.target.name === 'level') { if (e.target.value !== 'custom') put(LEVELS[e.target.value]); } else {
+        tidy();
+        const name = levelOf(read());
+        for (const r of radios) { const input = r.querySelector('input'); input.checked = input.value === name; }
+      }
+      tidy();
+      estimate();
     });
-    if (!v) return;
-    let before = 0, after = 0, shrunk = false;
-    const ok = await structural('Compressing…', async (bytes, pw, progress) => {
-      before = bytes.length;
-      let out;
-      if (v.level === 'maximum') {
-        const all = Array.from({ length: d.pdf.numPages }, (_, i) => i);
-        out = await rasterisePages(bytes, pw, all, { dpi: LEVELS.maximum.dpi, quality: LEVELS.maximum.quality, onProgress: progress });
-      } else out = (await compressImages(bytes, pw, v.level, progress)).bytes;
-      after = out.length;
-      shrunk = after < before * 0.98;
-      return shrunk ? { bytes: out } : null;
+    put(LEVELS.balanced);
+    tidy();
+    estimate();
+
+    const go = await dialog({
+      title: 'Compress this PDF', content: body, buttons: [{ label: 'Cancel', value: false }, { label: 'Compress', value: true, primary: true }],
+      // the keyboard starts on the level that is chosen, not on the first in the list
+      onOpen: (box) => { const on = box.querySelector('input[name="level"]:checked'); if (on) on.focus(); },
     });
-    if (!ok) return;
-    if (shrunk) toast(`Made ${Math.round((1 - after / before) * 100)}% smaller: ${mb(before)} down to ${mb(after)}. Save to keep it, or Undo to go back.`, { ms: 9000 });
-    else toast('This PDF is already about as small as this setting can make it. Nothing was changed.', { ms: 7000 });
+    clearTimeout(timer);
+    if (!go) { turn++; job.close(); return; }
+    const chosen = read();
+    let res = null;
+    try {
+      const ok = await structural('Compressing…', async (bytes, pw, progress) => {
+        const run = bytes === base ? job : new Compressor(bytes, pw);
+        try { res = await run.result(chosen, { onProgress: (p) => progress(p.text) }); } finally { if (run !== job) run.close(); }
+        return res.bytes.length < res.before * 0.98 ? { bytes: res.bytes } : null;
+      });
+      if (!ok || !res) return;
+      if (res.bytes.length >= res.before * 0.98) { toast('This PDF is already about as small as this setting can make it. Nothing was changed.', { ms: 7000 }); return; }
+      await nowReady;
+      let after = sizes.get(keyOf(chosen));
+      if (after == null) { try { after = (await buildOutput({ quiet: true })).length; } catch (err) { console.error(err); after = res.bytes.length; } }
+      const pct = Math.min(99, Math.round((1 - after / now) * 100));
+      toast(`${pct > 0 ? `Made ${pct}% smaller` : 'Made smaller'}: ${mb(now)} down to ${mb(after)}. Save to keep it, or Undo to go back.`, { ms: 9000 });
+    } finally { job.close(); }
   };
 
   // ---- password protection --------------------------------------------------------------------
