@@ -53,6 +53,8 @@ test('a project is saved through the dialog as one small file that names its foo
   await s.run('bin-select', ids[0]); await s.run('append');
   await s.run('bin-select', ids[1]); await s.run('append');
   await s.run('marker', 45);
+  // the small pictures of the footage are made after it is brought in; a person saves once they are there
+  await s.page.waitForFunction(() => document.querySelectorAll('#binList .binitem img').length === 2, null, { timeout: 30000 });
   assert.match(await s.page.textContent('#docName'), /Untitled/);
   assert.equal(await s.state(() => window.insysApp.app.history.dirty), true);
   await s.answerDialog('save', projectFile);

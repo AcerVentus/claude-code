@@ -58,11 +58,18 @@ function inStep(t, { clock, player, log }, level = 1) {
   const beeps = [peakIn(0, 4800), peakIn(48000, 52800), peakIn(96000, 100800)], gaps = [peakIn(9600, 43200), peakIn(57600, 91200)];
   assert.ok(beeps.every((v) => v > 0.4 * level && v < 0.6 * level), `each beep reaches the loudspeaker at its level (peaks ${beeps.map((v) => v.toFixed(2))}, expected about ${0.5 * level})`);
   assert.ok(gaps.every((v) => v < 0.02), `and silence between them (peaks ${gaps.map((v) => v.toFixed(3))})`);
-  // the frame on screen belongs to the sound being heard: never more than three frames from it once running
+  // The frame on screen belongs to the sound being heard. Two things are told apart. A standing gap
+  // between the two is a fault whatever the computer (GitHub's Mac showed one of 13 frames before Play
+  // waited for the loudspeaker), so the mean must be small. One frame that is drawn late is a matter of
+  // speed: a slow computer with no graphics card (the same Mac: 4 frames at worst) is allowed a few.
   const late = log.filter((m) => m[0] > 24000 && !m[3] && Number.isFinite(m[2])).map((m) => (m[0] - clock.latency) / 1600 - m[2]);
-  const worst = Math.max(...late.map(Math.abs));
-  t.diagnostic(`picture against sound: worst ${worst.toFixed(1)} frames, mean ${(late.reduce((a, b) => a + b, 0) / late.length).toFixed(2)} frames`);
-  assert.ok(worst <= 3.5, `picture and sound are ${worst.toFixed(1)} frames apart at worst`);
+  const sizes = late.map(Math.abs).sort((a, b) => a - b);
+  const mean = late.reduce((a, b) => a + b, 0) / late.length, most = sizes[Math.floor(sizes.length * 0.9)], worst = sizes[sizes.length - 1];
+  t.diagnostic(`picture against sound: mean ${mean.toFixed(2)} frames, nine in ten within ${most.toFixed(1)}, worst ${worst.toFixed(1)}`);
+  assert.ok(late.length > 50, `picture and sound were compared ${late.length} times`);
+  assert.ok(Math.abs(mean) <= 2, `picture and sound are ${mean.toFixed(2)} frames apart on average`);
+  assert.ok(most <= 3.5, `nine times in ten picture and sound are within ${most.toFixed(1)} frames`);
+  assert.ok(worst <= 8, `picture and sound are ${worst.toFixed(1)} frames apart at worst`);
   assert.ok(Math.abs(player.frame - heard / 1600) < 8, `when ${(heard / 48000).toFixed(2)} s had been heard the playhead was at frame ${player.frame}`);
 }
 
