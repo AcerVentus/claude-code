@@ -1,0 +1,97 @@
+// Playing: the sound that reaches the loudspeaker is the clock, and the picture shown is the
+// picture of that moment. Then the whole app once more on a computer with no usable graphics
+// card (INSYS_VIDEO_GPU=off): the slow exact drawing must show, play and export the same film.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { launch, skip } from './helpers-app.mjs';
+
+let s = null;
+after(async () => { if (s) await s.quit(); });
+
+async function timeline() {
+  const ids = await s.importFiles([await s.film('one.mp4', { n: 90 }), await s.film('two.webm', { n: 60, codec: 'vp9', hueStep: 9 })]);
+  await s.run('bin-select', ids[0]); await s.run('append');
+  await s.run('bin-select', ids[1]); await s.run('append');
+}
+/** Play from the start for a while and note, each time the loudspeaker reports, what was heard and which frame was on screen. */
+async function listen(ms) {
+  await s.run('go-start');
+  await s.state(() => {
+    const { engine } = window.insysApp;
+    window.heardLog = [];
+    engine.on('heard', (m) => window.heardLog.push([m.at, m.peak, Number(document.getElementById('timelineCanvas').dataset.frame), m.starved ? 1 : 0]));
+  });
+  await s.page.click('#timelinePlay');
+  await s.page.waitForTimeout(ms);
+  const clock = await s.state(() => { const c = window.insysApp.engine.clock; return c ? { alive: c.alive, timer: c.timer, latency: c.latency } : null; });
+  const player = await s.state(() => { const p = window.insysApp.players.timeline; return { frame: p.frame, playing: p.playing, drawn: p.drawn, skipped: p.skipped }; });
+  await s.page.click('#timelinePlay');
+  return { clock, player, log: await s.state(() => window.heardLog) };
+}
+
+test('while playing, the sound is the clock and the picture keeps to it', { skip }, async (t) => {
+  s = await launch();
+  await timeline();
+  const { clock, player, log } = await listen(2600);
+  assert.ok(clock, 'the clock runs while playing');
+  if (!clock.alive) { t.diagnostic('this computer has no sound output, so a timer stood in for the loudspeaker'); assert.equal(clock.timer, true); assert.ok(player.frame > 40 && player.frame < 110, `after 2.6 s the playhead is at frame ${player.frame}`); return; }
+  t.diagnostic(`sound output latency ${clock.latency} samples; ${player.drawn} frames drawn, ${player.skipped} skipped`);
+  assert.ok(log.length > 100, `the loudspeaker reported ${log.length} times`);
+  // samples are counted without a gap: each report is later than the one before
+  for (let i = 1; i < log.length; i++) assert.ok(log[i][0] >= log[i - 1][0], 'the count of samples heard only goes up');
+  // the beeps of the film are really played: loud at the start of seconds 0, 1 and 2, quiet between
+  const peakIn = (from, to) => Math.max(0, ...log.filter((m) => m[0] > from && m[0] <= to).map((m) => m[1]));
+  assert.ok(peakIn(0, 4800) > 0.4 && peakIn(48000, 52800) > 0.4 && peakIn(96000, 100800) > 0.4, 'each beep reaches the loudspeaker');
+  assert.ok(peakIn(9600, 43200) < 0.02 && peakIn(57600, 91200) < 0.02, 'and silence between them');
+  // the frame on screen belongs to the sound being heard: never more than three frames from it once running
+  const late = log.filter((m) => m[0] > 24000 && !m[3] && Number.isFinite(m[2])).map((m) => (m[0] - clock.latency) / 1600 - m[2]);
+  const worst = Math.max(...late.map(Math.abs));
+  t.diagnostic(`picture against sound: worst ${worst.toFixed(1)} frames, mean ${(late.reduce((a, b) => a + b, 0) / late.length).toFixed(2)} frames`);
+  assert.ok(worst <= 3.5, `picture and sound are ${worst.toFixed(1)} frames apart at worst`);
+  assert.ok(Math.abs(player.frame - 78) < 20, `after 2.6 s the playhead is at frame ${player.frame}`);
+  // stopping leaves the playhead on the frame that was showing, and that frame is drawn in full
+  const at = await s.state(() => window.insysApp.app.playhead);
+  await s.page.waitForSelector(`#timelineCanvas[data-frame="${at}"]`);
+  assert.deepEqual(s.problems, []);
+  await s.quit(); s = null;
+});
+
+test('with no graphics card the app shows, plays and exports the same film', { skip }, async (t) => {
+  s = await launch({ gpu: 'off' });
+  const about = await s.state(() => window.insysApp.app.about);
+  assert.equal(about.renderer, 'cpu');
+  assert.match(await s.page.textContent('#statusGpu'), /without|No graphics|Drawing/i);
+  await timeline();
+  // a busy frame: a second film over the first, turned and see-through, with a title
+  await s.state(() => {
+    const { edit, ops, app } = window.insysApp;
+    edit('stack', (p) => {
+      p = ops.addFromMedia(p, { mediaId: app.project.media[1].id, at: 10, videoTrackId: 'v2', srcIn: 0, srcOut: 40 });
+      const c = p.tracks.find((x) => x.id === 'v2').clips[0];
+      return ops.setClips(p, { ids: [c.id], patch: { scale: 50, x: 150, y: 80, rotation: 10, opacity: 80 } });
+    });
+  });
+  for (const f of [0, 20, 49, 89, 90, 149]) assert.equal((await s.exact(f)).number, f < 90 ? f : f - 90, `frame ${f}`);
+  const { clock, player } = await listen(2000);
+  assert.ok(clock && (clock.alive || clock.timer));
+  assert.ok(player.frame > 25 && player.frame < 90, `after 2 s the playhead is at frame ${player.frame}`);
+  t.diagnostic(`without a graphics card: ${player.drawn} frames drawn in 2 s, ${player.skipped} skipped`);
+  // export a second of it and read it back
+  const out = path.join(s.dir, about.abilities.encodeVideo.avc ? 'cpu.mp4' : 'cpu.webm');
+  await s.answerDialog('save', out);
+  const before = [await s.exact(15, { points: [[470, 260]] }), await s.exact(40, { points: [[470, 260]] })];
+  await s.state(() => { window.insysApp.app.marks = { in: 10, out: 50 }; });
+  const done = await s.state(async (format) => { const { files, dialogs } = window.insysApp; return files.runExport(dialogs.exportJob({ format, range: 'marks' }), 'x'); }, about.abilities.encodeVideo.avc ? 'mp4' : 'webm-vp9');
+  assert.equal(done.frames, 40);
+  assert.ok(fs.statSync(out).size > 5000);
+  const [id] = (await s.importFiles([out])).slice(-1);
+  await s.state((id) => window.insysApp.edit('put', (p) => window.insysApp.ops.addFromMedia(p, { mediaId: id, at: 400, videoTrackId: 'v1', audioTrackId: 'a1' })), id);
+  for (const [f, was] of [[405, before[0]], [430, before[1]]]) {
+    const shot = await s.exact(f, { points: [[470, 260]] });
+    assert.equal(shot.number, was.number, `exported frame ${f - 400}`);
+    assert.ok(shot.points[0].slice(0, 3).every((v, i) => Math.abs(v - was.points[0][i]) <= 14), `the stacked film is in the export as on the timeline: ${shot.points[0]} against ${was.points[0]}`);
+  }
+  assert.deepEqual(s.problems, []);
+});

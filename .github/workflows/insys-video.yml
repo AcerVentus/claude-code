@@ -1,0 +1,135 @@
+name: "InSys Video"
+
+# Tests InSys Video and builds its Mac and Windows installers.
+# This workflow does not call Claude, so the hardening rules for Claude jobs
+# do not apply to it. It needs no secrets and only reads the repository.
+
+on:
+  pull_request:
+    paths:
+      - "insys/video/**"
+      - "insys/design/**"
+      - ".github/workflows/insys-video.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "insys/video/**"
+      - "insys/design/**"
+      - ".github/workflows/insys-video.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: insys-video-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: insys/video
+
+jobs:
+  test:
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      # ffmpeg is the second opinion for the film tests: it makes films of the
+      # kinds people bring (B-frames, MOV, MKV, MPEG-TS, AAC, MP3, FLAC) for
+      # the app to read. The app itself does not use or ship it.
+      - name: Install the app and the test tools
+        run: |
+          npm ci
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends xvfb ffmpeg
+
+      - name: Run all tests
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" npm test
+
+  package:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Mac job runs on an Intel Mac, as the other InSys apps do: it
+          # builds the installers for both kinds of Mac (Apple silicon and
+          # Intel) and runs the tests against the Intel build, which is the
+          # one this machine can start.
+          - name: Mac
+            os: macos-15-intel
+            script: dist:mac
+            packaged: dist/mac/InSys Video.app/Contents/MacOS/InSys Video
+          - name: Windows
+            os: windows-latest
+            script: dist:win
+            packaged: dist/win-unpacked/InSys Video.exe
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install the app and the test tools
+        run: |
+          npm ci
+          npm install --no-save playwright@1.63.0
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+      # Starts the real app on this operating system and works it: films are
+      # brought in, cut, played and exported with this system's own decoders
+      # and encoders, and the export is read back frame for frame. The first
+      # lines of the engine test say what this machine can read and write.
+      - name: Test the desktop app on ${{ matrix.name }}
+        run: npm run test:app
+
+      # The Mac build is signed "ad hoc" (no certificate, no secrets). The
+      # packaging tool skips signing on pull requests unless told otherwise.
+      - name: Build the installer
+        run: npm run ${{ matrix.script }}
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+
+      - name: Check the Mac app's signature is intact
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict --verbose=2 "dist/mac-arm64/InSys Video.app"
+          codesign --verify --deep --strict --verbose=2 "dist/mac/InSys Video.app"
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: InSys-Video-${{ matrix.name }}
+          path: |
+            insys/video/dist/*.dmg
+            insys/video/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      # The desktop and engine tests again, this time against the app as it
+      # was packed for the installer. Runs after the upload so that the
+      # installer can still be downloaded and tried when this step finds a
+      # problem.
+      - name: Test the packaged app on ${{ matrix.name }}
+        run: node --test --test-concurrency=1 --test-timeout=300000 tests/desktop.test.mjs tests/app-engine.test.mjs
+        env:
+          INSYS_APP_EXE: ${{ github.workspace }}/insys/video/${{ matrix.packaged }}

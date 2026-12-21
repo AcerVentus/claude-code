@@ -68,10 +68,10 @@ and the tracker the violet one.)
 |---|---|---|---|
 | PDF Editor | Ember | `#f47a45` | `#cf3d18` |
 | InSys Tracker | Iris | `#9180f5` | `#5540c6` |
-| InSys Writer (planned, app not built) | Harbour | `#4a94ea` | `#1f5fb4` |
+| InSys Writer | Harbour | `#4a94ea` | `#1f5fb4` |
 | InSys Sheets | Fern | `#3fb97a` | `#177a48` |
 | InSys Photo | Orchid | `#d768dc` | `#8f239c` |
-| InSys Video (logo only, app not built) | Lagoon | `#2ec4c6` | `#0b7a82` |
+| InSys Video | Lagoon | `#2ec4c6` | `#0b7a82` |
 | InSys Slides (planned, app not built) | Saffron | `#f3ac3a` | `#c9730b` |
 | InSys Projects | Cerise | `#f0628f` | `#b61f57` |
 

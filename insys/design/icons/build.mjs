@@ -85,7 +85,7 @@ export const APPS = {
       <circle cx="668" cy="424" r="56" fill="#ffc83d"/>`,
   },
   video: {
-    name: 'InSys Video', colour: 'Lagoon', light: '#2ec4c6', deep: '#0b7a82', status: 'proposed logo, app not built yet',
+    name: 'InSys Video', colour: 'Lagoon', light: '#2ec4c6', deep: '#0b7a82', status: 'shipping',
     glyph: (c) => `
       <rect x="312" y="232" width="400" height="272" rx="32" fill="#fff"/>
       <path d="M472 312v112l100-56z" fill="${c}" stroke="${c}" stroke-width="22" stroke-linejoin="round"/>

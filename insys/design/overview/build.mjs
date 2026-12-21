@@ -68,14 +68,15 @@ const SUITE = [
     shot: 'projects-window.png',
   },
   {
+    id: 'video', state: 'built', label: 'Built',
+    line: 'A video editor: films cut on a timeline with sound, titles and transitions, then exported.',
+    points: ['Insert, overwrite, ripple, roll, slip and slide', 'Titles, transitions, speed, sound levels and fades', 'Exports MP4 and WebM; proxies for heavy footage'],
+    shot: 'video-window.png',
+  },
+  {
     id: 'slides', state: 'planned', label: 'Planned',
     line: 'Presentations. Built later on; the app is not started.',
     note: 'Logo and Saffron are proposed, not yet reviewed.',
-  },
-  {
-    id: 'video', state: 'planned', label: 'Planned',
-    line: 'A video editor for cutting and colour grading. The app is not started and waits for your go-ahead.',
-    note: 'Logo and Lagoon teal are proposed, not yet reviewed.',
   },
 ];
 
