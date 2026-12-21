@@ -26,7 +26,7 @@ export async function checkOffline(t, { electron, electronPath, root, exe = proc
   const app = await electron.launch(exe ? { executablePath: path.resolve(exe), args: extra, env: launchEnv } : { executablePath: electronPath, args: [root, ...extra], cwd: root, env: launchEnv });
   const proc = app.process();
   const mac = process.platform === 'darwin';
-  let found = null, spell = null, box = null, tries = 0;
+  let found = null, spell = null, box = null, state = null, asks = 0;
   try {
     const win = await app.firstWindow();
     await win.waitForSelector(ready, { timeout: 30000 });
@@ -41,30 +41,38 @@ export async function checkOffline(t, { electron, electronPath, root, exe = proc
         for (const type of ['keydown', 'keypress', 'keyup']) box.addEventListener(type, (e) => e.stopPropagation());
         document.body.append(box);
       });
-      // The engine checks a little after the typing stops; ask until it has. On Windows the checker itself
-      // can take a while to come up after the app starts (seen on GitHub's machines: the engine answered
-      // "not checking" for ten seconds). Text is checked when it is typed, and words typed before the
-      // checker was up are not looked at again, so the words are typed afresh before each ask, and the
-      // asking goes on for about half a minute.
-      for (let i = 0; i < 24 && !(found && found.word); i++) {
-        // An app that is still starting can also take the keyboard for itself (its first card, its grid).
+      // The engine checks a little after the typing stops; ask until it has. On Windows it starts its
+      // spelling checker only at the first words typed in a window, can answer for those words before
+      // the checker is ready ("nothing misspelt"), and then keeps that answer for as long as the text
+      // stays the same (Chromium 156: SpellCheckProvider::RequestTextChecking and SatisfyRequestFromCache).
+      // It looks again when more is typed. So each ask that finds nothing is followed by one more word,
+      // the way a person goes on typing.
+      const started = Date.now();
+      for (asks = 0; asks < 24 && !(found && found.word); asks++) {
+        // An app that is still starting can take the keyboard for itself (its first card, its grid). Make sure
+        // the words are in the box, and type them again if they are not: text is checked when it is typed.
         box = await win.evaluate(() => { const b = document.getElementById('insysSpellBox'); if (document.activeElement !== b) b.focus(); return { value: b.value, focused: document.activeElement === b }; });
-        if (box.value !== TYPED || i > 0) {
+        if (!box.value.startsWith(TYPED)) {
           await win.evaluate(() => { const b = document.getElementById('insysSpellBox'); b.value = ''; b.focus(); });
           await win.keyboard.type(TYPED);
+        } else if (asks > 0) {
+          // the right-click left the caret in the first word: go on typing at the end
+          await win.evaluate(() => { const b = document.getElementById('insysSpellBox'); b.focus(); b.setSelectionRange(b.value.length, b.value.length); });
+          await win.keyboard.type('so ');
         }
-        tries = i + 1;
         await win.waitForTimeout(700);
         const answer = app.evaluate(({ BrowserWindow }) => new Promise((done) => {
           const wc = BrowserWindow.getAllWindows()[0].webContents;
           wc.removeAllListeners('context-menu'); // the app's own menu must not open over the test
-          wc.once('context-menu', (_e, p) => done({ word: p.misspelledWord, suggestions: p.dictionarySuggestions, editable: p.isEditable, checking: p.spellcheckEnabled }));
+          wc.once('context-menu', (_e, p) => done({ word: p.misspelledWord, suggestions: p.dictionarySuggestions, editable: p.isEditable }));
           setTimeout(() => done(null), 3000);
         }));
         await win.mouse.click(40 + 25, 40 + 14, { button: 'right' });
         found = await answer;
       }
       box = await win.evaluate(() => { const b = document.getElementById('insysSpellBox'); return { value: b.value, focused: document.activeElement === b, under: (document.elementFromPoint(65, 54) || {}).id || '' }; });
+      state = await app.evaluate(({ session }) => ({ on: session.defaultSession.isSpellCheckerEnabled(), languages: session.defaultSession.getSpellCheckerLanguages() }));
+      state.asks = asks; state.ms = Date.now() - started;
     } else await win.waitForTimeout(2500); // anything that fetches at startup has its chance
     if (also) await also({ app, win, languages: spell.languages });
   } finally {
@@ -83,7 +91,7 @@ export async function checkOffline(t, { electron, electronPath, root, exe = proc
   assert.deepEqual(lists.filter((f) => f.endsWith('.bdic')), ['en-GB-10-2.bdic', 'en-US-10-2.bdic'], 'the word lists inside the app were put where the engine looks for them');
   assert.equal(spell.languages.length, 1, `spelling is checked in one language (${spell.languages})`);
   assert.ok(['en-US', 'en-GB'].includes(spell.languages[0]), `spelling is checked in English (${spell.languages})`);
-  if (tries > 1) t.diagnostic(`the spelling checker was asked ${tries} times before it answered`);
-  assert.equal(found && found.word, 'speling', `the spelling checker knows a misspelt word without fetching anything (asked ${tries} times; the text box: ${JSON.stringify(box)}; the engine's answer: ${JSON.stringify(found)})`);
+  assert.equal(found && found.word, 'speling', `the spelling checker knows a misspelt word without fetching anything (the text box: ${JSON.stringify(box)}; the engine's answer: ${JSON.stringify(found)}; spell check at the end: ${JSON.stringify(state)})`);
+  if (asks > 1) t.diagnostic(`the misspelt word was known at ask ${asks}, after ${state.ms} ms`);
   assert.ok(found.suggestions.includes('spelling'), `and offers the right word (${found.suggestions})`);
 }
