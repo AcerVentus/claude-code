@@ -303,7 +303,12 @@ test('changing the settings quickly shows the size for the last choice only', as
     d.value = '96'; d.dispatchEvent(new Event('input', { bubbles: true }));
   });
   assert.equal(await level(), 'strong');
-  assert.equal((await expected()).bytes, want.strong);
+  // Not compared to the byte: this size was worked out a second time, and a saved file carries
+  // the time it was written, whose digits pack to a byte or two more or less (measured over 400
+  // different times: 31277 to 31281 bytes for this file). The other choices are far away.
+  const shown = (await expected()).bytes;
+  assert.ok(Math.abs(shown - want.strong) <= 16, `shown ${shown}, strong is ${want.strong}, light is ${want.light}`);
+  assert.ok(Math.abs(want.light - want.strong) > 100000);
   // pressing Compress before the size is worked out does the work once and gives the same file
   await s.page.check('.dlg input[value="light"]');
   await s.page.click('.dlg button.primary');
