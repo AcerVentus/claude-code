@@ -29,6 +29,14 @@ async function listen(seconds) {
     const { engine } = window.insysApp;
     window.heardLog = [];
     engine.on('heard', (m) => window.heardLog.push([m.at, m.peak, Number(document.getElementById('timelineCanvas').dataset.frame), m.starved ? 1 : 0]));
+    // For telling a slow moment of the app from one of the computer: when each frame arrived, how long
+    // the engine drew it and how long it was on its way, and every moment the window itself stood still.
+    const viewer = window.insysApp.players.timeline, show = viewer.show.bind(viewer), asked = new Map();
+    window.frameLog = []; window.stallLog = [];
+    viewer.show = (...args) => { const done = show(...args); asked.set(viewer.token, performance.now()); return done; };
+    engine.on('frame', (m) => { if (m.view === 'timeline') { const now = performance.now(); window.frameLog.push([Math.round(now), m.frame, Math.round(m.ms), Math.round(now - (asked.get(m.token) ?? now))]); } });
+    let beat = performance.now();
+    setInterval(() => { const now = performance.now(); if (now - beat > 60) window.stallLog.push([Math.round(beat), Math.round(now - beat)]); beat = now; }, 10);
   });
   await s.page.click('#timelinePlay');
   const began = Date.now();
@@ -41,14 +49,14 @@ async function listen(seconds) {
   // the playhead and what had been heard at that same moment, read together
   const player = await s.state(() => { const p = window.insysApp.players.timeline, log = window.heardLog; return { frame: p.frame, playing: p.playing, drawn: p.drawn, skipped: p.skipped, lag: p.lag, heard: log.length ? log[log.length - 1][0] : 0 }; });
   await s.page.click('#timelinePlay');
-  return { clock, player, took, log: await s.state(() => window.heardLog) };
+  return { clock, player, took, log: await s.state(() => window.heardLog), frames: await s.state(() => window.frameLog), stalls: await s.state(() => window.stallLog) };
 }
 
 /**
  * What listen() noted, held against the film: its beeps are heard at their level and nothing between
  * them, and the frame on screen is the frame of the sound being heard. `level` is the listening level.
  */
-function inStep(t, { clock, player, log }, level = 1) {
+function inStep(t, { clock, player, log, frames, stalls }, level = 1) {
   const heard = log.length ? log[log.length - 1][0] : 0;
   assert.ok(heard >= 2.4 * 48000, `2.4 s of the film is heard within 30 s (${(heard / 48000).toFixed(2)} s was)`);
   assert.ok(log.length > 100, `the loudspeaker reported ${log.length} times`);
@@ -70,6 +78,10 @@ function inStep(t, { clock, player, log }, level = 1) {
   const mean = late.reduce((a, b) => a + b, 0) / late.length, most = sizes[Math.floor(sizes.length * 0.9)], worst = sizes[sizes.length - 1];
   const slow = player.lag / (1000 / 30);   // how many frames' time a frame took to reach the screen
   t.diagnostic(`picture against sound: mean ${mean.toFixed(2)} frames, nine in ten within ${most.toFixed(1)}, worst ${worst.toFixed(1)}; a frame took ${Math.round(player.lag)} ms to reach the screen`);
+  // where the time went, when a picture was long in coming (times in ms on the window's clock)
+  const waits = frames.map((f, i) => ({ at: f[0], frame: f[1], drew: f[2], onItsWay: f[3], since: i ? f[0] - frames[i - 1][0] : 0 })).filter((f) => f.since > 80 || f.onItsWay > 80);
+  if (waits.length) t.diagnostic(`pictures long in coming: ${waits.slice(0, 12).map((f) => `frame ${f.frame} at ${f.at} came ${f.since} ms after the one before (drawn in ${f.drew} ms, ${f.onItsWay} ms from asking to arriving)`).join('; ')}`);
+  if (stalls.length) t.diagnostic(`the window itself stood still: ${stalls.slice(0, 12).map((x) => `${x[1]} ms from ${x[0]}`).join('; ')}`);
   assert.ok(late.length > 50, `picture and sound were compared ${late.length} times`);
   assert.ok(slow >= 0 && slow < 15, `a frame reaches the screen in ${Math.round(player.lag)} ms`);
   assert.ok(Math.abs(mean) <= 1.5, `picture and sound are ${mean.toFixed(2)} frames apart on average`);
