@@ -342,8 +342,166 @@ async function photo() {
   return s;
 }
 
+// ---- InSys Video --------------------------------------------------------------------
+/**
+ * Three short films, a piece of music and a still, drawn and played here and written as
+ * files with the app's own container library, then brought in through the Import button
+ * and cut together. The browser that takes the picture has VP9 and Opus built in.
+ */
+async function video() {
+  const s = await open('video', () => document.body.dataset.ready === '1');
+  const { page } = s;
+  const settle = async () => { await page.waitForFunction(() => document.getElementById('busy').hidden); await frame(page); };
+  const made = await page.evaluate(async () => {
+    const MB = await import('/vendor/mediabunny.js');
+    const W = 1280, H = 720, FPS = 30, SR = 48000;
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const stars = Array.from({ length: 140 }, () => [rnd() * W, rnd() * 380, 0.5 + rnd() * 1.2, 0.3 + rnd() * 0.7]);
+    const glints = Array.from({ length: 60 }, () => [rnd(), rnd(), rnd()]);
+    const sky = (g, stops, to = H) => { const k = g.createLinearGradient(0, 0, 0, to); stops.forEach(([at, c]) => k.addColorStop(at, c)); g.fillStyle = k; g.fillRect(0, 0, W, H); };
+    const sea = (g, top, a, b, t, glow) => {
+      const k = g.createLinearGradient(0, top, 0, H); k.addColorStop(0, a); k.addColorStop(1, b); g.fillStyle = k; g.fillRect(0, top, W, H - top);
+      g.strokeStyle = glow; g.lineWidth = 2;
+      for (const [x, y, ph] of glints) { const yy = top + 8 + y * (H - top - 14), half = 10 + 46 * y, xx = (x * W + Math.sin(t * 1.3 + ph * 7) * 14 * (0.4 + y)); g.globalAlpha = 0.25 + 0.5 * Math.abs(Math.sin(t * 1.7 + ph * 9)); g.beginPath(); g.moveTo(xx - half, yy); g.lineTo(xx + half, yy); g.stroke(); }
+      g.globalAlpha = 1;
+    };
+    const boat = (g, x, y, k, colour) => {
+      g.fillStyle = colour; g.beginPath(); g.moveTo(x - 46 * k, y); g.lineTo(x + 46 * k, y); g.lineTo(x + 30 * k, y + 16 * k); g.lineTo(x - 34 * k, y + 16 * k); g.closePath(); g.fill();
+      g.fillRect(x - 2 * k, y - 84 * k, 4 * k, 84 * k);
+      g.beginPath(); g.moveTo(x + 4 * k, y - 80 * k); g.lineTo(x + 44 * k, y - 8 * k); g.lineTo(x + 4 * k, y - 8 * k); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(x - 4 * k, y - 66 * k); g.lineTo(x - 34 * k, y - 8 * k); g.lineTo(x - 4 * k, y - 8 * k); g.closePath(); g.fill();
+    };
+    const scenes = {
+      'Harbour at dawn.webm': { seconds: 6, draw(g, t, u) {
+        sky(g, [[0, '#23305f'], [0.45, '#b4577a'], [0.62, '#f08a5a'], [0.7, '#fbd08a']], 470);
+        const sy = 470 - 150 * u;
+        const k = g.createRadialGradient(840, sy, 8, 840, sy, 300); k.addColorStop(0, 'rgba(255,244,205,1)'); k.addColorStop(0.16, 'rgba(255,214,140,.9)'); k.addColorStop(1, 'rgba(255,170,110,0)');
+        g.fillStyle = k; g.fillRect(0, 0, W, 470);
+        g.fillStyle = '#3b2a5c'; g.beginPath(); g.moveTo(0, 470); g.lineTo(0, 410); g.lineTo(150, 372); g.lineTo(300, 418); g.lineTo(420, 436); g.lineTo(520, 470); g.closePath(); g.fill();
+        sea(g, 470, '#e58b62', '#2c2452', t, 'rgba(255,226,170,.9)');
+        boat(g, 380 + 150 * u, 520 + Math.sin(t * 2) * 3, 1.15, '#1b1634');
+        boat(g, 1010 - 50 * u, 492 + Math.sin(t * 2 + 2) * 2, 0.55, '#2a2048');
+      } },
+      'Gulls over the bay.webm': { seconds: 5, draw(g, t, u) {
+        sky(g, [[0, '#3f8fd0'], [0.6, '#a9d6ee'], [0.72, '#e4f2f4']], 500);
+        g.fillStyle = 'rgba(255,255,255,.85)';
+        for (const [x, y, r] of [[160, 150, 62], [240, 168, 48], [90, 176, 40], [820, 110, 54], [900, 128, 70], [990, 136, 44], [560, 250, 38], [620, 258, 30]]) { g.beginPath(); g.ellipse((x + 60 * u * (r / 40)) % (W + 160) - 20, y, r * 1.5, r * 0.62, 0, 0, 7); g.fill(); }
+        g.fillStyle = '#2f7d6c'; g.beginPath(); g.moveTo(W, 500); g.lineTo(W, 420); g.lineTo(1080, 396); g.lineTo(930, 452); g.lineTo(790, 500); g.closePath(); g.fill();
+        sea(g, 500, '#3d9cc4', '#0d5a7e', t, 'rgba(255,255,255,.8)');
+        g.strokeStyle = '#1c2b3a'; g.lineWidth = 4; g.lineCap = 'round';
+        for (const [x, y, k, ph] of [[300, 230, 1.2, 0], [420, 180, 0.9, 1], [520, 290, 1, 2], [700, 210, 0.7, 3], [760, 330, 1.3, 4]]) {
+          const xx = x + 210 * u * k, yy = y - 40 * u + Math.sin(t * 3 + ph) * 6, flap = Math.sin(t * 9 + ph) * 12 * k;
+          g.beginPath(); g.moveTo(xx - 30 * k, yy - flap); g.quadraticCurveTo(xx - 12 * k, yy - 14 * k - flap * 0.3, xx, yy); g.quadraticCurveTo(xx + 12 * k, yy - 14 * k - flap * 0.3, xx + 30 * k, yy - flap); g.stroke();
+        }
+      } },
+      'Lighthouse at dusk.webm': { seconds: 5, draw(g, t, u) {
+        sky(g, [[0, '#0d1436'], [0.5, '#2b2a6a'], [0.72, '#7b4a8c']], 520);
+        g.fillStyle = '#fff'; for (const [x, y, r, a] of stars) { g.globalAlpha = a * (0.6 + 0.4 * Math.sin(t * 3 + x)); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } g.globalAlpha = 1;
+        const turn = -0.5 + u * 1.5, lx = 890, ly = 250;
+        for (const side of [0, Math.PI]) { const a = turn + side, spread = 0.11; const k = g.createRadialGradient(lx, ly, 10, lx, ly, 900); k.addColorStop(0, 'rgba(255,236,170,.75)'); k.addColorStop(1, 'rgba(255,236,170,0)'); g.fillStyle = k; g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + Math.cos(a - spread) * 1500, ly + Math.sin(a - spread) * 420); g.lineTo(lx + Math.cos(a + spread) * 1500, ly + Math.sin(a + spread) * 420); g.closePath(); g.fill(); }
+        sea(g, 520, '#3a3470', '#0a0e26', t, 'rgba(255,236,170,.55)');
+        g.fillStyle = '#0b0d20'; g.beginPath(); g.moveTo(640, 560); g.lineTo(760, 486); g.lineTo(1010, 470); g.lineTo(1180, 520); g.lineTo(W, 540); g.lineTo(W, 600); g.lineTo(700, 600); g.closePath(); g.fill();
+        g.fillStyle = '#e9e4f2'; g.beginPath(); g.moveTo(862, 480); g.lineTo(874, 276); g.lineTo(906, 276); g.lineTo(918, 480); g.closePath(); g.fill();
+        g.fillStyle = '#c2413f'; g.fillRect(868, 380, 44, 34); g.fillRect(872, 300, 36, 26);
+        g.fillStyle = '#1a1c33'; g.fillRect(866, 262, 48, 14); g.beginPath(); g.moveTo(870, 232); g.lineTo(890, 212); g.lineTo(910, 232); g.closePath(); g.fill();
+        g.fillStyle = '#ffeeb0'; g.fillRect(874, 232, 32, 30);
+      } },
+    };
+    const b64 = (bytes) => { let t = ''; for (let i = 0; i < bytes.length; i += 32768) t += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(t); };
+    /** Sound of the sea for a film: slow swells of soft noise. */
+    const swell = (seconds, phase) => {
+      const n = Math.round(seconds * SR), data = new Float32Array(n * 2); let low = 0;
+      for (let i = 0; i < n; i++) { low += ((rnd() * 2 - 1) - low) * 0.06; const v = low * 0.9 * (0.35 + 0.65 * Math.sin((i / SR) * 1.9 + phase) ** 2); data[i * 2] = v; data[i * 2 + 1] = v; }
+      return data;
+    };
+    const out = [];
+    let phase = 0;
+    for (const [name, { seconds, draw }] of Object.entries(scenes)) {
+      const output = new MB.Output({ format: new MB.WebMOutputFormat(), target: new MB.BufferTarget() });
+      const vs = new MB.VideoSampleSource({ codec: 'vp9', bitrate: 5e6, keyFrameInterval: 1 }), as = new MB.AudioSampleSource({ codec: 'opus', bitrate: 128000 });
+      output.addVideoTrack(vs, { frameRate: FPS }); output.addAudioTrack(as);
+      await output.start();
+      const canvas = new OffscreenCanvas(W, H), g = canvas.getContext('2d'), n = seconds * FPS;
+      for (let i = 0; i < n; i++) { g.save(); draw(g, i / FPS, i / (n - 1)); g.restore(); const f = new MB.VideoSample(canvas, { timestamp: i / FPS, duration: 1 / FPS }); await vs.add(f); f.close(); }
+      const a = new MB.AudioSample({ data: swell(seconds, phase += 1.3), format: 'f32', numberOfChannels: 2, sampleRate: SR, timestamp: 0 }); await as.add(a); a.close();
+      await output.finalize();
+      out.push({ name, type: 'video/webm', b64: b64(new Uint8Array(output.target.buffer)) });
+    }
+    // the music: slow chords, each note fading as a plucked string does (16-bit WAV, written by hand)
+    const seconds = 16, n = seconds * SR, pcm = new Int16Array(n * 2);
+    const chords = [[220, 277.18, 329.63], [196, 246.94, 293.66], [174.61, 220, 261.63], [196, 246.94, 329.63]];
+    for (let i = 0; i < n; i++) {
+      const t = i / SR, beat = t % 1, bar = chords[Math.floor(t / 2) % chords.length], note = bar[Math.floor(t * 2) % 3];
+      const env = Math.exp(-beat * 2.2) * Math.min(1, beat * 60), pad = 0.12 * (Math.sin(2 * Math.PI * bar[0] / 2 * t) + Math.sin(2 * Math.PI * bar[2] / 2 * t));
+      const v = 0.42 * env * (Math.sin(2 * Math.PI * note * t) + 0.4 * Math.sin(4 * Math.PI * note * t)) + pad * (0.6 + 0.4 * Math.sin(t * 0.8));
+      pcm[i * 2] = pcm[i * 2 + 1] = Math.round(Math.max(-1, Math.min(1, v * 0.8)) * 32767);
+    }
+    const wav = new Uint8Array(44 + pcm.byteLength), dv = new DataView(wav.buffer);
+    [['RIFF', 0], ['WAVE', 8], ['fmt ', 12], ['data', 36]].forEach(([w, at]) => [...w].forEach((c, i) => { wav[at + i] = c.charCodeAt(0); }));
+    dv.setUint32(4, 36 + pcm.byteLength, true); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 2, true); dv.setUint32(24, SR, true); dv.setUint32(28, SR * 4, true); dv.setUint16(32, 4, true); dv.setUint16(34, 16, true); dv.setUint32(40, pcm.byteLength, true);
+    wav.set(new Uint8Array(pcm.buffer), 44);
+    out.push({ name: 'Slow strings.wav', type: 'audio/wav', b64: b64(wav) });
+    // a still: the mark shown at the end
+    const c = new OffscreenCanvas(W, H), g = c.getContext('2d');
+    sky(g, [[0, '#0b7a82'], [1, '#0a3f4f']]);
+    g.strokeStyle = '#ffffff'; g.lineWidth = 10; g.lineCap = 'round';
+    for (let i = 0; i < 3; i++) { g.beginPath(); for (let x = 470; x <= 810; x += 10) { const y = 330 + i * 34 + Math.sin((x - 470) / 34 + i) * 10; if (x === 470) g.moveTo(x, y); else g.lineTo(x, y); } g.stroke(); }
+    g.fillStyle = '#ffc83d'; g.beginPath(); g.arc(640, 270, 34, Math.PI, 0); g.fill();
+    g.fillStyle = '#ffffff'; g.font = '600 44px Helvetica Neue, Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('Harbour Films', 640, 500);
+    out.push({ name: 'Harbour Films mark.png', type: 'image/png', b64: b64(new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())) });
+    return out;
+  });
+  const chooser = page.waitForEvent('filechooser');
+  await page.click('#mediaPane [data-action="import"]');
+  await (await chooser).setFiles(made.map((f) => ({ name: f.name, mimeType: f.type, buffer: Buffer.from(f.b64, 'base64') })));
+  await page.waitForFunction((n) => {
+    const a = window.insysApp.app;
+    return a.project.media.length === n && a.project.media.every((m) => { const r = a.runtime.get(m.id); return r && r.status === 'ready' && (m.kind === 'audio' || r.thumbUrl) && (!m.audio || r.peaks); });
+  }, made.length, { timeout: 120000 });
+  await settle();
+  // the cut: three films with their sound, a title over the first, the mark at the end, music under all of it
+  await page.evaluate(() => {
+    const { app, edit, ops, run } = window.insysApp;
+    const id = (name) => app.project.media.find((m) => m.name.startsWith(name)).id;
+    const clip = (track, at) => app.project.tracks.find((t) => t.id === track).clips.find((c) => c.start === at).id;
+    const step = (label, fn) => { if (!edit(label, fn)) throw new Error(`the sample edit "${label}" changed nothing`); };
+    app.file.name = 'A day at the harbour';
+    step('Add clip', (p) => ops.addFromMedia(p, { mediaId: id('Harbour'), at: 0, videoTrackId: 'v1', audioTrackId: 'a1' }));
+    step('Add clip', (p) => ops.addFromMedia(p, { mediaId: id('Gulls'), at: 180, videoTrackId: 'v1', audioTrackId: 'a1', srcIn: 15, srcOut: 135 }));
+    step('Add clip', (p) => ops.addFromMedia(p, { mediaId: id('Lighthouse'), at: 300, videoTrackId: 'v1', audioTrackId: 'a1' }));
+    step('Add clip', (p) => ops.addFromMedia(p, { mediaId: id('Harbour Films'), at: 450, videoTrackId: 'v1', duration: 60 }));
+    step('Add music', (p) => ops.addFromMedia(p, { mediaId: id('Slow strings'), at: 0, audioTrackId: 'a2' }));
+    step('Add title', (p) => ops.addTitle(p, { trackId: 'v2', at: 24, duration: 126, title: { text: 'A day at the harbour', size: 84, outlineWidth: 0 } }));
+    step('Add title', (p) => ops.addTitle(p, { trackId: 'v2', at: 318, duration: 96, title: { text: 'Evening', size: 64 } }));
+    step('Transition', (p) => ops.setTransition(p, { ids: [clip('v1', 180)], edge: 'in', transition: { type: 'dissolve', duration: 24 } }));
+    step('Transition', (p) => ops.setTransition(p, { ids: [clip('v1', 300)], edge: 'in', transition: { type: 'wipe', duration: 20, dir: 'left' } }));
+    step('Transition', (p) => ops.setTransition(p, { ids: [clip('v1', 450)], edge: 'in', transition: { type: 'dip', duration: 18, color: '#000000' } }));
+    for (const at of [24, 318]) { step('Fade', (p) => ops.setTransition(p, { ids: [clip('v2', at)], edge: 'in', transition: { type: 'dissolve', duration: 15 } })); step('Fade', (p) => ops.setTransition(p, { ids: [clip('v2', at)], edge: 'out', transition: { type: 'dissolve', duration: 15 } })); }
+    step('Sound', (p) => ops.setClips(p, { ids: [clip('a2', 0)], patch: { gainDb: -6, fadeIn: 30, fadeOut: 60 } }));
+    step('Marker', (p) => ops.addMarker(p, { frame: 180, name: 'Gulls', color: ops.MARKER_COLORS[1] }));
+    step('Marker', (p) => ops.addMarker(p, { frame: 300, name: 'Evening', color: ops.MARKER_COLORS[4] }));
+    run('zoom-fit');
+    run('seek', 96);
+  });
+  await page.waitForSelector('#timelineCanvas[data-frame="96"]');
+  await settle();
+  // the first film in the source viewer, and the title picked so that the panel shows its settings
+  await page.locator('#binList .binitem', { hasText: 'Lighthouse' }).click();
+  await settle();
+  const spot = await page.evaluate(() => {
+    const a = window.insysApp.app, lane = document.querySelector('.lane[data-track="v2"]').getBoundingClientRect();
+    return { x: document.getElementById('lanesInner').getBoundingClientRect().left + 60 * a.zoom, y: lane.top + lane.height / 2 };
+  });
+  await page.mouse.click(spot.x, spot.y);
+  await page.mouse.move(spot.x + 40, spot.y - 200);
+  await page.waitForFunction(() => window.insysApp.app.selection.size === 1);
+  await settle();
+  await page.waitForTimeout(400);
+  return s;
+}
+
 // ---- run ------------------------------------------------------------------------------
-const SHOTS = { 'pdf-editor': pdfEditor, sheets, photo, tracker, writer, projects };
+const SHOTS = { 'pdf-editor': pdfEditor, sheets, photo, tracker, writer, projects, video };
 
 browser = await chromium.launch();
 mkdirSync(outDir, { recursive: true });
