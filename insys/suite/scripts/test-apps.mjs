@@ -5,7 +5,7 @@
 //   node scripts/test-apps.mjs --exe dist/win-unpacked/"InSys Suite.exe" --only sheets,writer
 //
 // Needs what those tests need: `npm ci` in each app, Playwright, and the Python packages in the
-// tests/requirements.txt of the PDF Editor, Sheets and Photo. On Linux run it under xvfb-run.
+// tests/requirements.txt of the PDF Editor, Sheets, Photo and Slides. On Linux run it under xvfb-run.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +22,7 @@ const PACKED_TESTS = {
   writer: { files: ['tests/desktop.test.mjs'] },
   projects: { files: ['tests/desktop.test.mjs'], env: { INSYS_TEST_READER: '1' } },
   video: { files: ['tests/desktop.test.mjs', 'tests/app-engine.test.mjs'] },
+  slides: { files: ['tests/desktop.test.mjs'] },
 };
 
 const args = process.argv.slice(2);

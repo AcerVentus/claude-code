@@ -35,7 +35,7 @@ function sandbox() {
   const env = { ...process.env, INSYS_SUITE_TRACE: path.join(dir, 'trace.jsonl') };
   delete env.INSYS_SUITE_APP;
   // the apps that take a data folder from the environment keep theirs here too
-  for (const name of ['TRACKER', 'WRITER', 'PROJECTS', 'VIDEO']) env[`INSYS_${name}_DATA`] = path.join(dir, name.toLowerCase());
+  for (const name of ['TRACKER', 'WRITER', 'PROJECTS', 'VIDEO', 'SLIDES']) env[`INSYS_${name}_DATA`] = path.join(dir, name.toLowerCase());
   return { dir, env, trace: env.INSYS_SUITE_TRACE, profile: path.join(dir, 'profile') };
 }
 const programArgs = (box, ...more) => [...(EXE ? [] : [root]), '--no-sandbox', `--user-data-dir=${box.profile}`, ...more];
@@ -86,7 +86,7 @@ test('the home window shows every app with its own name and version', { skip }, 
     assert.equal(await win.evaluate(() => typeof window.process), 'undefined');
     assert.deepEqual(await win.evaluate(() => Object.keys(window.insysSuite).sort()), ['apps', 'launch']);
     assert.equal(await win.evaluate(() => window.insysSuite.launch('no-such-app')), false, 'only an app of the suite can be started');
-    assert.equal(await win.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true, 'the seven tiles fit the window without scrolling');
+    assert.equal(await win.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true, 'the tiles of all the apps fit the window without scrolling');
     // arrow keys move between the tiles
     await win.focus('.tile[data-app="pdf-editor"]');
     await win.keyboard.press('ArrowRight');

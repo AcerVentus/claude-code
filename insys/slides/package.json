@@ -2,7 +2,7 @@
   "name": "insys-slides",
   "productName": "InSys Slides",
   "version": "1.0.0",
-  "description": "InSys Slides: a presentation app for building decks and presenting them, with PowerPoint files in and out.",
+  "description": "InSys Slides: build presentations and present them, with PowerPoint files in and out.",
   "author": "InSys",
   "license": "MIT",
   "private": true,

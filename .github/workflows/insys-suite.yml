@@ -33,7 +33,7 @@ defaults:
 
 env:
   # The apps of the suite, as in insys/suite/scripts/assemble.mjs (APP_IDS).
-  INSYS_APPS: pdf-editor sheets photo tracker writer projects video
+  INSYS_APPS: pdf-editor sheets photo tracker writer projects video slides
 
 jobs:
   test:
@@ -66,7 +66,7 @@ jobs:
           npm install --no-save playwright@1.63.0
           npx playwright install --with-deps chromium
           sudo apt-get install -y --no-install-recommends xvfb ffmpeg poppler-utils
-          for app in pdf-editor sheets photo; do
+          for app in pdf-editor sheets photo slides; do
             python -m pip install -r "../$app/tests/requirements.txt"
           done
 
@@ -140,7 +140,7 @@ jobs:
           echo "INSYS_FFMPEG=$(cd ../video && node -p "require('ffmpeg-static')")" >> "$GITHUB_ENV"
           npm ci
           npm install --no-save playwright@1.63.0
-          for app in pdf-editor sheets photo; do
+          for app in pdf-editor sheets photo slides; do
             python -m pip install -r "../$app/tests/requirements.txt"
           done
         env:
