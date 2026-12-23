@@ -103,6 +103,9 @@ export async function ok(page) {
 export async function download(page, fn) {
   const [dl] = await Promise.all([page.waitForEvent('download'), fn()]);
   const file = await dl.path();
+  // the file leaves a moment before the save is over: wait for the end of it and for the window to show it
+  await page.waitForFunction(() => document.getElementById('busy').hidden);
+  await drawn(page); await drawn(page);
   return { name: dl.suggestedFilename(), data: fs.readFileSync(file) };
 }
 /** Do something that asks for a file, and answer with these files: [{ name, data }] or paths. */

@@ -1,7 +1,7 @@
 // Everything done with the mouse on the editing surface: picking, moving, resizing, turning,
 // reshaping, cropping, drawing new shapes, dragging the lines of a table and the guides.
 // A drag changes the deck as it goes and becomes one step of the history when it ends.
-import { app, containerNow, partNow, refresh, emit, saveSettings } from './state.js';
+import { app, containerNow, partNow, refresh, emit, saveSettings, isMac } from './state.js';
 import { view, draw, drawOverlay, toSlide, hitAt, select, startEdit, stopEdit, isLine, overlayState, gridStep, takesText, rowEdges, zoomStep } from './stage.js';
 import { placed, bounds, apply, invert, parentMatrix, storeBox } from './core/transform.js';
 import { findShape, nextShapeId, newShape, newTextBox, newConnector, lookOf, boxOf } from './core/model.js';
@@ -16,6 +16,10 @@ export const dragging = () => !!drag;
 
 // ---- snapping -----------------------------------------------------------------------------------
 /** The lines a moving thing can snap to: the slide's edges and middle, the guides, and the other shapes. */
+/** The key that makes a drag leave a copy behind, or a resize keep the middle in place: Option on a Mac, Ctrl elsewhere. */
+const copyKey = (e) => (isMac() ? e.altKey : e.ctrlKey);
+/** The key that places things freely while it is held, with no lining up: Command on a Mac, Alt elsewhere. */
+const freeKey = (e) => (isMac() ? e.metaKey : e.altKey);
 function snapLines(skip) {
   const doc = app.doc, c = containerNow(doc), size = doc.deck.meta.size;
   const v = [{ at: 0 }, { at: size.w / 2 }, { at: size.w }], h = [{ at: 0 }, { at: size.h / 2 }, { at: size.h }];
@@ -167,11 +171,13 @@ function down(e) {
   // inside a group that is selected already, a click reaches the shape itself
   const topSelected = before.includes(hit.top) || before.some((sid) => { const en = entryOf(sid); return en && en.top.shape.id === hit.top; });
   const child = hit.id !== hit.top && topSelected;
-  let ids;
-  if (add) { ids = before.includes(hit.top) ? before.filter((x) => x !== hit.top) : [...before.filter((x) => !findParentGroup(c, x)), hit.top]; select(ids); }
+  let ids, off = null;
+  // Ctrl on a shape that is selected: a drag moves a copy of the selection, a plain click takes the shape out of it
+  if (add && before.includes(hit.top) && copyKey(e) && !e.shiftKey) { ids = before; off = hit.top; }
+  else if (add) { ids = before.includes(hit.top) ? before.filter((x) => x !== hit.top) : [...before.filter((x) => !findParentGroup(c, x)), hit.top]; select(ids); }
   else if (before.includes(hit.top) || before.includes(hit.id)) { ids = before; stopEdit(); }
   else { ids = [hit.top]; select(ids, { cell: f && f.shape.kind === 'tbl' && hit.cell ? { id: hit.id, r0: hit.cell[0], c0: hit.cell[1], r1: hit.cell[0], c1: hit.cell[1] } : null }); }
-  start('move', { ids, hit, add, child, fresh: !before.includes(hit.top) && !before.includes(hit.id), copy: (e.ctrlKey || e.altKey) && !e.shiftKey });
+  start('move', { ids, hit, add, off, child, fresh: !before.includes(hit.top) && !before.includes(hit.id), copy: copyKey(e) && !e.shiftKey });
 }
 const findParentGroup = (c, id) => { const f = findShape(c, id); return f ? f.group : null; };
 
@@ -210,7 +216,7 @@ function step(e) {
     case 'move': {
       let dx = p.x - drag.p0.x, dy = p.y - drag.p0.y;
       if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-      const s = snapBox({ x: drag.b0.x + dx, y: drag.b0.y + dy, w: drag.b0.w, h: drag.b0.h }, drag.lines, app.settings.snap && !e.altKey);
+      const s = snapBox({ x: drag.b0.x + dx, y: drag.b0.y + dy, w: drag.b0.w, h: drag.b0.h }, drag.lines, app.settings.snap && !freeKey(e));
       if (!e.shiftKey || dx) dx += s.dx;
       if (!e.shiftKey || dy) dy += s.dy;
       rewind();
@@ -225,14 +231,14 @@ function step(e) {
       let pp = toParent(e0, p);
       // an upright shape at the top of the slide snaps its moving sides
       overlayState.guides = [];
-      if (!e0.parent && !(e0.box.rot || 0) && app.settings.snap && !e.altKey) {
+      if (!e0.parent && !(e0.box.rot || 0) && app.settings.snap && !freeKey(e)) {
         const tol = tolerance();
         if (/[ew]/.test(drag.handle)) { const sx = nearest([pp.x], drag.lines.v, tol); if (sx) { pp = { ...pp, x: sx.line.at }; overlayState.guides.push({ axis: 'v', at: sx.line.at, from: Math.min(e0.box.y, sx.line.from ?? 0), to: Math.max(e0.box.y + e0.box.h, sx.line.to ?? drag.lines.size.h) }); } }
         if (/[ns]/.test(drag.handle)) { const sy = nearest([pp.y], drag.lines.h, tol); if (sy) { pp = { ...pp, y: sy.line.at }; overlayState.guides.push({ axis: 'h', at: sy.line.at, from: Math.min(e0.box.x, sy.line.from ?? 0), to: Math.max(e0.box.x + e0.box.w, sy.line.to ?? drag.lines.size.w) }); } }
       }
       const corner = drag.handle.length === 2;
       const keep = s.kind === 'pic' || s.kind === 'kept' ? corner && !e.shiftKey : e.shiftKey;
-      const nb = pulled(e0.box, drag.handle, pp, { keep, centre: e.ctrlKey || e.metaKey, noFlip: s.kind === 'tbl' || s.kind === 'grp' || s.kind === 'kept' });
+      const nb = pulled(e0.box, drag.handle, pp, { keep, centre: copyKey(e), noFlip: s.kind === 'tbl' || s.kind === 'grp' || s.kind === 'kept' });
       ownBox(doc.deck, c, s);
       const oldW = s.w || 1, oldH = s.h || 1;
       storeBox({ shape: s, sx: e0.sx, sy: e0.sy, ox: e0.ox, oy: e0.oy }, nb);
@@ -308,7 +314,7 @@ function step(e) {
       const key = drag.which === 'p1' ? 'st' : 'end';
       if (s.kind === 'cxn' && !e0.parent) {
         const site = nearestSite(doc.deck, c, p.x, p.y, (14 / view.z) * EMU_PX, s.id);
-        if (site && !e.altKey) { q = { x: site.x, y: site.y, ang: site.ang }; s[key] = { id: site.id, idx: site.idx }; overlayState.sites = [{ x: site.x, y: site.y, on: true }]; } else delete s[key];
+        if (site && !freeKey(e)) { q = { x: site.x, y: site.y, ang: site.ang }; s[key] = { id: site.id, idx: site.idx }; overlayState.sites = [{ x: site.x, y: site.y, on: true }]; } else delete s[key];
       }
       if (e.shiftKey && !s[key]) {
         // a free end with Shift held runs along a multiple of 15 degrees
@@ -476,6 +482,7 @@ function up(e) {
 /** A click that was not a drag. */
 function clicked(d, e) {
   const doc = app.doc, c = containerNow(doc);
+  if (d.hit && d.off != null) { select(doc.sel.filter((x) => x !== d.off)); return; }
   if (!d.hit || d.add) return;
   const at = { x: e.clientX, y: e.clientY };
   if (d.hit.link && (e.ctrlKey || e.metaKey)) { app.followLink && app.followLink(d.hit.link); return; }

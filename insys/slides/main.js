@@ -141,16 +141,15 @@ function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
   // audience sees them), on the screen the presenter chose.
   wc.on('will-navigate', (e) => e.preventDefault());
   wc.setWindowOpenHandler(({ url }) => {
-    let u = null;
-    try { u = new URL(url); } catch { return { action: 'deny' }; }
-    if (u.protocol !== 'insys:' || u.host !== 'app' || u.pathname !== '/show.html') return { action: 'deny' };
+    const u = showUrl(url);
+    if (!u) return { action: 'deny' };
     const want = Number(u.searchParams.get('display'));
     const full = u.searchParams.get('full') === '1';
     const displays = screen.getAllDisplays();
     const display = displays.find((d) => d.id === want) || screen.getDisplayMatching(win.getBounds());
     const area = display.bounds;
     const opts = full
-      ? { x: area.x, y: area.y, width: area.width, height: area.height, fullscreen: true, frame: false }
+      ? { x: area.x, y: area.y, width: area.width, height: area.height, frame: false, ...(isMac ? { simpleFullscreen: true } : { fullscreen: true }) }
       : { x: area.x + Math.round(area.width * 0.1), y: area.y + Math.round(area.height * 0.1), width: Math.round(area.width * 0.8), height: Math.round(area.height * 0.8) };
     return {
       action: 'allow',
@@ -162,7 +161,8 @@ function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
   });
   wc.on('did-create-window', (child) => {
     child.setMenuBarVisibility(false);
-    child.webContents.on('will-navigate', (e) => e.preventDefault());
+    // the window loads the show's own page and nothing else
+    child.webContents.on('will-navigate', (e, url) => { if (!showUrl(url)) e.preventDefault(); });
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.once('closed', () => { if (!child.isDestroyed()) child.destroy(); });
   });
@@ -170,7 +170,7 @@ function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
 
   // With unsaved changes the page asks, presentation by presentation, before the window goes.
   win.on('close', (e) => {
-    if (!TEST_HOME && !win.isMaximized() && !win.isFullScreen()) { const s = readState(); const [width, height] = win.getSize(); writeState({ ...s, bounds: { width, height } }); }
+    if (!TEST_HOME && !win.isMaximized() && !isFull(win)) { const s = readState(); const [width, height] = win.getSize(); writeState({ ...s, bounds: { width, height } }); }
     if (!st.unsaved || st.closing) return;
     e.preventDefault();
     wc.send('menu', 'close-window');
@@ -181,6 +181,19 @@ function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
     if (quitting && !mainWindows().length) app.quit();
   });
   return win;
+}
+/**
+ * Whether a window fills its screen. On a Mac the show uses the plain kind of full screen: it is
+ * there at once, with no slide into a space of its own, and a window on a second screen stays
+ * as it is (with "Displays have separate Spaces" turned off, the system's own full screen blanks
+ * every other screen, which would blank the presenter's).
+ */
+const isFull = (win) => win.isFullScreen() || (isMac && win.isSimpleFullScreen());
+/** The address of the show's page inside the app, or null for any other address. */
+function showUrl(url) {
+  let u = null;
+  try { u = new URL(url); } catch { return null; }
+  return u.protocol === 'insys:' && u.host === 'app' && u.pathname === '/show.html' ? u : null;
 }
 const mainWindows = () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && winState.has(w.webContents.id));
 
@@ -569,8 +582,12 @@ function registerIpc() {
   ipcMain.handle('set-full-screen', (e, on) => {
     const win = winOf(e);
     if (!win || !known(e)) return false;
-    const was = win.isFullScreen();
-    if (was !== !!on) win.setFullScreen(!!on);
+    const was = isFull(win);
+    if (was === !!on) return was;
+    if (!isMac) win.setFullScreen(!!on);
+    else if (on) win.setSimpleFullScreen(true);
+    else if (win.isSimpleFullScreen()) win.setSimpleFullScreen(false);
+    else win.setFullScreen(false);
     return was;
   });
 

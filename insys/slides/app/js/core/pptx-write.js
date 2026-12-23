@@ -51,14 +51,18 @@ export function writePptx(deck, { kind = deck.meta.kind || 'pptx', thumbnail = n
     if (m.src && W.orig(m.src.path) && sigOf(m) === m.src.sig) { W.copy(p); continue; }
     const P = W.part(p, CT.master);
     P.rel(REL.theme, W.pathOf.get(deck.themes[m.themeId]));
-    P.done(writeMaster(W, m, P));
+    const xml = writeMaster(W, m, P);
+    carryUnnamed(W, m, P);
+    P.done(xml);
   }
   for (const l of Object.values(deck.layouts)) {
     const p = W.pathOf.get(l);
     if (l.src && W.orig(l.src.path) && sigOf(l) === l.src.sig) { W.copy(p); continue; }
     const P = W.part(p, CT.layout);
     P.rel(REL.master, W.pathOf.get(deck.masters[l.masterId]));
-    P.done(writeContainer(W, l, P, 'p:sldLayout', { type: l.type && l.type !== 'cust' ? l.type : null, matchingName: l.matchingName || null, preserve: l.preserve ? 1 : null, userDrawn: l.userDrawn ? 1 : null, showMasterSp: l.showMasterSp === false ? 0 : null }));
+    const xml = writeContainer(W, l, P, 'p:sldLayout', { type: l.type && l.type !== 'cust' ? l.type : null, matchingName: l.matchingName || null, preserve: l.preserve ? 1 : null, userDrawn: l.userDrawn ? 1 : null, showMasterSp: l.showMasterSp === false ? 0 : null });
+    carryUnnamed(W, l, P);
+    P.done(xml);
   }
 
   // 4. slides and their notes
@@ -75,7 +79,9 @@ export function writePptx(deck, { kind = deck.meta.kind || 'pptx', thumbnail = n
       const P = W.part(p, CT.slide);
       P.rel(REL.layout, W.pathOf.get(deck.layouts[s.layoutId]));
       if (notes.path) P.rel(REL.notes, notes.path);
-      P.done(writeContainer(W, s, P, 'p:sld', { showMasterSp: s.showMasterSp === false ? 0 : null, showMasterPhAnim: s.phAnim === undefined ? null : s.phAnim ? 1 : 0, show: s.hidden ? 0 : null }));
+      const xml = writeContainer(W, s, P, 'p:sld', { showMasterSp: s.showMasterSp === false ? 0 : null, showMasterPhAnim: s.phAnim === undefined ? null : s.phAnim ? 1 : 0, show: s.hidden ? 0 : null });
+      carryUnnamed(W, s, P);
+      P.done(xml);
     }
     if (notes.write) notes.write(p);
   }
@@ -85,6 +91,30 @@ export function writePptx(deck, { kind = deck.meta.kind || 'pptx', thumbnail = n
   writeRoot(W, { thumbnail, now });
   W.follow();
   return W.zip(level, now);
+}
+
+/** Kinds of pointer a slide, layout or master gets from the writer itself. */
+const OWN_KINDS = new Set(['slideLayout', 'slideMaster', 'notesSlide', 'theme', 'notesMaster']);
+/**
+ * A part can point at others without naming them anywhere in its own text: a slide's comments,
+ * a colour override, the drawings of embedded objects from older files. When the part is
+ * written afresh nothing in its text would bring these pointers back, so they are carried over
+ * from the part it was read from. (A pointer the text does name comes back with the piece of
+ * text that names it, and goes when that piece is deleted.)
+ */
+function carryUnnamed(W, obj, P) {
+  const from = obj.src && W.actual(obj.src.path);
+  if (!from) return;
+  const text = partText(W.orig(from));
+  for (const [id, r] of Object.entries(W.origRels(from))) {
+    const kind = relKind(r.type);
+    if (OWN_KINDS.has(kind) || text.includes(`"${id}"`) || text.includes(`'${id}'`)) continue;
+    if (r.mode === 'External') { P.rel(r.type, r.target, 'External', id); continue; }
+    const target = W.actual(r.target);
+    if (!target) continue;
+    if (kind === 'slide') { if ([...W.slidePath.values()].includes(target)) P.rel(r.type, target, 'Internal', id); continue; }
+    P.rel(r.type, SHARED_OK.has(kind) ? target : W.claim(target, P.path), 'Internal', id);
+  }
 }
 
 // ---- the writer's bookkeeping -----------------------------------------------------------------

@@ -350,3 +350,84 @@ test('after opening, the person is told in words what the file holds that Slides
   kept.slides[kept.order[0]].transition = { type: 'fade', speed: 'med', click: true };
   assert.doesNotMatch(keptNotice(kept), /transition/);
 });
+
+test('a video, an embedded sheet, a diagram, an equation, an EMF picture and a comment are shown, moved and written back whole', { skip: needsPython }, async () => {
+  const { slideSvg } = await import('../app/js/render/slide.js');
+  const src = fixture('objects.pptx');
+  const { deck, warnings } = readPptx(src);
+  assert.deepEqual(warnings, []);
+  const [film, sheet, mixed] = deck.order.map((id) => deck.slides[id]);
+  const kinds = (s) => s.shapes.map((x) => (x.kind === 'kept' ? `kept:${x.what}` : x.av ? `pic:${x.av}` : x.kind));
+  assert.deepEqual(kinds(film), ['sp', 'pic:video']);
+  assert.deepEqual(kinds(sheet), ['sp', 'kept:object']);
+  assert.deepEqual(kinds(mixed), ['sp', 'kept:diagram', 'pic', 'kept:equation']);
+  // what each is shown as
+  assert.equal(deck.media.get(film.shapes[1].media).type, 'image/png', 'a video is shown by its cover picture');
+  assert.equal(sheet.shapes[1].display.shapes[0].kind, 'pic', 'an embedded object by the picture stored for it');
+  assert.deepEqual(mixed.shapes[1].display.shapes.map((d) => plainText(d.text)), ['Plan', 'Do'], 'a diagram by the drawing PowerPoint stored of it');
+  assert.equal(deck.media.get(mixed.shapes[2].media).type, 'image/x-emf');
+  assert.equal(mixed.shapes[3].display.shapes.length, 1, 'an equation by its stand-in');
+  // drawn without a fault, the diagram with its words
+  const svgs = deck.order.map((id) => slideSvg(deck, deck.slides[id]));
+  assert.match(svgs[2], />Plan</);
+  assert.match(svgs[2], />Do</);
+  assert.match(svgs[2], />Picture \(EMF\) kept in the file</, 'a picture of a kind that cannot be drawn says so');
+  // the person is told
+  assert.deepEqual(keptCounts(deck), { animated: 0, transitions: 0, chart: 0, diagram: 1, equation: 1, ink: 0, model: 0, object: 1, video: 1, audio: 0, comments: 1, macros: false });
+  assert.equal(keptNotice(deck), 'This file has things InSys Slides keeps but cannot change yet: 1 video (shown as a still picture), 1 diagram, 1 equation, 1 embedded object, comments. They stay in the file when you save.');
+  // a change on every slide: each title, and each kept thing moved and made larger
+  for (const s of [film, sheet, mixed]) {
+    s.shapes[0].text.paras[0].runs[0].text = `Changed: ${plainText(s.shapes[0].text)}`;
+    for (const x of s.shapes.slice(1)) O.moveBy(deck, s, [x.id], IN / 2, IN / 4);
+  }
+  const moved = { film: { ...film.shapes[1] }, sheet: { ...sheet.shapes[1] }, diagram: { ...mixed.shapes[1] }, emf: { ...mixed.shapes[2] }, eq: { ...mixed.shapes[3] } };
+  const out = writePptx(deck);
+  const before = parts(src), after = parts(out);
+  const carried = Object.keys(before).filter((n) => /^ppt\/(media|embeddings|diagrams|comments)\/|^ppt\/commentAuthors\.xml$/.test(n));
+  assert.equal(carried.length, 13, `the film and its cover, the sheet and its picture, the equation's stand-in, the EMF, five diagram parts, the comments and their authors (${carried.join(', ')})`);
+  for (const n of carried) assert.ok(after[n] && same(before[n], after[n]), `${n} is written back byte for byte`);
+  // every slide still points at its parts
+  const rels = (n) => [...text(out, n).matchAll(/Type="[^"]*\/([A-Za-z]+)"[^>]*Target="([^"]+)"/g)].map((m) => `${m[1]}:${m[2].replace(/^\.\.\//, '')}`).sort();
+  assert.deepEqual(rels('ppt/slides/_rels/slide1.xml.rels').filter((r) => !/^slideLayout/.test(r)).map((r) => r.split(':')[0]).sort(), ['image', 'media', 'video']);
+  assert.ok(rels('ppt/slides/_rels/slide2.xml.rels').some((r) => /^(oleObject|package):embeddings\//.test(r)));
+  const r3 = rels('ppt/slides/_rels/slide3.xml.rels');
+  for (const want of ['comments:comments/comment1.xml', 'diagramColors:diagrams/colors1.xml', 'diagramData:diagrams/data1.xml', 'diagramDrawing:diagrams/drawing1.xml', 'diagramLayout:diagrams/layout1.xml', 'diagramQuickStyle:diagrams/quickStyle1.xml', 'image:media/drawing1.emf']) assert.ok(r3.includes(want), `slide 3 still has ${want} (${r3.join(', ')})`);
+  assert.match(text(out, 'ppt/_rels/presentation.xml.rels'), /commentAuthors\.xml/);
+  assert.match(text(out, '[Content_Types].xml'), /Extension="emf"/);
+  assert.match(text(out, '[Content_Types].xml'), /diagramDrawing\+xml/);
+  const x1 = text(out, 'ppt/slides/slide1.xml'), x3 = text(out, 'ppt/slides/slide3.xml');
+  assert.match(x1, /<a:videoFile r:link="rId\d+"\/>/);
+  assert.match(x1, /<p:timing>.*<p:video>.*<\/p:timing>/s, 'the film still starts as it did');
+  assert.match(x3, /<a14:m>.*E=mc\^2.*<\/a14:m>/s, 'the equation itself is in the file, not only its picture');
+  assert.match(x3, /<dgm:relIds [^>]*r:dm="rId\d+"/);
+  // the file is valid, and another reader finds the film and the sheet where they were moved to
+  const file = save(tmpDir(), 'objects-edited.pptx', out);
+  assert.deepEqual(validate(file), []);
+  const py = pyRead(file);
+  assert.deepEqual(py.slides.map((s) => s.shapes[0].text), ['Changed: A film', 'Changed: A sheet inside', 'Changed: A diagram, an equation, a drawing']);
+  assert.match(py.slides[0].shapes[1].type, /MEDIA/);
+  assert.match(py.slides[1].shapes[1].type, /OLE/);
+  assert.deepEqual([py.slides[0].shapes[1].x, py.slides[0].shapes[1].y], [moved.film.x, moved.film.y]);
+  assert.deepEqual([py.slides[1].shapes[1].x, py.slides[1].shapes[1].y], [moved.sheet.x, moved.sheet.y]);
+  // read again by Slides: everything is where it was put, and shown as before
+  const back = readPptx(out).deck;
+  const [f2, s2, m2] = back.order.map((id) => back.slides[id]);
+  assert.deepEqual(kinds(m2), ['sp', 'kept:diagram', 'pic', 'kept:equation']);
+  const place = (x) => [x.x, x.y, x.w, x.h];
+  assert.deepEqual(place(f2.shapes[1]), place(moved.film));
+  assert.deepEqual(place(s2.shapes[1]), place(moved.sheet));
+  assert.deepEqual(place(m2.shapes[1]), place(moved.diagram));
+  assert.deepEqual(place(m2.shapes[2]), place(moved.emf));
+  assert.deepEqual(place(m2.shapes[3]), place(moved.eq));
+  assert.deepEqual(m2.shapes[1].display.shapes.map((d) => plainText(d.text)), ['Plan', 'Do']);
+  assert.equal(f2.shapes[1].av, 'video');
+  // a kept thing that is deleted takes its parts out of the slide, and the file stays valid
+  O.deleteShapes(m2, [m2.shapes[1].id, m2.shapes[3].id]);
+  O.deleteShapes(f2, [f2.shapes[1].id]);
+  const out2 = writePptx(back);
+  assert.doesNotMatch(text(out2, 'ppt/slides/slide3.xml'), /dgm:relIds|a14:m/);
+  assert.doesNotMatch(text(out2, 'ppt/slides/slide1.xml'), /videoFile|<p:video>/);
+  assert.deepEqual(validate(save(tmpDir(), 'objects-deleted.pptx', out2)), []);
+  const py2 = pyRead(save(tmpDir(), 'objects-deleted-2.pptx', out2));
+  assert.deepEqual(py2.slides.map((s) => s.shapes.length), [1, 2, 2]);
+});

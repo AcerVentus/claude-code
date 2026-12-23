@@ -2,7 +2,8 @@
 // who opened it. Nothing here changes the deck.
 import { walkShapes } from './model.js';
 
-const ANIMATES = /<p:(anim|animEffect|animMotion|animRot|animScale|animClr|set|cmd|audio|video)\b/;
+// A slide's timing also holds how a video or a sound on it starts. That alone is no animation.
+const ANIMATES = /<p:(anim|animEffect|animMotion|animRot|animScale|animClr|set)\b/;
 const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 /** The counts: { animated, transitions, chart, diagram, equation, ink, model, object, video, audio, comments, macros }. */
