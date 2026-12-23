@@ -387,7 +387,9 @@ function createPreview(p, e) {
   overlayState.sites = null;
   if (drag.tool === 'connector') {
     const tol = (14 / view.z) * EMU_PX;
-    const s1 = nearestSite(doc.deck, c, b.x0, b.y0, tol), s2 = nearestSite(doc.deck, c, b.x1, b.y1, tol);
+    const s1 = nearestSite(doc.deck, c, b.x0, b.y0, tol);
+    let s2 = nearestSite(doc.deck, c, b.x1, b.y1, tol);
+    if (s1 && s2 && s1.id === s2.id) s2 = null;      // a line does not join a shape to itself
     drag.st = s1; drag.en = s2;
     overlayState.sites = [s1, s2].filter(Boolean).map((s) => ({ x: s.x, y: s.y, on: true }));
     if (s1) { b.x0 = s1.x; b.y0 = s1.y; }

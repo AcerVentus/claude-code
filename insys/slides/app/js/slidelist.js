@@ -334,9 +334,10 @@ function wireNotes() {
 // ---- keeping in step ----------------------------------------------------------------------------
 function drawFrame() {
   const doc = app.doc;
-  const sideOn = !!doc && app.settings.side;
-  $('sidebar').hidden = !sideOn;
   const master = !!doc && doc.view.mode === 'master';
+  // with all slides laid out, the list of slides beside them would say the same thing twice
+  const sideOn = !!doc && app.settings.side && !(doc.view.sorter && !master);
+  $('sidebar').hidden = !sideOn;
   const tab = master ? 'slides' : app.settings.sideTab;
   for (const b of $('sidebar').querySelectorAll('.tab')) { b.classList.toggle('active', b.dataset.tab === tab); b.setAttribute('aria-selected', String(b.dataset.tab === tab)); b.textContent = b.dataset.tab === 'slides' ? (master ? 'Master and layouts' : 'Slides') : 'Outline'; b.hidden = master && b.dataset.tab === 'outline'; }
   $('pane-slides').hidden = tab !== 'slides';

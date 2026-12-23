@@ -29,12 +29,14 @@ export class History {
     this.undone = [];     // steps that can be done again
     this.version = 0;     // goes up with every change, undo and redo
     this.saved = 0;       // the version that is on disk
+    this.savedStep = null; // the step that was the latest when the deck was saved (null: none had been made)
     this.listeners = new Set();
   }
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit(step, how) { for (const fn of this.listeners) { try { fn(step, how); } catch (err) { console.error(err); } } }
-  get dirty() { return this.version !== this.saved; }
-  markSaved() { this.saved = this.version; }
+  /** Whether the deck differs from what is on disk. Undoing back to the saved state makes it clean again. */
+  get dirty() { return (this.done[this.done.length - 1] || null) !== this.savedStep; }
+  markSaved() { this.saved = this.version; this.savedStep = this.done[this.done.length - 1] || null; }
   canUndo() { return this.done.length > 0; }
   canRedo() { return this.undone.length > 0; }
   undoLabel() { return this.done.length ? this.done[this.done.length - 1].label : ''; }
@@ -62,7 +64,7 @@ export class History {
     const after = parts.map((p) => take(this.deck, p));
     const now = Date.now();
     const last = this.done[this.done.length - 1];
-    const same = last && opts.merge && last.merge === opts.merge && now - last.time < 2000 && !this.undone.length && this.saved !== this.version
+    const same = last && opts.merge && last.merge === opts.merge && now - last.time < 2000 && !this.undone.length && last !== this.savedStep
       && last.parts.length === parts.length && last.parts.every((p, i) => p === parts[i]);
     let step;
     if (same) { last.after = after; last.time = now; step = last; } else {

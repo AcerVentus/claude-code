@@ -55,6 +55,8 @@ export function showMenu(anchor, items) {
         it.checked !== undefined ? h('span', { class: 'tick' }, it.checked ? '✓' : '') : null, h('span', { class: 'lbl' }, it.label), it.hint ? h('span', { class: 'hint' }, it.hint) : null));
     }
   }
+  // where some entries can be ticked, every entry leaves room for the tick, so that the words line up
+  if (items.some((it) => it && it !== '-' && it.checked !== undefined)) menu.classList.add('ticks');
   document.getElementById('menus').append(menu);
   const r = anchor instanceof Element ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, bottom: anchor.y, top: anchor.y };
   const mw = menu.offsetWidth, mh = menu.offsetHeight;

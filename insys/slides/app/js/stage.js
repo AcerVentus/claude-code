@@ -52,8 +52,10 @@ export function layout() {
   const doc = app.doc;
   if (!doc) return;
   view.W = doc.deck.meta.size.w / EMU_PX; view.H = doc.deck.meta.size.h / EMU_PX;
+  const before = view.z;
   view.z = zoomNow(doc);
   doc.zoomNow = view.z;
+  if (view.z !== before) emit('zoom', view.z);      // the status bar shows the size the slide really has
   const canvas = $('canvas');
   canvas.style.width = `${n(view.W * view.z)}px`;
   canvas.style.height = `${n(view.H * view.z)}px`;

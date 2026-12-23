@@ -23,7 +23,7 @@ export function frame(box) {
   const a = cos * fx, b = sin * fx, c = -sin * fy, d = cos * fy;
   return [a, b, c, d, cx - (a * box.w) / 2 - (c * box.h) / 2, cy - (b * box.w) / 2 - (d * box.h) / 2];
 }
-export const matrixCss = (m, scale = 1) => `matrix(${[m[0], m[1], m[2], m[3], m[4] * scale, m[5] * scale].map((v) => Math.round(v * 1e5) / 1e5).join(' ')})`;
+export const matrixCss = (m, scale = 1) => `matrix(${[m[0], m[1], m[2], m[3], m[4] * scale, m[5] * scale].map((v) => Math.round(v * 1e5) / 1e5).join(',')})`;
 
 /**
  * Every shape of a slide (or layout, or master) with where it really is:

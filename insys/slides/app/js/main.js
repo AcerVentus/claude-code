@@ -375,6 +375,7 @@ async function boot() {
   window.addEventListener('keydown', onEscape, true);
   window.addEventListener('blur', () => { app.space = false; });
   on('refresh', drawState);
+  on('zoom', () => { const doc = app.doc; if (doc) $('statusZoom').textContent = doc.view.sorter ? '' : `${Math.round(stage.view.z * 100)}%`; });
   on('doc', () => { if (!app.doc) drawWelcome(); app.tool = 'select'; app.painter = null; closeFind(); });
   on('saved', () => drawWelcome());
   // Ctrl+click on a link while editing: go where it leads

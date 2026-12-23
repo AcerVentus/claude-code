@@ -11,7 +11,7 @@ export const TEXT_CSS = `
 .sl-nowrap .sl-flow{width:max-content}
 .sl-n-c .sl-flow{align-self:center}.sl-n-r .sl-flow{align-self:flex-end}
 .sl-p{margin:0;padding:0;text-indent:0}
-.sl-p[data-bu]::before{content:attr(data-bu);display:inline-block;min-width:var(--bw,0px);text-indent:0;color:var(--bc,currentColor);font-family:var(--bf,inherit);font-size:var(--bs,100%);
+.sl-p[data-bu]::before{content:attr(data-bu);display:inline-block;box-sizing:border-box;min-width:var(--bw,0px);padding-right:.25em;text-indent:0;color:var(--bc,currentColor);font-family:var(--bf,inherit);font-size:var(--bs,100%);
   font-weight:400;font-style:normal;text-decoration:none;text-transform:none;letter-spacing:0;white-space:pre;text-align:left;background:none}
 .sl-p span[data-link]{cursor:inherit}
 .sl-table{border-collapse:collapse;border-spacing:0;table-layout:fixed;margin:0;padding:0;font-size:24px}

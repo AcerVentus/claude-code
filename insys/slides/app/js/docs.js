@@ -342,7 +342,8 @@ export async function adoptDoc(p) {
     await ensureFonts(deckFonts(deck));
     const d = makeDoc(deck, { name: p.name, path: p.path || null, kind: p.kind });
     d.history.done = p.done || []; d.history.undone = p.undone || [];
-    d.history.version = 1; d.history.saved = p.forced ? 0 : 1;
+    // what was unsaved in the window it came from is unsaved here
+    d.history.version = 1; d.history.markSaved(); d.forced = !!p.forced;
     d.notice = p.notice || ''; d.noticeGone = !!p.noticeGone;
     if (p.view) d.view = { ...d.view, ...p.view };
     addDoc(d);

@@ -297,8 +297,8 @@ function slideSections() {
   if (own && type === 'pic') out.push(row('Picture', h('button', { type: 'button', class: 'tb', onclick: () => pictureFill(true) }, iconEl('image'), h('span', {}, 'Choose another…'))));
   if (!master) out.push(check('Hide what the master draws behind the slide', c.showMasterSp === false, (v) => doc.history.edit('Slide background', [partNow(doc)], () => { const cc = containerNow(doc); if (v) cc.showMasterSp = false; else delete cc.showMasterSp; }), 'hide-master'));
   const res = [section(master ? 'Background' : 'Slide background', out)];
-  if (!master) res.push(section('This slide', row('', h('button', { type: 'button', class: 'tb', onclick: (e) => run('layout', e.currentTarget) }, iconEl('layout'), h('span', {}, 'Layout')), h('button', { type: 'button', class: 'tb', onclick: () => run('transition') }, iconEl('transition'), h('span', {}, 'Transition'))),
-    row('', h('button', { type: 'button', class: 'tb', onclick: () => run('reset-slide') }, iconEl('undo'), h('span', {}, 'Reset to the layout')), h('button', { type: 'button', class: 'tb', onclick: () => run('hide-slide') }, iconEl(c.hidden ? 'eye' : 'eyeoff'), h('span', {}, c.hidden ? 'Show in the show' : 'Hide in the show')))));
+  if (!master) res.push(section('This slide', h('div', { class: 'pbtns' }, h('button', { type: 'button', class: 'tb', onclick: (e) => run('layout', e.currentTarget) }, iconEl('layout'), h('span', {}, 'Layout')), h('button', { type: 'button', class: 'tb', onclick: () => run('transition') }, iconEl('transition'), h('span', {}, 'Transition'))),
+    h('div', { class: 'pbtns' }, h('button', { type: 'button', class: 'tb', onclick: () => run('reset-slide') }, iconEl('undo'), h('span', {}, 'Reset to the layout')), h('button', { type: 'button', class: 'tb', onclick: () => run('hide-slide') }, iconEl(c.hidden ? 'eye' : 'eyeoff'), h('span', {}, c.hidden ? 'Show in the show' : 'Hide in the show')))));
   return res;
 }
 

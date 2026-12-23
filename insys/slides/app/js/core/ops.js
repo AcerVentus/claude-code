@@ -336,13 +336,19 @@ export function setConnector(c, p1, p2) {
 }
 /** The connection point of a shape nearest to a place on the slide: { id, idx, x, y, d } or null. */
 export function nearestSite(deck, container, x, y, within, skipId = null) {
+  // A point inside a shape attaches to that shape's nearest point, however far the point is;
+  // outside every shape, a point within reach is taken.
   let best = null;
   for (const e of placed(deck, container)) {
     if (e.shape.id === skipId || e.shape.kind === 'grp' || e.shape.kind === 'cxn' || e.parent) continue;
     const look = e.shape.geom || (inheritance(deck, container, e.shape).find((s) => s.geom) || {}).geom || { prst: 'rect' };
+    const local = apply(invert(e.m), x, y);
+    const inside = local.x >= 0 && local.y >= 0 && local.x <= e.box.w && local.y <= e.box.h;
     connectionSites(look, e.box.w, e.box.h).forEach((s, idx) => {
       const p = apply(e.m, s.x, s.y), d = Math.hypot(p.x - x, p.y - y);
-      if (d <= within && (!best || d < best.d)) best = { id: e.shape.id, idx, x: p.x, y: p.y, d, ang: s.ang + (e.box.rot || 0) };
+      if (!inside && d > within) return;
+      // a shape drawn later lies on top, so among shapes the point is inside of, the later one wins
+      if (!best || (inside && !best.inside) || (inside === best.inside && (inside ? e.shape.id !== best.id || d < best.d : d < best.d))) best = { id: e.shape.id, idx, x: p.x, y: p.y, d, inside, ang: s.ang + (e.box.rot || 0) };
     });
   }
   return best;
