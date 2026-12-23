@@ -90,8 +90,11 @@ function pasteShapes(clip) {
   const here = same && clip.ref === partNow(doc);
   const shapes = structuredClone(clip.shapes);
   if (!same) O.detach(shapes);
-  // on the slide it came from, each paste lands a little further off; elsewhere, in the same place
-  clip.pastes = here ? (clip.pastes || 0) + 1 : 0;
+  // on the slide it came from a paste lands a little off the original; on another slide the first
+  // lands in the same place; and each further paste on the same slide lands a little further off
+  const where = `${doc.id}|${partNow(doc)}`;
+  clip.pastes = clip.lastAt === where ? (clip.pastes || 0) + 1 : here ? 1 : 0;
+  clip.lastAt = where;
   const off = clip.pastes * 228600;
   const kx = same ? 1 : Math.min(1, deck.meta.size.w / clip.size.w, deck.meta.size.h / clip.size.h);
   let ids = [];

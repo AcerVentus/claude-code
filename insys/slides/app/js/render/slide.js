@@ -241,11 +241,13 @@ function drawEntry(C, cont, e, own) {
   for (let p = e.parent; p; p = p.parent) if (p.shape.hidden) return '';
   const w = e.box.w / EMU_PX, h = e.box.h / EMU_PX;
   const tag = own ? ` data-id="${s.id}" data-top="${e.top.shape.id}"` : '';
-  const link = s.link ? ` data-link="${esc(JSON.stringify(s.link))}"` : '';
+  // what the item shows, for people who cannot see it (its alt text)
+  const alt = s.descr ? ` role="img" aria-label="${esc(s.descr)}"` : '';
+  const link = (s.link ? ` data-link="${esc(JSON.stringify(s.link))}"` : '') + alt;
   const frame = matrixCss(e.m, 1 / EMU_PX);
   let inner = '';
   if (s.kind === 'tbl') inner = drawTable(C, cont, e, w);
-  else if (s.kind === 'kept') return `<g class="sl-sh sl-kept"${tag}>${drawKept(C, cont, e, w, h)}</g>`;
+  else if (s.kind === 'kept') return `<g class="sl-sh sl-kept"${tag}${alt}>${drawKept(C, cont, e, w, h)}</g>`;
   else inner = drawShape(C, cont, e, w, h, own);
   if (!inner) return '';
   const look = s.kind === 'tbl' ? null : lookOf(C.deck, cont, s);

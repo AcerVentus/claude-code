@@ -2,7 +2,7 @@
 // call in a step of the history (history.js), so each is undone as one.
 import { newId, walkShapes, findShape, nextShapeId, renumber, boxOf, inheritance, layoutOf, masterOf, isEmptyText, isTitleType, para, textBody, plainPara, lookOf, bodyPropsOf, levelDefaults } from './model.js';
 import { placed, bounds, apply, invert, frame, mul, boxFromMatrix, storeBox, parentMatrix, IDENTITY } from './transform.js';
-import { connectionSites } from './geometry.js';
+import { connectionSites, isLinePreset } from './geometry.js';
 import { slideFromLayout } from './themes.js';
 
 // ---- slides -----------------------------------------------------------------------------------
@@ -94,25 +94,35 @@ export function resetSlide(deck, slideId) {
   const slide = deck.slides[slideId];
   for (const s of slide.shapes) if (s.ph && inheritance(deck, slide, s).length) { delete s.x; delete s.y; delete s.w; delete s.h; delete s.rot; delete s.flipH; delete s.flipV; }
 }
-/** Another slide size. Everything on every slide, layout and master is stretched to the new shape. */
+/**
+ * Another slide size. Layouts and masters are stretched to the new shape, and so are the
+ * placeholders, tables and lines of the slides, and whatever spans a slide from edge to edge.
+ * Everything else on a slide (shapes, pictures, groups) keeps its proportions, so that a circle
+ * stays a circle, and keeps its place relative to the slide.
+ */
 export function resizeDeck(deck, w, h, type = null) {
-  const fx = w / deck.meta.size.w, fy = h / deck.meta.size.h;
+  const old = deck.meta.size;
+  const fx = w / old.w, fy = h / old.h;
   const even = Math.min(fx, fy);
-  const scale = (shapes, inGroup) => {
-    for (const s of shapes) {
-      if (s.x != null) {
-        if (s.kind === 'pic' && !inGroup) {
-          // a picture keeps its proportions and its place relative to the middle
-          const cx = (s.x + s.w / 2) * fx, cy = (s.y + s.h / 2) * fy;
-          s.w = Math.round(s.w * even); s.h = Math.round(s.h * even); s.x = Math.round(cx - s.w / 2); s.y = Math.round(cy - s.h / 2);
-        } else { s.x = Math.round(s.x * fx); s.y = Math.round(s.y * fy); s.w = Math.round(s.w * fx); s.h = Math.round(s.h * fy); }
-      }
-      if (s.kind === 'tbl') { s.cols = s.cols.map((c) => Math.round(c * fx)); for (const r of s.rows) r.h = Math.round(r.h * fy); }
-      if (s.kind === 'grp') { s.chX = Math.round((s.chX || 0) * fx); s.chY = Math.round((s.chY || 0) * fy); s.chW = Math.round((s.chW || s.w) * fx); s.chH = Math.round((s.chH || s.h) * fy); scale(s.children, true); }
-    }
+  const stretch = (s) => {
+    if (s.x != null) { s.x = Math.round(s.x * fx); s.y = Math.round(s.y * fy); s.w = Math.round(s.w * fx); s.h = Math.round(s.h * fy); }
+    if (s.kind === 'tbl') { s.cols = s.cols.map((c) => Math.round(c * fx)); for (const r of s.rows) r.h = Math.round(r.h * fy); }
+    // the members of a group live in the group's own space, which is stretched with it
   };
-  for (const table of [deck.slides, deck.layouts, deck.masters]) for (const c of Object.values(table)) scale(c.shapes, false);
+  const keep = (s) => {
+    const cx = (s.x + s.w / 2) * fx, cy = (s.y + s.h / 2) * fy;
+    s.w = Math.round(s.w * even); s.h = Math.round(s.h * even); s.x = Math.round(cx - s.w / 2); s.y = Math.round(cy - s.h / 2);
+  };
+  const spans = (s) => !s.rot && ((s.x <= old.w * 0.02 && s.x + s.w >= old.w * 0.98) || (s.y <= old.h * 0.02 && s.y + s.h >= old.h * 0.98));
+  for (const c of [...Object.values(deck.layouts), ...Object.values(deck.masters)]) for (const s of c.shapes) stretch(s);
+  for (const c of Object.values(deck.slides)) {
+    for (const s of c.shapes) {
+      const free = !s.ph && s.x != null && (s.kind === 'pic' || s.kind === 'grp' || (s.kind === 'sp' && !isLinePreset(s.geom && s.geom.prst)));
+      if (free && !spans(s)) keep(s); else stretch(s);
+    }
+  }
   deck.meta.size = { w, h, type };
+  for (const c of Object.values(deck.slides)) reroute(deck, c);
 }
 
 // ---- shapes -----------------------------------------------------------------------------------

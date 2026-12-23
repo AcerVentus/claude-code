@@ -6,7 +6,7 @@ import { h, showMenu } from './ui.js';
 import { iconEl } from './icons.js';
 import { slideSvg } from './render/slide.js';
 import { lineRatio, onFontsChanged } from './fonts.js';
-import { titleOf, plainPara, isTitleType, para, slideNo } from './core/model.js';
+import { titleOf, plainPara, isTitleType, para, slideNo, walkShapes } from './core/model.js';
 import { moveSlides, setNotes } from './core/ops.js';
 import { fitShapes } from './textedit.js';
 import { run, goToSlide, inMaster, can } from './actions.js';
@@ -195,7 +195,7 @@ function wireList(host) {
     else if (e.key === 'ArrowDown') go(i + cols); else if (e.key === 'ArrowUp') go(i - cols);
     else if (e.key === 'ArrowRight' && cols > 1) go(i + 1); else if (e.key === 'ArrowLeft' && cols > 1) go(i - 1);
     else if (e.key === 'Home') go(0); else if (e.key === 'End') go(order.length - 1);
-    else if (e.key === 'PageDown') go(i + 5 * cols); else if (e.key === 'PageUp') go(i - 5 * cols);
+    else if (e.key === 'PageDown') go(i + (cols > 1 ? 5 * cols : 1)); else if (e.key === 'PageUp') go(i - (cols > 1 ? 5 * cols : 1));   // in the list a slide, among all slides five rows
     else if (e.key === 'Enter' && !mod) { if (host.id === 'sorter') run('view-normal'); else run('new-slide'); e.preventDefault(); }
   });
   // dragging slides to another place
@@ -249,9 +249,15 @@ function wireList(host) {
 function titleShape(slide) { let t = null; const walk = (list) => { for (const s of list) { if (t) return; if (s.kind === 'grp') walk(s.children); else if (s.ph && isTitleType(s.ph.type) && s.kind === 'sp') t = s; } }; walk(slide.shapes); return t; }
 function drawOutline() {
   const doc = app.doc, host = $('outline');
-  if (!doc || doc.view.mode === 'master' || $('pane-outline').hidden) { if (!doc) host.replaceChildren(); return; }
+  if (!doc || doc.view.mode === 'master' || $('pane-outline').hidden) { if (!doc) { host.replaceChildren(); delete host.dataset.key; } return; }
   if (host.contains(document.activeElement) && document.activeElement.isContentEditable) return;   // a title is being typed
   const deck = doc.deck;
+  // When only the slide on screen changed, the list is left standing and only its mark moves: a
+  // click on a title first makes its slide the current one, and the title must still be there
+  // for the click to land in.
+  const key = JSON.stringify(deck.order.map((id) => { const out = [id]; walkShapes(deck.slides[id].shapes, (s) => { if (s.text) out.push(s.text.paras.map(plainPara).join('\n')); }); return out; }));
+  if (host.dataset.key === key && host.childElementCount === deck.order.length) { for (const el of host.children) el.classList.toggle('cur', el.dataset.slide === doc.view.slideId); return; }
+  host.dataset.key = key;
   host.replaceChildren(...deck.order.map((id, i) => {
     const slide = deck.slides[id];
     const ts = titleShape(slide);

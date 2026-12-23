@@ -60,8 +60,9 @@ export async function slideSize() {
   if (w === size.w && hh === size.h) return;
   stopEdit();
   await busy('Changing the slide size…', async () => {
-    doc.history.edit('Change the slide size', ['all'], () => resizeDeck(deck, w, hh, p && !r.portrait ? p.type : null), { merge: 'size' });
-    app.refitDeck(doc, 'size');
+    const step = app.stepKey('size');
+    doc.history.edit('Change the slide size', ['all'], () => resizeDeck(deck, w, hh, p && !r.portrait ? p.type : null), { merge: step });
+    app.refitDeck(doc, step, 'Change the slide size');
   });
 }
 

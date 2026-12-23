@@ -258,10 +258,11 @@ A.theme = (anchor) => {
     onPick: ({ theme, variant, fonts }) => {
       stopEdit();
       const fontsOf = () => ensureFonts(deckFonts(deck));
-      doc.history.edit('Change the theme', ['all'], () => { applyTheme(deck, theme, variant, fonts); }, { merge: 'theme' });
+      const step = stepKey('theme');
+      doc.history.edit('Change the theme', ['all'], () => { applyTheme(deck, theme, variant, fonts); }, { merge: step });
       saveSettings({ newTheme: theme });
       // the new fonts must be ready before the text is measured
-      fontsOf().then(() => { refitDeck(doc, 'theme'); });
+      fontsOf().then(() => { refitDeck(doc, step); });
       if (doc.view.mode === 'master') setView({ mode: 'slides' });
     },
     onFile: async () => {
@@ -271,8 +272,9 @@ A.theme = (anchor) => {
         const { deck: other } = readPptx(file.data);
         await ensureFonts(deckFonts(other));
         stopEdit();
-        doc.history.edit('Change the theme', ['all'], () => { O.adoptTheme(deck, other); });
-        refitDeck(doc, 'theme');
+        const step = stepKey('theme');
+        doc.history.edit('Change the theme', ['all'], () => { O.adoptTheme(deck, other); }, { merge: step });
+        refitDeck(doc, step, 'Change the theme');
       });
       if (doc.view.mode === 'master') setView({ mode: 'slides' });
       toast(`Every slide now has the theme of ${file.name}.`);
@@ -280,10 +282,14 @@ A.theme = (anchor) => {
     onMaster: () => A['view-master'](),
   });
 };
-/** After a change that reaches every slide: fit all text again, as part of the same step. */
-function refitDeck(doc, merge) {
+/** A mark that joins the parts of one change into one step to undo, and nothing else with it. */
+let steps = 0;
+const stepKey = (what) => `${what}:${++steps}`;
+app.stepKey = stepKey;
+/** After a change that reaches every slide: fit all text again, as part of the same step (`merge` is that step's mark). */
+function refitDeck(doc, merge, label = 'Change the theme') {
   const deck = doc.deck;
-  doc.history.edit('Change the theme', ['all'], () => { for (const id of deck.order) fitAll(deck, deck.slides[id]); }, { merge });
+  doc.history.edit(label, ['all'], () => { for (const id of deck.order) fitAll(deck, deck.slides[id]); }, { merge });
 }
 app.refitDeck = refitDeck;
 A.transition = () => D.transition();

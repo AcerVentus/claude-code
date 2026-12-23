@@ -53,7 +53,13 @@ export const deckInfo = (page) => page.evaluate(() => {
 /** The box of a shape of the slide on screen, as the page draws it: { x, y, w, h, cx, cy } in window pixels. */
 export const boxOf = (page, id) => page.evaluate((id) => {
   const el = document.querySelector(`#slide g.sl-sh[data-id="${id}"]`);
-  if (!el) return null;
+  if (!el) {
+    // a group has no drawing of its own: its box is the box around its members
+    const rs = [...document.querySelectorAll(`#slide g.sl-sh[data-top="${id}"]`)].map((m) => m.getBoundingClientRect());
+    if (!rs.length) return null;
+    const l = Math.min(...rs.map((r) => r.left)), t = Math.min(...rs.map((r) => r.top)), rr = Math.max(...rs.map((r) => r.right)), bb = Math.max(...rs.map((r) => r.bottom));
+    return { x: l, y: t, w: rr - l, h: bb - t, cx: (l + rr) / 2, cy: (t + bb) / 2 };
+  }
   const hit = el.querySelector('.sl-hit') || el;
   const r = hit.getBoundingClientRect();
   return { x: r.left, y: r.top, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
@@ -119,3 +125,39 @@ export const bigPng = (page) => page.evaluate(() => {
   g.fillStyle = '#1f5fb4'; g.fillRect(0, 0, 240, 120); g.fillStyle = '#ffc83d'; g.fillRect(20, 20, 60, 60);
   return c.toDataURL('image/png').split(',')[1];
 }).then((b64) => Buffer.from(b64, 'base64'));
+/** Type into the title of the slide on screen, as a person does: click it, type, Escape twice. */
+export async function typeTitle(page, text) {
+  const s = await slide(page);
+  const t = s.shapes.find((x) => /title/i.test(x.ph || ''));
+  const b = await boxOf(page, t.id);
+  await page.mouse.click(b.cx, b.cy);
+  await drawn(page);
+  await page.keyboard.type(text);
+  await key(page, 'Escape');
+  await key(page, 'Escape');
+}
+/** A shape of the slide on screen exactly as the presentation holds it. */
+export const raw = (page, id) => page.evaluate((id) => {
+  const { app } = window.insys;
+  const doc = app.doc, deck = doc.deck;
+  const c = doc.view.mode === 'master' ? (doc.view.masterRef.kind === 'layout' ? deck.layouts : deck.masters)[doc.view.masterRef.id] : deck.slides[doc.view.slideId];
+  const find = (list) => { for (const s of list) { if (s.id === id) return s; if (s.children) { const f = find(s.children); if (f) return f; } } return null; };
+  return JSON.parse(JSON.stringify(find(c.shapes), (k, v) => (k === 'src' ? undefined : v)));
+}, id);
+/** The titles of all slides in order, with "(hidden)" after a hidden one. */
+export const titles = (page) => page.evaluate(() => {
+  const d = window.insys.app.doc.deck;
+  return d.order.map((id) => { const s = d.slides[id]; const t = s.shapes.find((x) => x.ph && /title/i.test(x.ph.type || '')); return (t && t.text ? t.text.paras.map((p) => p.runs.map((r) => r.text || '').join('')).join(' ') : '') + (s.hidden ? ' (hidden)' : ''); });
+});
+/** The handles around the selection: { name: { x, y } } in window pixels. */
+export const handles = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#overlay [data-h]')].map((h) => { const r = h.getBoundingClientRect(); return [h.dataset.h, { x: r.left + r.width / 2, y: r.top + r.height / 2 }]; })));
+/** Draw a preset shape on the slide from one place to another (parts of the slide's width and height). */
+export async function drawShape(page, prst, from, to) {
+  await page.click('#toolShape');
+  await page.click(`#menus [data-prst="${prst}"]`);
+  await drawn(page);
+  await drag(page, await at(page, from[0], from[1]), await at(page, to[0], to[1]));
+  return (await slide(page)).sel[0];
+}
+export const toastText = (page) => page.evaluate(() => document.getElementById('toasts').innerText);
+export const px = (emu) => Math.round(emu / 9525);

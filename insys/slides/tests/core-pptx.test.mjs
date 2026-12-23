@@ -247,7 +247,7 @@ test('everything 1.0 can put on a slide survives a save: fills, outlines, effect
   assert.equal(py.slides[1].shapes[0].text, 'Bold italic up\x0blink\nThird level');
   assert.equal(py.slides[1].shapes[0].runs[0][3].link, 'https://example.org/a?b=1&c=2');
   assert.equal(Math.round(py.slides[1].shapes[0].rot), 15);
-  assert.deepEqual(py.slides[1].shapes[4].spans, [[1, 0, 2, 1]]);
+  assert.deepEqual(py.slides[1].shapes[4].spans, [[1, 1, 1], [1, 1, 1], [0, 1, 1]], 'the first cell of row two runs down over row three');
   // each transition as the standard writes it
   const xmlOf = (i) => text(out, `ppt/slides/slide${i + 2}.xml`);
   assert.match(xmlOf(0), /<p:transition><p:cut\/><\/p:transition>/);
