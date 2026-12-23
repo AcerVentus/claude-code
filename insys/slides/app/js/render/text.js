@@ -173,8 +173,9 @@ export function parasHtml(deck, container, shape, body, env, opts = {}) {
  */
 export function bodyShell(deck, container, shape, body, w, h, opts = {}) {
   const props = opts.cell ? { wrap: true, anchor: 't', lIns: 91440, tIns: 45720, rIns: 91440, bIns: 45720, autofit: 'none', vert: 'horz', cols: 1, ...(opts.cell.props || {}) } : bodyPropsOf(deck, container, shape);
-  const scale = props.autofit === 'norm' && props.fontScale ? props.fontScale : 1;
-  const red = props.autofit === 'norm' && props.lnSpcRed ? props.lnSpcRed : 0;
+  // opts.fit tries another shrink than the one stored (measuring, to find the one that fits)
+  const scale = opts.fit ? opts.fit.scale : props.autofit === 'norm' && props.fontScale ? props.fontScale : 1;
+  const red = opts.fit ? opts.fit.red : props.autofit === 'norm' && props.lnSpcRed ? props.lnSpcRed : 0;
   const pad = `${n((props.tIns ?? 45720) / EMU_PX)}px ${n((props.rIns ?? 91440) / EMU_PX)}px ${n((props.bIns ?? 45720) / EMU_PX)}px ${n((props.lIns ?? 91440) / EMU_PX)}px`;
   const anchor = props.anchor === 'ctr' ? 'ctr' : props.anchor === 'b' ? 'b' : 't';
   const vert = props.vert && props.vert !== 'horz' ? props.vert : null;

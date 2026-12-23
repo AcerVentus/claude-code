@@ -2,24 +2,27 @@
 //
 // A change names the parts of the deck it touches: 'deck' (the order of the slides, the slide
 // size and the other facts about the whole deck), 'slide:<id>', 'layout:<id>', 'master:<id>',
-// 'theme:<id>'. A copy of each part is kept from before and after the change. A part that is
-// not there before (a new slide) is removed again by undo.
+// 'theme:<id>', or 'all' for a change that reaches everywhere (another theme, another slide
+// size). A copy of each part is kept from before and after the change. A part that is not
+// there before (a new slide) is removed again by undo.
 
 const TABLES = { slide: 'slides', layout: 'layouts', master: 'masters', theme: 'themes' };
 function take(deck, part) {
+  if (part === 'all') return structuredClone({ meta: deck.meta, order: deck.order, slides: deck.slides, layouts: deck.layouts, masters: deck.masters, themes: deck.themes });
   if (part === 'deck') return structuredClone({ meta: deck.meta, order: deck.order });
   const [kind, id] = part.split(':');
   const v = deck[TABLES[kind]][id];
   return v === undefined ? null : structuredClone(v);
 }
 function put(deck, part, copy) {
+  if (part === 'all') { Object.assign(deck, structuredClone(copy)); return; }
   if (part === 'deck') { const c = structuredClone(copy); deck.meta = c.meta; deck.order = c.order; return; }
   const [kind, id] = part.split(':');
   if (copy === null) delete deck[TABLES[kind]][id]; else deck[TABLES[kind]][id] = structuredClone(copy);
 }
 
 export class History {
-  constructor(deck, limit = 400) {
+  constructor(deck, limit = Infinity) {
     this.deck = deck;
     this.limit = limit;
     this.done = [];       // steps that can be undone

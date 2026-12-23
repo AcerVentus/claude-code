@@ -1,6 +1,6 @@
 // What can be done to a deck: each function changes the deck in place. The window wraps every
 // call in a step of the history (history.js), so each is undone as one.
-import { newId, walkShapes, findShape, nextShapeId, renumber, boxOf, inheritance, layoutOf, masterOf, isEmptyText, isTitleType, para, textBody, plainPara } from './model.js';
+import { newId, walkShapes, findShape, nextShapeId, renumber, boxOf, inheritance, layoutOf, masterOf, isEmptyText, isTitleType, para, textBody, plainPara, lookOf, bodyPropsOf, levelDefaults } from './model.js';
 import { placed, bounds, apply, invert, frame, mul, boxFromMatrix, storeBox, parentMatrix, IDENTITY } from './transform.js';
 import { connectionSites } from './geometry.js';
 import { slideFromLayout } from './themes.js';
@@ -135,13 +135,38 @@ export function deleteShapes(container, ids) {
   // a connector lets go of a shape that is gone
   walkShapes(container.shapes, (s) => { if (s.kind === 'cxn') for (const end of ['st', 'end']) if (s[end] && gone.has(s[end].id)) delete s[end]; });
 }
+/**
+ * Make a placeholder a shape of its own that looks the same: its place, its fill and outline
+ * and the look of its text at every level are written into it, and it stops taking after the
+ * layout. Used for copies, which must not turn into a second title of the slide.
+ */
+export function standalone(deck, container, shape) {
+  if (shape.kind === 'grp') { for (const c of shape.children) standalone(deck, container, c); return shape; }
+  if (!shape.ph) return shape;
+  ownBox(deck, container, shape);
+  if (shape.kind === 'sp') {
+    const look = lookOf(deck, container, shape);
+    if (shape.geom === undefined && look.geom) shape.geom = structuredClone(look.geom);
+    if (shape.fill === undefined && look.fill && !look.fillPh) shape.fill = structuredClone(look.fill);
+    if (look.line && !look.linePh) shape.line = structuredClone(look.line);
+    const props = bodyPropsOf(deck, container, shape);
+    const lst = {};
+    for (let lvl = 0; lvl < 9; lvl++) lst[lvl + 1] = structuredClone(levelDefaults(deck, container, shape, lvl));
+    if (!shape.text) shape.text = textBody([para()]);
+    shape.text.props = { ...props };
+    shape.text.lst = lst;
+  }
+  delete shape.ph;
+  delete shape.src;
+  return shape;
+}
 /** Copies of shapes, set a little off from the originals. Returns the new ids. */
 export function duplicateShapes(deck, container, ids, dx = 228600, dy = 228600) {
   const made = [];
   const byList = new Map();
   for (const id of ids) { const f = findShape(container, id); if (f) { if (!byList.has(f.list)) byList.set(f.list, []); byList.get(f.list).push(f.shape); } }
   for (const [list, shapes] of byList) {
-    const copies = shapes.map((s) => { ownBox(deck, container, s); const c = structuredClone(s); delete c.ph; delete c.src; return c; });
+    const copies = shapes.map((s) => { const c = structuredClone(s); delete c.src; if (list === container.shapes) standalone(deck, container, c); else delete c.ph; return c; });
     renumber(copies, container);
     for (const c of copies) { c.x += dx; c.y += dy; made.push(c.id); }
     list.push(...copies);
@@ -415,7 +440,7 @@ export function setNotes(slide, text) {
 
 // ---- tables -----------------------------------------------------------------------------------
 const newCell = (like) => ({ text: textBody([para('', like ? { ...(like.text.paras[0] || {}).pr } : {}, like ? { ...((like.text.paras[0] || {}).end || {}) } : {})]), ...(like && like.fill ? { fill: structuredClone(like.fill) } : {}) });
-const tableSize = (t) => { t.w = t.cols.reduce((a, b) => a + b, 0); t.h = t.rows.reduce((a, r) => a + r.h, 0); };
+export const tableSize = (t) => { t.w = t.cols.reduce((a, b) => a + b, 0); t.h = t.rows.reduce((a, r) => a + r.h, 0); };
 /** The cell that really holds the place (row, col): a joined cell's first one. */
 export function originOf(t, row, col) {
   let r = row, c = col;
@@ -491,7 +516,6 @@ export function splitCell(t, r, c) {
   for (let i = r; i < r + rs; i++) for (let j = c; j < c + gs; j++) { const x = t.rows[i].cells[j]; delete x.hMerge; delete x.vMerge; }
   delete cell.rowSpan; delete cell.gridSpan;
 }
-export { tableSize };
 
 // ---- from one deck to another -----------------------------------------------------------------
 /** Bring the pictures a set of shapes uses from another deck. Media that is already here under the same name is shared. */
@@ -506,5 +530,128 @@ export function adoptMedia(deck, shapes, mediaFrom) {
     if (s.kind === 'tbl') for (const row of s.rows) for (const c of row.cells) note(c.fill);
   });
   for (const id of need) { if (!deck.media.has(id) && mediaFrom.has(id)) deck.media.set(id, mediaFrom.get(id)); }
+}
+/**
+ * Cut what a copied thing still holds of the file it came from, so that it can live in another
+ * deck: kept pieces of the old file (they point into that file), and objects that are only kept
+ * (a chart, a diagram) become the shapes they are drawn with, or a labelled box.
+ */
+export function detach(value) {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const v = value[i];
+      if (v && typeof v === 'object' && v.t === 'x' && typeof v.raw === 'string') { value.splice(i--, 1); continue; }   // an equation inside a line of text
+      if (v && typeof v === 'object' && v.kind === 'kept') value[i] = standIn(v);
+      detach(value[i]);
+    }
+    return value;
+  }
+  if (!value || typeof value !== 'object') return value;
+  delete value.src; delete value.notesSrc; delete value.keep; delete value.raw;
+  if (value.x && typeof value.x === 'object') delete value.x;
+  if (value.blip && typeof value.blip === 'string') delete value.blip;
+  for (const v of Object.values(value)) if (v && typeof v === 'object') detach(v);
+  return value;
+}
+function standIn(s) {
+  const box = { x: s.x || 0, y: s.y || 0, w: s.w || 0, h: s.h || 0 };
+  if (s.display && s.display.shapes && s.display.shapes.length) {
+    const b = s.display.box || box;
+    return { kind: 'grp', id: s.id, name: s.name || 'Group', ...box, ...(s.rot ? { rot: s.rot } : {}), chX: b.x || 0, chY: b.y || 0, chW: b.w || box.w || 1, chH: b.h || box.h || 1, children: structuredClone(s.display.shapes) };
+  }
+  const label = `${(s.what || 'object')[0].toUpperCase()}${(s.what || 'object').slice(1)} (not copied)`;
+  return {
+    kind: 'sp', id: s.id, name: s.name || 'Object', ...box, geom: { prst: 'rect' }, fill: { t: 'solid', c: { t: 'rgb', v: 'E9E9EC' } }, line: { fill: { t: 'solid', c: { t: 'rgb', v: 'B9B9C0' } }, w: 9525, dash: 'dash' },
+    text: { props: { anchor: 'ctr' }, lst: {}, paras: [{ pr: { algn: 'ctr' }, runs: [{ t: 'r', text: label, rp: { sz: 12, fill: { t: 'solid', c: { t: 'rgb', v: '6B6B76' } } } }], end: {} }] },
+  };
+}
+/** After shapes inside a group moved or changed size: the group's box becomes the box around them, and nothing moves on the slide. */
+export function refitGroups(deck, container) {
+  const fit = (g) => {
+    for (const c of g.children) if (c.kind === 'grp') fit(c);
+    if (!g.children.length) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const c of g.children) {
+      const m = frame({ x: c.x || 0, y: c.y || 0, w: c.w || 0, h: c.h || 0, rot: c.rot || 0, flipH: !!c.flipH, flipV: !!c.flipV });
+      for (const [px, py] of [[0, 0], [c.w || 0, 0], [c.w || 0, c.h || 0], [0, c.h || 0]]) { const p = apply(m, px, py); x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    }
+    const chW = g.chW || g.w || 1, chH = g.chH || g.h || 1, chX = g.chX || 0, chY = g.chY || 0;
+    if (Math.abs(x0 - chX) < 1 && Math.abs(y0 - chY) < 1 && Math.abs(x1 - x0 - chW) < 1 && Math.abs(y1 - y0 - chH) < 1) return;
+    const sx = (g.w || 0) / chW, sy = (g.h || 0) / chH;
+    // the middle of the new inside, seen through the group as it is now, is the middle of the new box
+    const gm = frame({ x: g.x || 0, y: g.y || 0, w: g.w || 0, h: g.h || 0, rot: g.rot || 0, flipH: !!g.flipH, flipV: !!g.flipV });
+    const c = apply(gm, ((x0 + x1) / 2 - chX) * sx, ((y0 + y1) / 2 - chY) * sy);
+    const w = (x1 - x0) * sx, h = (y1 - y0) * sy;
+    g.x = Math.round(c.x - w / 2); g.y = Math.round(c.y - h / 2); g.w = Math.round(w); g.h = Math.round(h);
+    g.chX = Math.round(x0); g.chY = Math.round(y0); g.chW = Math.max(1, Math.round(x1 - x0)); g.chH = Math.max(1, Math.round(y1 - y0));
+  };
+  for (const s of container.shapes) if (s.kind === 'grp') fit(s);
+}
+/**
+ * Take the look of another deck (a template, or any presentation): its themes, masters and
+ * layouts replace this deck's, and every slide moves to the layout of the same kind.
+ */
+export function adoptTheme(deck, other) {
+  const masters = Object.values(other.masters);
+  if (!masters.length) return false;
+  const tmp = { meta: { size: { ...other.meta.size } }, slides: {}, layouts: {}, masters: {}, themes: {} };
+  const themeIds = new Map(), layoutIds = new Map();
+  const media = [];
+  for (const m of masters) {
+    const theme = other.themes[m.themeId];
+    if (theme && !themeIds.has(theme.id)) { const t = detach(structuredClone(theme)); t.id = newId(deck, 't'); themeIds.set(theme.id, t.id); tmp.themes[t.id] = t; }
+    const copy = detach(structuredClone(m));
+    copy.id = newId(deck, 'm');
+    copy.themeId = themeIds.get(m.themeId);
+    delete copy.fileId;
+    copy.layoutIds = [];
+    for (const lid of m.layoutIds) {
+      const l = other.layouts[lid];
+      if (!l) continue;
+      const lc = detach(structuredClone(l));
+      lc.id = newId(deck, 'l'); lc.masterId = copy.id;
+      delete lc.fileId;
+      layoutIds.set(lid, lc.id);
+      copy.layoutIds.push(lc.id);
+      tmp.layouts[lc.id] = lc;
+      media.push(lc);
+    }
+    tmp.masters[copy.id] = copy;
+    media.push(copy);
+  }
+  if (tmp.meta.size.w !== deck.meta.size.w || tmp.meta.size.h !== deck.meta.size.h) resizeDeck(tmp, deck.meta.size.w, deck.meta.size.h);
+  for (const c of media) {
+    adoptMedia(deck, c.shapes, other.media);
+    if (c.bg && c.bg.fill && c.bg.fill.t === 'pic' && c.bg.fill.media && !deck.media.has(c.bg.fill.media) && other.media.has(c.bg.fill.media)) deck.media.set(c.bg.fill.media, other.media.get(c.bg.fill.media));
+  }
+  for (const t of Object.values(tmp.themes)) for (const list of [t.fmt && t.fmt.fills, t.fmt && t.fmt.bgFills]) for (const f of list || []) if (f && f.t === 'pic' && f.media && other.media.has(f.media)) deck.media.set(f.media, other.media.get(f.media));
+  const oldLayouts = deck.layouts, oldMasters = deck.masters;
+  const first = Object.values(tmp.masters)[0];
+  deck.themes = tmp.themes; deck.masters = tmp.masters; deck.layouts = tmp.layouts;
+  const firstList = first.layoutIds.map((id) => deck.layouts[id]);
+  for (const id of deck.order) {
+    const slide = deck.slides[id];
+    const old = oldLayouts[slide.layoutId];
+    const pick = (old && firstList.find((l) => l.type === old.type && l.name === old.name)) || (old && firstList.find((l) => l.type && l.type !== 'cust' && l.type === old.type)) || (old && firstList.find((l) => l.name === old.name)) || firstList[1] || firstList[0];
+    if (pick) setLayoutKeepingText(deck, slide, pick.id, oldLayouts, oldMasters);
+    delete slide.clrMapOvr;
+  }
+  for (const [k, v] of Object.entries(other.tableStyles || {})) if (!deck.tableStyles[k]) deck.tableStyles[k] = v;
+  if (other.meta.defaultText && Object.keys(other.meta.defaultText).length) deck.meta.defaultText = detach(structuredClone(other.meta.defaultText));
+  return true;
+}
+/** Point a slide at a layout of new masters. Its placeholders find their partners by kind, as in setLayout. */
+function setLayoutKeepingText(deck, slide, layoutId) {
+  const layout = deck.layouts[layoutId];
+  const targets = layout.shapes.filter((s) => s.ph);
+  const used = new Set();
+  for (const s of slide.shapes) {
+    if (!s.ph) continue;
+    const type = s.ph.type || 'obj';
+    const t = targets.find((x) => !used.has(x) && (x.ph.type || 'obj') === type && (x.ph.idx ?? null) === (s.ph.idx ?? null)) || targets.find((x) => !used.has(x) && (x.ph.type || 'obj') === type)
+      || targets.find((x) => !used.has(x) && famOf(x.ph.type || 'obj') === famOf(type));
+    if (t) { used.add(t); s.ph = { ...t.ph }; }
+  }
+  slide.layoutId = layoutId;
 }
 export { masterOf, layoutOf, IDENTITY };

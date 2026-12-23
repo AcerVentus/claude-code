@@ -86,6 +86,12 @@ const PATTERNS = {
   smConfetti: (x, y) => [0, 21, 42, 63, 14, 35, 56, 7].includes(m8(y) * 8 + m8(x)) || BAYER[m8(y) * 8 + m8(x)] < 5, lgConfetti: (x, y) => ((x >> 1) * 3 + (y >> 1) * 5) % 8 < 2,
   horzBrick: (x, y) => y % 4 === 0 || (m8(x + (y % 8 < 4 ? 0 : 4)) === 0), diagBrick: (x, y) => m8(x + y) === 0 || (m8(x - y) === 0 && m8(x) < 4),
 };
+/** Which dots of the 8 by 8 tile of a pattern are in the front colour: on(x, y). */
+export function patternOn(prst) {
+  const pct = /^pct(\d+)$/.exec(prst || '');
+  return pct ? (x, y) => BAYER[y * 8 + x] < (Number(pct[1]) * 64) / 100 : PATTERNS[prst] || ((x, y) => BAYER[y * 8 + x] < 32);
+}
+export const PATTERN_NAMES = ['pct5', 'pct10', 'pct20', 'pct25', 'pct30', 'pct40', 'pct50', 'pct60', 'pct70', 'pct75', 'pct80', 'pct90', ...Object.keys(PATTERNS)];
 function patternDef(C, cont, fill, ph) {
   const fg = colour(C, cont, fill.fg, ph), bg = colour(C, cont, fill.bg, ph);
   const pct = /^pct(\d+)$/.exec(fill.prst || '');
@@ -261,6 +267,13 @@ function textMatrix(e) {
   const m = e.m;
   if (m[0] * m[3] - m[1] * m[2] >= 0) return m;
   return mul(m, [-1, 0, 0, 1, e.box.w, 0]);
+}
+/** Where the text of a placed shape goes: the CSS matrix of its frame, and the text rectangle inside that frame, in pixels. */
+export function textPlace(deck, cont, e) {
+  const look = lookOf(deck, cont, e.shape);
+  const geo = shapePaths(look.geom, e.box.w, e.box.h, 1 / EMU_PX);
+  const tm = textMatrix(e), r = geo.rect, w = e.box.w / EMU_PX;
+  return { css: matrixCss(tm, 1 / EMU_PX), x: tm !== e.m ? w - r.r : r.l, y: r.t, w: Math.max(1, r.r - r.l), h: Math.max(1, r.b - r.t) };
 }
 function drawShape(C, cont, e, w, h, own) {
   const s = e.shape, deck = C.deck;
