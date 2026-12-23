@@ -1,0 +1,25 @@
+Office Open XML shape definitions and schemas
+=============================================
+
+Two things in this folder tree come from the Office Open XML standard, ECMA-376
+("Office Open XML File Formats"), published by Ecma International:
+
+1. app/js/core/presets.data.js
+   The 187 preset shapes of the file format (rectangle, arrows, stars, callouts ...): their
+   adjust values, guide formulas, handles, connection points and outlines. The file is made
+   by scripts/presets.mjs from presetShapeDefinitions.xml, a file that is part of the
+   standard (Part 1, the electronic inserts). The script takes that file from the Apache POI
+   6.0.1 release on Maven Central (poi-6.0.1.jar, which carries it unchanged; Apache
+   License 2.0) and checks the download against a fixed checksum.
+
+2. tests/xsd/*.xsd
+   The standard's schemas for presentations and drawings (transitional conformance), used
+   only by the tests (tests/validate.py) to check that the files InSys Slides writes are
+   valid. They are not part of the app that is installed.
+
+Ecma International makes its standards and the files that belong to them available to all
+interested parties without restriction. The standard is at
+https://ecma-international.org/publications-and-standards/standards/ecma-376/
+
+Nothing else in InSys Slides is taken from Microsoft PowerPoint or any other program: the
+themes, layouts, icons and code are InSys's own.
