@@ -103,9 +103,19 @@ test('a click on a tile starts that app as a program of its own, under its own n
     const win = await app.firstWindow();
     await win.waitForSelector('body[data-ready="1"]');
     const tracker = apps.find((a) => a.id === 'tracker');
+    // The second click is made by the page itself the moment the first one arrives, so it lands
+    // while the app is opening however slow the machine is. Two clicks sent from here one after
+    // the other were more than 2.5 seconds apart on a busy Mac build machine, by which time the
+    // tile takes a press again, and the test counted two starts.
+    await win.evaluate(() => {
+      const tile = document.querySelector('.tile[data-app="tracker"]');
+      tile.addEventListener('click', () => {
+        tile.click(); // a second click while it opens starts nothing more
+        window.tileSaid = tile.querySelector('.ver').textContent;
+      }, { once: true });
+    });
     await win.click('.tile[data-app="tracker"]');
-    await win.click('.tile[data-app="tracker"]'); // a second click while it opens starts nothing more
-    assert.equal(await win.textContent('.tile[data-app="tracker"] .ver'), 'Opening…');
+    assert.equal(await win.evaluate(() => window.tileSaid), 'Opening…');
     const opened = await waitForTrace(box, (l) => l.event === 'window' && l.id === 'tracker', 'InSys Tracker opening its window');
     assert.equal(opened.name, tracker.name);
     assert.equal(opened.version, tracker.version, 'the app reports its own version, not the suite\'s');
