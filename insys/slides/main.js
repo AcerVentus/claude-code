@@ -149,7 +149,8 @@ function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
     const display = displays.find((d) => d.id === want) || screen.getDisplayMatching(win.getBounds());
     const area = display.bounds;
     const opts = full
-      ? { x: area.x, y: area.y, width: area.width, height: area.height, frame: false, ...(isMac ? { simpleFullscreen: true } : { fullscreen: true }) }
+      // On a Mac the window is put into the plain kind of full screen once it exists (see fillScreen).
+      ? { x: area.x, y: area.y, width: area.width, height: area.height, frame: false, ...(isMac ? {} : { fullscreen: true }) }
       : { x: area.x + Math.round(area.width * 0.1), y: area.y + Math.round(area.height * 0.1), width: Math.round(area.width * 0.8), height: Math.round(area.height * 0.8) };
     return {
       action: 'allow',
@@ -159,21 +160,35 @@ function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
       },
     };
   });
-  wc.on('did-create-window', (child) => {
+  wc.on('did-create-window', (child, details) => {
     child.setMenuBarVisibility(false);
     // the window loads the show's own page and nothing else
     child.webContents.on('will-navigate', (e, url) => { if (!showUrl(url)) e.preventDefault(); });
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    win.once('closed', () => { if (!child.isDestroyed()) child.destroy(); });
+    if (isMac) {
+      const u = showUrl(details && details.url);
+      if (u && u.searchParams.get('full') === '1') {
+        // This window fills its screen after the presenter's own window does (the page asks for
+        // that next, see 'set-full-screen'), or at once when that window fills its screen already.
+        showWindows.set(win, child);
+        if (isFull(win)) fillScreen(child);
+        child.on('close', () => { leaveScreen(child); });
+        child.once('closed', () => { if (showWindows.get(win) === child) showWindows.delete(win); });
+      }
+    }
+    win.once('closed', () => { if (!child.isDestroyed()) { if (isMac) leaveScreen(child); child.destroy(); } });
   });
   wc.on('context-menu', (_e, params) => { showContextMenu(win, params).catch(() => {}); });
 
   // With unsaved changes the page asks, presentation by presentation, before the window goes.
   win.on('close', (e) => {
     if (!TEST_HOME && !win.isMaximized() && !isFull(win)) { const s = readState(); const [width, height] = win.getSize(); writeState({ ...s, bounds: { width, height } }); }
-    if (!st.unsaved || st.closing) return;
-    e.preventDefault();
-    wc.send('menu', 'close-window');
+    if (st.unsaved && !st.closing) {
+      e.preventDefault();
+      wc.send('menu', 'close-window');
+      return;
+    }
+    if (isMac) leaveScreen(win); // a window that goes during a show gives the Dock and menu bar back
   });
   win.on('closed', () => {
     winState.delete(id);
@@ -189,6 +204,27 @@ function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
  * every other screen, which would blank the presenter's).
  */
 const isFull = (win) => win.isFullScreen() || (isMac && win.isSimpleFullScreen());
+/**
+ * The Mac's plain full screen, for one window or for two (the presenter's and the audience's).
+ * A window that enters it notes how the Dock and menu bar were and puts that back when it leaves,
+ * so windows have to leave in the reverse of the order they entered: otherwise the last one to
+ * leave puts back "hidden", and the Dock and menu bar stay away after the show. `filling` keeps
+ * that order, and leaveScreen keeps to it whichever window is asked to leave first.
+ */
+const filling = [];
+const showWindows = new Map(); // a presenter's window -> its audience window that is to fill a screen
+function fillScreen(win) {
+  if (win.isDestroyed() || win.isSimpleFullScreen()) return;
+  win.setSimpleFullScreen(true);
+  filling.push(win);
+}
+function leaveScreen(win) {
+  const at = filling.indexOf(win);
+  const later = at < 0 ? [] : filling.splice(at).slice(1).filter((w) => !w.isDestroyed() && w.isSimpleFullScreen());
+  for (const w of [...later].reverse()) w.setSimpleFullScreen(false);
+  if (!win.isDestroyed() && win.isSimpleFullScreen()) win.setSimpleFullScreen(false);
+  for (const w of later) fillScreen(w); // windows that entered later, and are staying, fill their screens again
+}
 /** The address of the show's page inside the app, or null for any other address. */
 function showUrl(url) {
   let u = null;
@@ -583,11 +619,19 @@ function registerIpc() {
     const win = winOf(e);
     if (!win || !known(e)) return false;
     const was = isFull(win);
-    if (was === !!on) return was;
-    if (!isMac) win.setFullScreen(!!on);
-    else if (on) win.setSimpleFullScreen(true);
-    else if (win.isSimpleFullScreen()) win.setSimpleFullScreen(false);
-    else win.setFullScreen(false);
+    if (!isMac) {
+      if (was !== !!on) win.setFullScreen(!!on);
+      return was;
+    }
+    const audience = showWindows.get(win);
+    if (on) {
+      if (!was) fillScreen(win);
+      if (audience) fillScreen(audience); // after the presenter's window, so that it leaves first
+    } else {
+      if (audience) leaveScreen(audience); // the show is over: its window is closing
+      if (win.isSimpleFullScreen()) leaveScreen(win);
+      else if (win.isFullScreen()) win.setFullScreen(false);
+    }
     return was;
   });
 

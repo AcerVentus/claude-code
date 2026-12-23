@@ -6,7 +6,7 @@
 // unsaved changes, the copies kept for recovery after a crash, and that the app asks the
 // internet for nothing.
 // Set INSYS_APP_EXE to the program of a packaged build to test that build.
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -114,6 +114,20 @@ function killAll() {
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
   else try { proc.kill('SIGKILL'); } catch { /* already gone */ }
 }
+// A test that fails halfway must not leave a show running, or a made-up screen, for the tests
+// after it: on the first Mac run one failure in the show made five later tests fail with it.
+afterEach(async () => {
+  if (!app || !page || page.isClosed()) return;
+  try {
+    await app.evaluate(({ screen }) => { if (globalThis.__realDisplays) { screen.getAllDisplays = globalThis.__realDisplays; delete globalThis.__realDisplays; } });
+    if (await page.evaluate(() => !!(window.insys && window.insys.app.show))) {
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !window.insys.app.show, null, { timeout: 5000 });
+    }
+    const showWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => /show$/.test(w.getTitle())).length);
+    for (let i = 0; i < 50 && (await showWindows()) > 0; i++) await sleep(100);
+  } catch { /* the app of that test has gone */ }
+});
 after(async () => {
   await stop();
   // Windows lets go of an app's files a moment after the app has gone
@@ -331,6 +345,9 @@ test('with a second screen the audience gets that screen, full screen, and the p
     globalThis.__realDisplays = screen.getAllDisplays;
     screen.getAllDisplays = () => [real, other];
   });
+  // where the Dock and the menu bar leave room for windows: the same after the show as before it
+  const room = () => app.evaluate(({ screen }) => { const d = screen.getPrimaryDisplay(); return { area: d.workArea, screen: d.bounds }; });
+  const before = await room();
   try {
     const screens = await state(() => window.insysNative.displays());
     assert.deepEqual(screens.map((d) => [d.label, d.here]), [[screens[0].label, true], ['Projector', false]]);
@@ -344,6 +361,13 @@ test('with a second screen the audience gets that screen, full screen, and the p
     const aud = w.find((x) => x.show), pres = w.find((x) => !x.show);
     assert.equal(aud.full, true, 'the audience window is full screen');
     assert.equal(pres.full, true, 'and so is the presenter view');
+    if (process.platform === 'darwin') {
+      // the made-up screen is 800 by 600: on a Mac the window has grown from that to the screen it is on
+      for (let i = 0; i < 50 && (await wins()).find((x) => x.show).bounds.width !== before.screen.width; i++) await sleep(100);
+      const b = (await wins()).find((x) => x.show).bounds;
+      assert.equal(b.width, before.screen.width, 'the audience window is as wide as its screen');
+      assert.ok(b.height >= before.area.height, `the audience window covers its screen from top to bottom (${b.height} of ${before.screen.height})`);
+    }
     assert.equal(await page.isVisible('.pv'), true);
     assert.match(await page.locator('.pv').innerText(), /Its middle|Its end|Next/);
     await page.keyboard.press('Escape');
@@ -352,6 +376,9 @@ test('with a second screen the audience gets that screen, full screen, and the p
     w = await wins();
     assert.equal(w.length, 1, 'the audience window closed with the show');
     assert.equal(w[0].full, false, 'and this window is as it was');
+    let after = await room();
+    for (let i = 0; i < 100 && JSON.stringify(after.area) !== JSON.stringify(before.area); i++) { await sleep(100); after = await room(); }
+    assert.deepEqual(after.area, before.area, 'the Dock and the menu bar are back where they were');
   } finally {
     await app.evaluate(({ screen }) => { screen.getAllDisplays = globalThis.__realDisplays; });
   }
