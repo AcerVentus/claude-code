@@ -40,3 +40,10 @@ export function pyRead(file) {
 }
 /** Write bytes to a new file in a folder and return its path. */
 export function save(dir, name, bytes) { const file = path.join(dir, name); fs.writeFileSync(file, bytes); return file; }
+/** A PDF as pypdf reads it: [{ w, h (points), text }] a page. */
+export function pdfPages(file) {
+  const code = 'import sys, json\nfrom pypdf import PdfReader\nr = PdfReader(sys.argv[1])\nprint(json.dumps([{"w": float(p.mediabox.width), "h": float(p.mediabox.height), "text": p.extract_text() or "", "images": len(p.images)} for p in r.pages]))';
+  const r = py(['-c', code, file]);
+  if (r.status !== 0) throw new Error(`pypdf could not read ${path.basename(file)}: ${r.stderr.slice(-800)}`);
+  return JSON.parse(r.stdout);
+}

@@ -329,6 +329,7 @@ export function shortcuts() {
   const m = modKey();
   const groups = [
     ['Presentations', [['New', `${m}N`], ['Open', `${m}O`], ['Save', `${m}S`], ['Save as', `${m}Shift+S`], ['Print or export a PDF', `${m}P`], ['Close the tab', `${m}W`], ['Next tab', 'Ctrl+Tab']]],
+    ['Editing', [['Undo', `${m}Z`], ['Redo', isMac() ? '⌘Shift+Z' : 'Ctrl+Y'], ['Cut, copy, paste', `${m}X, ${m}C, ${m}V`], ['Select everything on the slide', `${m}A`], ['Duplicate', `${m}D`], ['Delete', 'Delete'], ['Copy the look of an item', `${m}Shift+C`]]],
     ['Slides', [['New slide', `${m}M`], ['Duplicate', `${m}D`], ['Next and previous slide', 'Page Down, Page Up'], ['Move the slide up or down (in the slide list)', `${m}↑, ${m}↓`], ['Delete the slide (in the slide list)', 'Delete']]],
     ['Shapes', [['Move a little', 'Arrow keys'], ['Move one pixel', `${isMac() ? '⌥' : 'Alt+'}arrow keys`], ['Copy while dragging', `${isMac() ? '⌥' : 'Ctrl+'}drag`], ['Keep straight or keep proportions', 'Shift+drag'], ['Resize from the middle', `${m}drag`], ['Group, ungroup', `${m}G, ${m}Shift+G`], ['Next shape', 'Tab'], ['Type into the selected shape', 'Enter or F2'], ['Stop typing', 'Escape']]],
     ['Text', [['Bold, italic, underline', `${m}B, ${m}I, ${m}U`], ['Larger, smaller', `${m}Shift+>, ${m}Shift+<`], ['Left, centre, right', `${m}L, ${m}E, ${m}R`], ['One level in or out (in a list)', 'Tab, Shift+Tab'], ['Line break inside a paragraph', 'Shift+Enter'], ['Find and replace', `${m}F`], ['Link', `${m}K`]]],
