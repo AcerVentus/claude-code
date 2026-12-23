@@ -1,6 +1,6 @@
 # InSys Video
 
-Version 1.0. A video editor for Mac and Windows, part of the InSys suite. You
+Version 1.0.1. A video editor for Mac and Windows, part of the InSys suite. You
 bring in films, sound and pictures, cut them together on a timeline, add titles
 and transitions, and export the result as a film file. It runs entirely on your
 own computer: footage is never uploaded, and the app makes no network requests.

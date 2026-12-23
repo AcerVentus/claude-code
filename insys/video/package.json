@@ -1,7 +1,7 @@
 {
   "name": "insys-video",
   "productName": "InSys Video",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "InSys Video: cut film on a timeline, add titles and transitions, and export it, on your own computer.",
   "author": "InSys",
   "license": "MIT",

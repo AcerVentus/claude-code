@@ -1,0 +1,9 @@
+node_modules/
+dist/
+# put together by scripts/assemble.mjs from the apps and the design folder
+apps/
+icons/
+home/vendor/
+build/installer.nsh
+build/doc-*.icns
+build/doc-*.ico

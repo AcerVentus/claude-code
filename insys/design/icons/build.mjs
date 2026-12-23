@@ -127,6 +127,20 @@ export const APPS = {
       <rect x="150" y="684" width="360" height="170" rx="52" fill="#fff" opacity=".6"/>
       <path d="M720 664l105 105-105 105-105-105z" fill="#ffc83d" stroke="#ffc83d" stroke-width="28" stroke-linejoin="round"/>`,
   },
+  // Not an app: the icon of the suite itself (its installer and its home window, which starts the apps).
+  suite: {
+    name: 'InSys Suite', colour: 'Graphite', light: '#5d6673', deep: '#262b33', status: 'shipping',
+    glyph: () => `
+      <rect x="324" y="244" width="176" height="176" rx="40" fill="#fff"/>
+      <rect x="524" y="244" width="176" height="176" rx="40" fill="#fff" opacity=".78"/>
+      <rect x="324" y="444" width="176" height="176" rx="40" fill="#fff" opacity=".78"/>
+      <rect x="524" y="444" width="176" height="176" rx="40" fill="#ffc83d"/>`,
+    small: () => `
+      <rect x="172" y="172" width="312" height="312" rx="72" fill="#fff"/>
+      <rect x="540" y="172" width="312" height="312" rx="72" fill="#fff" opacity=".78"/>
+      <rect x="172" y="540" width="312" height="312" rx="72" fill="#fff" opacity=".78"/>
+      <rect x="540" y="540" width="312" height="312" rx="72" fill="#ffc83d"/>`,
+  },
 };
 
 /**

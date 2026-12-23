@@ -324,8 +324,12 @@ test('after a crash, a document with unsaved changes is brought back', opts, asy
   await toEnd(); await page.keyboard.type(' Not saved yet.');
   await page.waitForFunction(() => window.insys.app.doc.dirty);
   const dir = path.join(home, 'data', 'recovery');
-  // the copy is written a few seconds after the typing stops
-  for (let i = 0; i < 150 && !(fs.existsSync(dir) && fs.readdirSync(dir).some((n) => n.endsWith('.docx'))); i++) await new Promise((r) => setTimeout(r, 100));
+  // The copy is written a few seconds after the typing stops. It is two files, the document and
+  // then a note of its name, and only a copy that has both is brought back: wait for both. (On a
+  // slow Mac the app was once killed between the two, and the test then waited for a document
+  // the app had rightly not found.)
+  const copied = () => { const names = fs.existsSync(dir) ? fs.readdirSync(dir) : []; return names.some((n) => n.endsWith('.docx')) && names.some((n) => n.endsWith('.json')); };
+  for (let i = 0; i < 150 && !copied(); i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.docx')).length, 1);
   assert.deepEqual(onDisk(letter), ['Dear Sam,', 'Thank you for the book. PS: see you soon.'], 'the file itself is untouched');
   // the app dies without a chance to ask anything

@@ -6,16 +6,13 @@ import { timelineEnd } from './core/model.js';
 
 const LEAD_LIMIT = 0.5;    // seconds: the furthest ahead of the sound a frame is asked for while playing
 /**
- * Add a time to the last few kept in `list` (nine at most) and give the usual one: their average
- * with the two longest and the two shortest left out (the middle one while there are fewer than seven).
+ * Add a time to the last few kept in `list` (fifteen at most, half a second of film) and give the
+ * usual one: the middle one of them. Nearly half of them can be long waits without moving it.
  */
 function usual(list, ms) {
   list.push(ms);
-  if (list.length > 9) list.shift();
-  const sorted = [...list].sort((a, b) => a - b);
-  if (sorted.length < 7) return sorted[sorted.length >> 1];
-  const middle = sorted.slice(2, -2);
-  return middle.reduce((a, b) => a + b, 0) / middle.length;
+  if (list.length > 15) list.shift();
+  return [...list].sort((a, b) => a - b)[list.length >> 1];
 }
 const players = new Set();
 
@@ -79,9 +76,11 @@ export class Player {
     this.drawn++;
     this.lastMs = m.ms;
     if (this.playing && sent != null) {
-      // The usual time leaves the longest of the last nine out. A computer that stands still for half
+      // The usual time is the middle one of the last fifteen. A computer that stands still for half
       // a second now and then must not make the viewer fetch pictures half a second ahead: the stall
-      // is over when the next frame is asked for, and that frame would come far too early.
+      // is over when the next frame is asked for, and that frame would come far too early. (An
+      // average that only dropped the two longest of nine was still pulled up on GitHub's Mac, where
+      // stalls came several to the second, and the picture ran up to five frames ahead of the sound.)
       const now = performance.now();
       this.lag = usual(this.took, now - sent);
       if (this.arrivedAt) this.gap = usual(this.gaps, now - this.arrivedAt);

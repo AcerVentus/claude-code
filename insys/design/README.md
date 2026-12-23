@@ -77,6 +77,7 @@ the white glyph grows faint.)
 | InSys Video | Lagoon | `#2ec4c6` | `#0b7a82` |
 | InSys Slides | Saffron | `#f2bd2c` | `#c98a06` |
 | InSys Projects | Cerise | `#f0628f` | `#b61f57` |
+| InSys Suite (the one installer, `insys/suite`) | Graphite | `#5d6673` | `#262b33` |
 
 ### Adding an icon for a new app
 
