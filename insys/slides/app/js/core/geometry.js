@@ -77,12 +77,16 @@ const n2 = (v) => { const r = Math.round(v * 100) / 100; return Object.is(r, -0)
  * Returns { paths: [{ d, fill, stroke }], rect: { l, t, r, b }, get } where `fill` is 'norm',
  * 'none', 'lighten', 'lightenLess', 'darken' or 'darkenLess' and `get` looks a guide up.
  */
-export function shapePaths(geom, w, h) {
+/**
+ * The outlines of a shape of size w x h: { paths: [{ d, fill, stroke }], rect (where its text goes), get }.
+ * `k` scales what comes out (paths and rect), so that a shape measured in the file's units can be drawn in pixels.
+ */
+export function shapePaths(geom, w, h, k = 1) {
   const def = defOf(geom);
   const get = guides(def, w, h, (geom && geom.av) || {});
   const paths = [];
   for (const p of def.paths || []) {
-    const sx = p.w ? w / p.w : 1, sy = p.h ? h / p.h : 1;
+    const sx = (p.w ? w / p.w : 1) * k, sy = (p.h ? h / p.h : 1) * k;
     let d = '', cx = 0, cy = 0, startX = 0, startY = 0;
     for (const c of p.c) {
       const op = c[0];
@@ -116,8 +120,8 @@ export function shapePaths(geom, w, h) {
     if (d) paths.push({ d, fill: p.fill || 'norm', stroke: p.stroke !== false });
   }
   const rc = def.rect;
-  const rect = rc ? { l: get(rc[0]), t: get(rc[1]), r: get(rc[2]), b: get(rc[3]) } : { l: 0, t: 0, r: w, b: h };
-  if (!(rect.r > rect.l) || !(rect.b > rect.t)) { rect.l = 0; rect.t = 0; rect.r = w; rect.b = h; }
+  const rect = rc ? { l: get(rc[0]) * k, t: get(rc[1]) * k, r: get(rc[2]) * k, b: get(rc[3]) * k } : { l: 0, t: 0, r: w * k, b: h * k };
+  if (!(rect.r > rect.l) || !(rect.b > rect.t)) { rect.l = 0; rect.t = 0; rect.r = w * k; rect.b = h * k; }
   return { paths, rect, get };
 }
 

@@ -545,11 +545,11 @@ function readFrame(el, ctx) {
         // the drawing uses the same shapes as a slide under another prefix
         const root = normalizePrefixes(parseXml(partText(drawing).replace(/(<\/?)dsp:/g, '$1p:')));
         const tree = descendants(root, 'p:spTree')[0];
-        if (tree) s.display = { shapes: stripSrc(readShapes(tree, partCtx(st, drawRel.target, root))), rel: true };
+        if (tree) s.display = { shapes: stripSrc(readShapes(tree, partCtx(st, drawRel.target, root))), box: { x: 0, y: 0, w: s.w || 0, h: s.h || 0 } };
       }
     } else {
       const pic = descendants(gd, 'p:pic')[0];
-      if (pic) { const p = readPic(pic, ctx); s.display = { shapes: stripSrc([{ ...p, x: 0, y: 0, w: s.w, h: s.h }]), rel: true }; }
+      if (pic) { const p = readPic(pic, ctx); s.display = { shapes: stripSrc([{ ...p, x: 0, y: 0, w: s.w, h: s.h }]), box: { x: 0, y: 0, w: s.w || 0, h: s.h || 0 } }; }
     }
   } catch { /* shown as a labelled box */ }
   return s;
@@ -578,7 +578,7 @@ function readAlt(el, ctx) {
     const c = descendants(el, 'p:cNvPr')[0];
     if (c && !s.id) { s.id = intAttr(c, 'id', 0); s.name = attr(c, 'name', ''); }
   }
-  if (shapes.length) s.display = { shapes: stripSrc(shapes) };
+  if (shapes.length) s.display = { shapes: stripSrc(shapes), box: { x: s.x || 0, y: s.y || 0, w: s.w || 0, h: s.h || 0 } };
   s.k = keepRaw(st, ctx.raw(el));
   return s;
 }
