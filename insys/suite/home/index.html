@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InSys Suite</title>
+<link rel="icon" type="image/svg+xml" href="vendor/icons/suite-small.svg">
+<link rel="stylesheet" href="vendor/suite.css">
+<link rel="stylesheet" href="home.css">
+</head>
+<body>
+<main class="home">
+  <header class="head">
+    <img class="mark" src="vendor/icons/suite.svg" alt="">
+    <div>
+      <h1>InSys Suite</h1>
+      <p id="lead">Choose an app to start.</p>
+    </div>
+  </header>
+  <section id="apps" class="apps" aria-label="Apps"></section>
+  <footer class="foot">
+    <span id="version"></span>
+    <span>Everything stays on this computer. The apps make no network requests.</span>
+  </footer>
+</main>
+<p id="said" class="said" role="status" aria-live="polite"></p>
+<script src="home.js"></script>
+</body>
+</html>

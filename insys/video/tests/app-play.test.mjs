@@ -23,7 +23,7 @@ async function timeline() {
  * in time passed: a slow computer takes a moment to get going, and the film is what must be heard.
  * (Where there is no sound output a timer stands in, and the wait is for the playhead.)
  */
-async function listen(seconds) {
+async function listen(seconds, { before = null } = {}) {
   await s.run('go-start');
   await s.state(() => {
     const { engine } = window.insysApp;
@@ -35,14 +35,19 @@ async function listen(seconds) {
     // the engine drew it and how long it was on its way, and every moment the window itself stood still.
     const viewer = window.insysApp.players.timeline, show = viewer.show.bind(viewer), asked = new Map();
     window.frameLog = []; window.stallLog = [];
-    viewer.show = (...args) => { const done = show(...args); asked.set(viewer.token, performance.now()); return done; };
-    engine.on('frame', (m) => { if (m.view === 'timeline') { const now = performance.now(); window.frameLog.push([Math.round(now), m.frame, Math.round(m.ms), Math.round(now - (asked.get(m.token) ?? now)), viewer.playing ? 1 : 0]); } });
+    // The last number says whether the frame was asked for while playing. Not whether it arrived
+    // while playing: on a busy computer the frames asked for before Play (the end of each clip as
+    // it was put on the timeline, then the start) can still be on their way when Play is pressed,
+    // and they are no part of the playing. A frame asked for before this log began is one of those.
+    viewer.show = (...args) => { const done = show(...args); asked.set(viewer.token, [performance.now(), viewer.playing ? 1 : 0]); return done; };
+    engine.on('frame', (m) => { if (m.view === 'timeline') { const now = performance.now(), [at, playing] = asked.get(m.token) ?? [now, 0]; window.frameLog.push([Math.round(now), m.frame, Math.round(m.ms), Math.round(now - at), playing]); } });
     window.headLog = [];
     const look = () => { if (viewer.playing) { const at = engine.position(); if (at != null) window.headLog.push([viewer.frame, at]); } requestAnimationFrame(look); };
     requestAnimationFrame(look);
     let beat = performance.now();
     setInterval(() => { const now = performance.now(); if (now - beat > 60) window.stallLog.push([Math.round(beat), Math.round(now - beat)]); beat = now; }, 10);
   });
+  if (before) await s.state(before);   // something a test sets up once the notes above are being taken
   await s.page.click('#timelinePlay');
   const began = Date.now();
   await s.page.waitForFunction((samples) => {
@@ -80,16 +85,18 @@ function inStep(t, { clock, player, log, frames, stalls, heads }, level = 1, { s
   // Play waited for the loudspeaker, and 2 before frames were asked for ahead). How far single frames stray is a matter of speed: a computer that takes four
   // frames' time to draw one shows each for that long, so the allowance grows with the time a frame
   // usually took to arrive here, and is tight on a fast computer. And a computer that stands still
-  // (the same Mac: the window for up to 0.9 s at a time, the engine 0.6 s on one frame) shows nothing
+  // (the same Mac: the window for up to 0.9 s at a time, a frame half a second on its way) shows nothing
   // new meanwhile, whatever the app does: those moments and the 150 ms after them are
   // left out, and what is asked is that the picture is back in step after that.
   // Standing still is told from being slow: it is a wait of a tenth of a second or more that is
   // also three times what a frame usually takes on this computer.
   const drewUsually = usual(frames.map((f) => f[2]));
   const long = standingStill || Math.max(100, 3 * player.lag);   // (a test that makes the window stand still says for how long)
+  // It shows in two ways: the window itself does nothing, or a frame asked for while playing is that
+  // long on its way, whatever held it up (the engine not getting its turn, a slow draw, the window).
   const still = [
     ...stalls.filter(([, ms]) => ms > long).map(([from, ms]) => [from, from + ms, `the window stood still for ${ms} ms`]),
-    ...frames.filter((f) => f[2] > long && f[2] > 3 * drewUsually).map((f) => [f[0] - f[2], f[0], `frame ${f[1]} took ${f[2]} ms to draw`]),
+    ...frames.filter((f) => f[4] && f[3] > long).map((f) => [f[0] - f[3], f[0], `frame ${f[1]} was ${f[3]} ms on its way (${f[2]} ms of it being drawn)`]),
   ];
   const disturbed = (at) => still.some(([from, to]) => at >= from && at <= to + 150);
   const measured = log.filter((m) => m[0] > 24000 && !m[3] && Number.isFinite(m[2]));
@@ -185,13 +192,51 @@ test('a window that stands still now and then: the picture never steps back, and
   assert.ok(got.stalls.length >= 3, `the window stood still ${got.stalls.length} times`);
   // Playing forwards, the pictures come in order. (When single long waits set how far ahead frames
   // were fetched, the picture jumped half a second ahead after a stall and then walked back.)
-  const shown = got.frames.filter((f) => f[4]).map((f) => f[1]);   // while playing (stopping draws the playhead's own frame)
+  const shown = got.frames.filter((f) => f[4]).map((f) => f[1]);   // asked for while playing (stopping draws the playhead's own frame)
   const back = shown.filter((f, i) => i && f < shown[i - 1]);
   assert.deepEqual(back, [], `no picture is older than the one before it (${shown.join(' ')})`);
   // and a stall does not teach the viewer to fetch far ahead: what it takes for the usual time a
   // frame needs to reach the screen is the usual time, not one pulled up by the long waits
   const onItsWay = usual(got.frames.filter((f) => f[4]).map((f) => f[3]));
   assert.ok(got.player.lag <= 2 * onItsWay + 30, `the viewer reckons with ${Math.round(got.player.lag)} ms for a frame to reach the screen; it usually took ${onItsWay} ms`);
+  inStep(t, got, 1, { standingStill: 100 });
+  assert.deepEqual(s.problems, []);
+  await s.quit(); s = null;
+});
+
+test('stalls in quick succession do not teach the viewer to fetch far ahead', { skip }, async (t) => {
+  await open();
+  await timeline();
+  // GitHub's Mac, with eight jobs at once, stood still several times a second, and a frame in every
+  // few was a third of a second on its way. Here the engine's answers are held back the same way: for
+  // 0.3 s nothing arrives (then the frame that was waiting and the newest one do), then 0.08 s go normally.
+  const got = await listen(2.4, { before: () => {
+    const { engine, players } = window.insysApp, viewer = players.timeline, to = engine.listeners.frame;
+    const deliver = (m) => { for (const fn of to) fn(m); if (viewer.playing && viewer.took.length >= 9 && viewer.lag > window.lagMost) window.lagMost = viewer.lag; };
+    let held = null, normalUntil = 0;
+    window.lagMost = 0;
+    engine.listeners.frame = [(m) => {
+      const now = performance.now();
+      if (m.view !== 'timeline' || !viewer.playing) return deliver(m);
+      if (held) { held.newest = m; return; }
+      if (now < normalUntil) return deliver(m);
+      held = { first: m, newest: null };
+      normalUntil = now + 300 + 80;
+      setTimeout(() => { const { first, newest } = held; held = null; deliver(first); if (newest) deliver(newest); }, 300);
+    }];
+  } });
+  if (!got.clock || !got.clock.alive) { t.diagnostic('this computer has no sound output; nothing to hold the picture against'); return; }
+  const playing = got.frames.filter((f) => f[4]);
+  const onItsWay = usual(playing.map((f) => f[3])), long = playing.filter((f) => f[3] > 250).length;
+  const most = await s.state(() => window.lagMost);
+  t.diagnostic(`${long} of ${playing.length} frames were over a quarter of a second on their way; a frame usually took ${onItsWay} ms; the most the viewer reckoned with was ${Math.round(most)} ms`);
+  assert.ok(long >= 4 && long * 6 >= playing.length, `frames were held back (${long} of ${playing.length})`);
+  // On a machine that is itself this slow, the held frames are no longer the unusual ones and the
+  // viewer is right to reckon with a long wait: then there is nothing to tell.
+  if (onItsWay > 100 || long * 5 > playing.length * 2) { t.diagnostic('this computer was too slow by itself for this test to tell anything'); await s.quit(); s = null; return; }
+  // (The average of the last nine without the two longest went up to 80 ms here, four times the usual
+  // time, and the pictures that did come promptly were fetched that far ahead of the sound.)
+  assert.ok(most <= 2 * onItsWay + 30, `the viewer reckoned with up to ${Math.round(most)} ms for a frame to reach the screen; it usually took ${onItsWay} ms`);
   inStep(t, got, 1, { standingStill: 100 });
   assert.deepEqual(s.problems, []);
   await s.quit(); s = null;

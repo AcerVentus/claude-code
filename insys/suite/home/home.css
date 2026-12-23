@@ -1,0 +1,37 @@
+/* InSys Suite home window. Colours and sizes come from the suite stylesheet (vendor/suite.css). */
+:root { --accent: #3d4551; --accent-ink: #ffffff; --accent-hover: #2c323c; --accent-soft: #e6e8ec; }
+:root[data-theme="dark"] { --accent: #9aa5b5; --accent-ink: #0d0d0d; --accent-hover: #b4bdc9; --accent-soft: #2a2e35; }
+
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
+.home { box-sizing: border-box; min-height: 100%; max-width: 1040px; margin: 0 auto; padding: 36px 40px 22px; display: flex; flex-direction: column; gap: 28px; }
+
+.head { display: flex; align-items: center; gap: 18px; }
+.head .mark { width: 64px; height: 64px; flex: none; }
+.head h1 { margin: 0; font-size: 26px; font-weight: 680; letter-spacing: -.02em; line-height: 1.15; }
+.head p { margin: 4px 0 0; color: var(--ink2); font-size: 14px; }
+
+.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(264px, 1fr)); grid-auto-rows: 1fr; gap: 14px; flex: 1; align-content: start; }
+.tile {
+  appearance: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+  display: grid; grid-template-columns: 56px 1fr; grid-template-rows: auto auto 1fr; column-gap: 14px; align-items: start;
+  padding: 16px 16px 14px; min-height: 118px;
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-lg);
+  transition: background var(--ease), border-color var(--ease), box-shadow var(--ease), transform var(--ease);
+}
+.tile img { width: 56px; height: 56px; grid-row: 1 / span 3; }
+.tile .name { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.tile .line { color: var(--ink2); font-size: 12.5px; line-height: 1.4; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tile .ver { color: var(--muted); font-size: 11.5px; margin-top: 8px; align-self: end; font-variant-numeric: tabular-nums; }
+.tile:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
+.tile:active { background: var(--hover); transform: translateY(1px); box-shadow: none; }
+.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile[data-busy] { border-color: var(--accent); }
+.tile[data-busy] .ver { color: var(--ink2); }
+
+.foot { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: space-between; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+.said { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.empty { color: var(--ink2); grid-column: 1 / -1; }
+
+@media (max-width: 720px) { .home { padding: 24px 22px 18px; gap: 20px; } }
+@media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
