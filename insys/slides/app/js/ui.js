@@ -108,7 +108,8 @@ export function dialog({ title, content, buttons = [{ label: 'OK', value: true, 
     const box = h('div', { class: `dlg${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('h2', {}, title), h('div', { class: 'content' }, content), h('div', { class: 'buttons' }, btnEls));
     const back = h('div', { class: 'backdrop' }, box);
-    const cancel = buttons.find((b) => !b.primary);
+    // Escape is always the way out that changes nothing: the button that cancels, never one that does something
+    const cancel = buttons.find((b) => b.cancel) || buttons.find((b) => !b.primary && (b.value === false || b.value === null || b.value === 'cancel'));
     const onKey = (e) => {
       if (!back.isConnected || back !== document.getElementById('dialogs').lastElementChild) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(cancel ? cancel.value : null); }

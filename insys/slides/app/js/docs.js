@@ -9,6 +9,7 @@ import { newDeck } from './core/themes.js';
 import { readPptx, FileError } from './core/pptx-read.js';
 import { writePptx } from './core/pptx-write.js';
 import { kindOfMainType, isMacroKind } from './core/opc.js';
+import { keptNotice } from './core/kept.js';
 import { findShape, titleOf } from './core/model.js';
 import { ensureFonts, deckFonts, isIncluded } from './fonts.js';
 import { slideImage } from './export.js';
@@ -118,6 +119,8 @@ export async function openBytes(file, { recovered = false } = {}) {
       await ensureFonts(deckFonts(deck));
       doc = makeDoc(deck, { name: file.name, path: file.path || null, kind: deck.meta.kind || KIND_OF_EXT[extOf(file.name)] || 'pptx' });
       const notes = [...warnings];
+      const kept = keptNotice(deck);
+      if (kept) notes.push(kept);
       const missing = deckFonts(deck).filter((n) => !isIncluded(n) && !document.fonts.check(`16px "${n.replace(/"/g, '')}"`));
       if (missing.length) notes.push(`${missing.length === 1 ? `The font ${missing[0]} is` : `The fonts ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ` and ${missing.length - 3} more` : ''} are`} not on this computer. The text is shown in the nearest font the app has, and the file keeps naming ${missing.length === 1 ? 'the original' : 'the originals'}.`);
       if (recovered) { doc.recovered = true; doc.forced = true; if (file.id) doc.recoveryId = file.id; notes.unshift('This is a copy kept when the app closed without saving. Save it to keep it.'); }
@@ -126,7 +129,7 @@ export async function openBytes(file, { recovered = false } = {}) {
       if (!recovered && /^pot[xm]$/.test(doc.kind)) { doc.path = null; doc.name = `${stem(file.name)}.pptx`; doc.kind = doc.kind === 'potm' ? 'pptm' : 'pptx'; doc.forced = true; }
     });
   } catch (err) {
-    console.error(err);
+    if (!(err instanceof FileError)) console.error(err);
     await dialog({ title: 'This file could not be opened', content: h('p', {}, `${file.name}: ${friendly(err)}`) });
     return null;
   }

@@ -93,7 +93,9 @@ export const TRANSITIONS = [
 ];
 const SIDES = [['left', 'From the right'], ['right', 'From the left'], ['up', 'From the bottom'], ['down', 'From the top']];
 const DIRS = {
-  push: SIDES, wipe: SIDES, cover: SIDES, uncover: [['left', 'To the left'], ['right', 'To the right'], ['up', 'To the top'], ['down', 'To the bottom']],
+  push: SIDES, wipe: SIDES,
+  cover: [...SIDES, ['left-up', 'From the bottom right'], ['right-up', 'From the bottom left'], ['left-down', 'From the top right'], ['right-down', 'From the top left']],
+  uncover: [['left', 'To the left'], ['right', 'To the right'], ['up', 'To the top'], ['down', 'To the bottom'], ['left-up', 'To the top left'], ['right-up', 'To the top right'], ['left-down', 'To the bottom left'], ['right-down', 'To the bottom right']],
   split: [['horz-out', 'Across, opening'], ['horz-in', 'Across, closing'], ['vert-out', 'Up and down, opening'], ['vert-in', 'Up and down, closing']],
   zoom: [['out', 'A box opening from the middle'], ['in', 'A box closing on the middle']], fade: [['smooth', 'Smoothly'], ['black', 'Through black']],
 };

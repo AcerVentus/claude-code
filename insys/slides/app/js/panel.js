@@ -15,7 +15,7 @@ import { formatLength, parseLength, alphaOf, scheme, rgb } from './core/units.js
 import { ownBox } from './core/ops.js';
 import { addMedia, sniff, canDraw } from './core/media.js';
 import { TABLE_STYLES } from './core/tablestyles.js';
-import { patternOn, PATTERN_NAMES } from './render/slide.js';
+import { patternOn, PATTERN_NAMES, patternLabel } from './render/slide.js';
 import { run } from './actions.js';
 
 const $ = (id) => document.getElementById(id);
@@ -92,7 +92,7 @@ function fillSection(look, { cells = false } = {}) {
       const g = cv.getContext('2d'); const onAt = patternOn(name);
       g.fillStyle = '#fff'; g.fillRect(0, 0, 16, 16); g.fillStyle = '#333';
       for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (onAt(x % 8, y % 8)) g.fillRect(x, y, 1, 1);
-      return h('button', { type: 'button', class: name === f.prst ? 'on' : '', title: name, 'aria-label': `Pattern ${name}`, dataset: { pattern: name }, style: { backgroundImage: `url(${cv.toDataURL()})`, backgroundSize: '16px 16px', imageRendering: 'pixelated' }, onclick: () => fillEdit((old) => ({ ...(old && old.t === 'patt' ? old : f), prst: name })) });
+      return h('button', { type: 'button', class: name === f.prst ? 'on' : '', title: patternLabel(name), 'aria-label': `Pattern: ${patternLabel(name)}`, dataset: { pattern: name }, style: { backgroundImage: `url(${cv.toDataURL()})`, backgroundSize: '16px 16px', imageRendering: 'pixelated' }, onclick: () => fillEdit((old) => ({ ...(old && old.t === 'patt' ? old : f), prst: name })) });
     }));
     out.push(grid, row('Lines', swatch(f.fg, (c) => fillEdit((old) => ({ ...(old && old.t === 'patt' ? old : f), fg: c })), { id: 'patt-fg' })), row('Behind', swatch(f.bg, (c) => fillEdit((old) => ({ ...(old && old.t === 'patt' ? old : f), bg: c })), { id: 'patt-bg' })));
   } else if (type === 'pic') {

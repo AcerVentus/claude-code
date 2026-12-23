@@ -11,6 +11,7 @@ import * as O from '../app/js/core/ops.js';
 import { newShape, newTextBox, newTable, newConnector, newPicture, plainText, textBody, para, walkShapes, titleOf } from '../app/js/core/model.js';
 import { addMedia } from '../app/js/core/media.js';
 import { rgb, scheme } from '../app/js/core/units.js';
+import { keptNotice, keptCounts } from '../app/js/core/kept.js';
 import { fixture, needsPython, tmpDir, validate, pyRead, save } from './helpers-core.mjs';
 
 const IN = 914400;
@@ -336,4 +337,16 @@ test('slides deleted, added, copied and moved come out in the right order with t
   assert.deepEqual(py.slides[0].shapes[2].chart.series, ['2025', '2026'], 'the chart went with its slide');
   assert.ok(!Object.keys(parts(out)).some((n) => /slides\/slide\d+\.xml$/.test(n) && /Shapes/.test(strFromU8(parts(out)[n]))), 'the deleted slide is not in the file');
   void copy;
+});
+
+test('after opening, the person is told in words what the file holds that Slides keeps but cannot change', () => {
+  const kept = readPptx(fixture('kept.pptx')).deck;
+  assert.equal(keptNotice(kept), 'This file has things InSys Slides keeps but cannot change yet: animations on 1 slide (not played in the show), 1 transition of a kind that plays as a fade here. They stay in the file when you save.');
+  const basic = readPptx(fixture('basic.pptx')).deck;
+  assert.equal(keptNotice(basic), 'This file has things InSys Slides keeps but cannot change yet: 1 chart. They stay in the file when you save.');
+  assert.equal(keptCounts(basic).chart, 1);
+  assert.equal(keptNotice(newDeck()), '', 'a presentation made here has nothing of the kind');
+  // a transition the person picked here is no longer "of another kind"
+  kept.slides[kept.order[0]].transition = { type: 'fade', speed: 'med', click: true };
+  assert.doesNotMatch(keptNotice(kept), /transition/);
 });

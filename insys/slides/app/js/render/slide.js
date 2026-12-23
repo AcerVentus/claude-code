@@ -92,6 +92,9 @@ export function patternOn(prst) {
   return pct ? (x, y) => BAYER[y * 8 + x] < (Number(pct[1]) * 64) / 100 : PATTERNS[prst] || ((x, y) => BAYER[y * 8 + x] < 32);
 }
 export const PATTERN_NAMES = ['pct5', 'pct10', 'pct20', 'pct25', 'pct30', 'pct40', 'pct50', 'pct60', 'pct70', 'pct75', 'pct80', 'pct90', ...Object.keys(PATTERNS)];
+/** What a pattern is called in the window. */
+const PATTERN_WORDS = { ltHorz: 'Lines across', ltVert: 'Lines down', ltDnDiag: 'Slanting lines, falling', ltUpDiag: 'Slanting lines, rising', cross: 'Grid', diagCross: 'Slanting grid', solidDmnd: 'Diamonds', trellis: 'Trellis', wave: 'Waves', sphere: 'Spheres', smConfetti: 'Confetti', horzBrick: 'Bricks' };
+export const patternLabel = (name) => { const pct = /^pct(\d+)$/.exec(name); return pct ? `${pct[1]}% dots` : PATTERN_WORDS[name] || name; };
 function patternDef(C, cont, fill, ph) {
   const fg = colour(C, cont, fill.fg, ph), bg = colour(C, cont, fill.bg, ph);
   const pct = /^pct(\d+)$/.exec(fill.prst || '');
