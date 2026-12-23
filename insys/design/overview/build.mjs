@@ -74,9 +74,10 @@ const SUITE = [
     shot: 'video-window.png',
   },
   {
-    id: 'slides', state: 'planned', label: 'Planned',
-    line: 'Presentations. Built later on; the app is not started.',
-    note: 'Logo and Saffron are proposed, not yet reviewed.',
+    id: 'slides', state: 'built', label: 'Built',
+    line: 'Presentations: slides built from themes and shapes, then shown with a presenter view.',
+    points: ['187 shapes, pictures, tables, themes and layouts', 'Show with presenter view, pen and laser pointer', 'Opens and saves PowerPoint .pptx; exports PDF'],
+    shot: 'slides-window.png',
   },
 ];
 
@@ -101,6 +102,16 @@ for (const a of SUITE) {
   if (a.state === 'built' && !version(a.id)) throw new Error(`${APPS[a.id].name} is listed as built but there is no insys/${a.id}/package.json`);
 }
 const built = SUITE.filter((a) => a.state === 'built');
+// The single installer (insys/suite). Here too the code has the last word: the folder is there
+// once its pull request is merged, and its own list says which apps it packs.
+const suiteVersion = version('suite');
+const suiteIds = (() => {
+  try { const m = /APP_IDS\s*=\s*\[([^\]]*)\]/.exec(readFileSync(join(here, '..', '..', 'suite', 'scripts', 'assemble.mjs'), 'utf8')); return m ? m[1].match(/[a-z][a-z-]*/g) : null; } catch { return null; }
+})();
+// Until then: the installer was built from the seven apps that existed before Slides.
+const packed = suiteIds ? SUITE.filter((a) => suiteIds.includes(a.id)) : SUITE.filter((a) => a.state === 'built' && a.id !== 'slides');
+const notPacked = SUITE.filter((a) => a.state === 'built' && !packed.includes(a));
+const listOf = (apps) => apps.map((a) => APPS[a.id].name.replace(/^InSys /, '')).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const building = SUITE.filter((a) => a.state === 'building');
 const planned = SUITE.filter((a) => a.state === 'planned');
 // the family row is 1568px wide inside its card; icons shrink as the family grows
@@ -179,7 +190,7 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
     <div>
       <div class="eyebrow">InSys Office Suite</div>
       <h1>The suite so far</h1>
-      <p class="lede">One family of office apps for Mac and Windows, heading for a single installer.</p>
+      <p class="lede">One family of office apps for Mac and Windows, with a single installer.</p>
     </div>
     <div class="tally">
       ${[['built', 'apps built'], ['building', 'being built'], ['planned', 'planned']].filter(([state]) => count(state)).map(([state, words]) => `<div><b>${count(state)}</b><span>${words}</span></div>`).join('')}
@@ -211,22 +222,22 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css}</style><main>
       <p>${esc(a.line)}</p><small>${esc(a.note)}</small></div></article>`).join('')}
   </section>`).join('')}
 
-  <h2>Where it is heading</h2>
+  <h2>The single installer</h2>
   <section class="plan">
     <div>
-      <div class="eyebrow">Plan, not built yet</div>
+      <div class="eyebrow">${suiteVersion ? `Built · version ${esc(suiteVersion)}` : 'Built, waiting to be merged'}</div>
       <h3>One installer for the whole suite</h3>
-      <p>When every app is built, InSys ships as one download for Mac and one for Windows.</p>
+      <p>${suiteVersion ? 'InSys Suite is one download for Mac and one for Windows.' : 'InSys Suite is built and tested in a pull request of its own: one download for Mac and one for Windows.'} ${notPacked.length ? `It holds ${esc(listOf(packed))}. ${esc(listOf(notPacked))} ${notPacked.length === 1 ? 'joins' : 'join'} it next.` : 'It holds every app.'}</p>
       <div class="pack">
-        <div class="row">${SUITE.map((a) => icon(a.id, Math.min(84, Math.floor((496 - 2 * (SUITE.length - 1)) / SUITE.length)))).join('')}</div>
+        <div class="row">${packed.map((a) => icon(a.id, Math.min(84, Math.floor((496 - 2 * (packed.length - 1)) / packed.length)))).join('')}</div>
         <div class="cap"><b>InSys Suite</b><span>one .dmg · one .exe</span></div>
       </div>
     </div>
     <ol>
-      <li><b>One package, one engine</b>All the apps share a single copy of the app engine, so the suite is one download and not ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][SUITE.length] || SUITE.length} full-size ones.</li>
-      <li><b>A home window</b>InSys opens on a launcher showing the family. Each app still has its own icon in the Dock, the taskbar and the Start menu.</li>
+      <li><b>One package, one engine</b>All the apps share a single copy of the app engine, so the suite is one download and not ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][packed.length] || packed.length} full-size ones.</li>
+      <li><b>A home window</b>The suite opens on a home window with a tile for each app. On Windows each app also has its own Start menu shortcut and taskbar icon; on a Mac the apps start from the home window or by opening a file.</li>
       <li><b>Files open in the right app</b>The installer registers each file type once: PDFs, documents, workbooks, presentations, pictures and the rest.</li>
-      <li><b>One version, one update</b>The suite carries a single version number and updates as a whole. Signing for Mac and Windows comes at this step.</li>
+      <li><b>One version, no updater</b>The suite carries a single version number. The apps never go online, so a newer suite is a new download. The installers are not signed yet.</li>
     </ol>
   </section>
   <footer><span>${esc(today)}</span><span>Icons from insys/design/icons/build.mjs · versions from each app’s package.json · windows photographed from the apps by shots.mjs</span></footer>

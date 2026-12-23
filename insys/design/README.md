@@ -62,7 +62,10 @@ the eye than teal does and carries a white glyph poorly. Iris was first drawn
 at hue 236, only 24 degrees from Harbour; it was moved to hue 249, which is 37
 degrees from Harbour and 48 from Orchid. Harbour was first given to Tracker and
 Iris to Writer; the two were swapped so that the word processor is the blue one
-and the tracker the violet one.)
+and the tracker the violet one. Saffron was first drawn at hue 37, only 19
+degrees from Ember; when Slides was built it was moved to hue 45, which is 27
+degrees from Ember: three short of the rule, because any further toward yellow
+the white glyph grows faint.)
 
 | App | Colour | Light | Deep |
 |---|---|---|---|
@@ -72,7 +75,7 @@ and the tracker the violet one.)
 | InSys Sheets | Fern | `#3fb97a` | `#177a48` |
 | InSys Photo | Orchid | `#d768dc` | `#8f239c` |
 | InSys Video | Lagoon | `#2ec4c6` | `#0b7a82` |
-| InSys Slides (planned, app not built) | Saffron | `#f3ac3a` | `#c9730b` |
+| InSys Slides | Saffron | `#f2bd2c` | `#c98a06` |
 | InSys Projects | Cerise | `#f0628f` | `#b61f57` |
 
 ### Adding an icon for a new app

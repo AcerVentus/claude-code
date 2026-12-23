@@ -54,7 +54,7 @@
     "productName": "InSys Slides",
     "artifactName": "InSys-Slides-${version}-${os}-${arch}.${ext}",
     "directories": { "output": "dist", "buildResources": "build", "app": "." },
-    "files": ["main.js", "preload.js", "app/**/*", "!app/vendor/**/*.map", "!node_modules/**/*"],
+    "files": ["main.js", "preload.js", "app/**/*", "licenses/**/*", "!app/vendor/**/*.map", "!node_modules/**/*"],
     "asar": true,
     "publish": null,
     "fileAssociations": [
