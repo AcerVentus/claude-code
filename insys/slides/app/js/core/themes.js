@@ -194,7 +194,7 @@ export function buildTheme(deck, themeId, variantIndex = 0, fontPairId = null, s
   const X = (f) => Math.round(W * f), Y = (f) => Math.round(H * f);
   const themeId2 = newId(deck, 't'), masterId = newId(deck, 'm');
   const theme = {
-    id: themeId2, name: `${spec.name} ${variant.name}`, insys: { theme: spec.id, variant: spec.variants.indexOf(variant), fonts: fonts.id },
+    id: themeId2, name: variant.name === spec.name ? spec.name : `${spec.name} ${variant.name}`, insys: { theme: spec.id, variant: spec.variants.indexOf(variant), fonts: fonts.id },
     colors: { ...variant.colors }, fonts: { major: { latin: fonts.major, ea: '', cs: '' }, minor: { latin: fonts.minor, ea: '', cs: '' } }, fmt: FMT(),
   };
   let sid = 1;

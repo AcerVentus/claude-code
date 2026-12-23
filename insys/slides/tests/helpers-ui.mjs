@@ -42,7 +42,7 @@ export const slide = (page) => page.evaluate(() => {
   const doc = app.doc, deck = doc.deck;
   const c = doc.view.mode === 'master' ? (doc.view.masterRef.kind === 'layout' ? deck.layouts : deck.masters)[doc.view.masterRef.id] : deck.slides[doc.view.slideId];
   const text = (body) => (body ? body.paras.map((p) => p.runs.map((r) => (r.t === 'br' ? '\n' : r.text || '')).join('')).join('\n') : null);
-  const one = (s) => ({ id: s.id, kind: s.kind, name: s.name, ph: s.ph ? s.ph.type || 'body' : null, x: s.x, y: s.y, w: s.w, h: s.h, rot: s.rot || 0, prst: s.geom && s.geom.prst, text: text(s.text), fill: s.fill, line: s.line, shapes: s.shapes ? s.shapes.map(one) : undefined, rows: s.rows ? s.rows.map((r) => r.cells.map((cell) => text(cell.text))) : undefined, link: s.link, media: s.media });
+  const one = (s) => ({ id: s.id, kind: s.kind, name: s.name, ph: s.ph ? s.ph.type || 'body' : null, x: s.x, y: s.y, w: s.w, h: s.h, rot: s.rot || 0, prst: s.geom && s.geom.prst, text: text(s.text), fill: s.fill, line: s.line, children: s.children ? s.children.map(one) : undefined, rows: s.rows ? s.rows.map((r) => r.cells.map((cell) => text(cell.text))) : undefined, link: s.link, media: s.media });
   return { id: c.id, layoutId: c.layoutId, hidden: !!c.hidden, shapes: c.shapes.map(one), sel: [...doc.sel], notes: text(c.notes), transition: c.transition || null };
 });
 export const deckInfo = (page) => page.evaluate(() => {

@@ -636,7 +636,9 @@ function writeRoot(W, { thumbnail, now }) {
   const deck = W.deck, m = deck.meta;
   const main = (m.main && W.actual(m.main)) || 'ppt/presentation.xml';
   const stamp = now.toISOString().replace(/\.\d+Z$/, 'Z');
-  let rels = (m.rootRels || []).map((r) => ({ ...r, target: r.mode === 'External' ? r.target : W.actual(r.target) || r.target })).filter((r) => relKind(r.type) !== 'thumbnail');
+  let rels = (m.rootRels || []).map((r) => ({ ...r, target: r.mode === 'External' ? r.target : W.actual(r.target) || r.target }));
+  // the small picture of the first slide that file managers show: a new one replaces the file's, and without a new one the file's stays
+  if (thumbnail) rels = rels.filter((r) => relKind(r.type) !== 'thumbnail');
   if (!rels.some((r) => relKind(r.type) === 'officeDocument')) rels.push({ id: freeId(rels), type: REL.doc, target: main, mode: 'Internal' });
   // title, author and dates
   let coreRel = rels.find((r) => relKind(r.type) === 'core-properties');

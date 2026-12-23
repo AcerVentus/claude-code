@@ -11,6 +11,7 @@ import { writePptx } from './core/pptx-write.js';
 import { kindOfMainType, isMacroKind } from './core/opc.js';
 import { findShape, titleOf } from './core/model.js';
 import { ensureFonts, deckFonts, isIncluded } from './fonts.js';
+import { slideImage } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 const stem = (name) => String(name || 'Presentation').replace(/\.[a-z0-9]{2,5}$/i, '');
@@ -152,9 +153,16 @@ export async function openRecent(path) {
 // ---- saving -------------------------------------------------------------------------------------
 const KIND_NAMES = { pptx: 'presentation', potx: 'template', ppsx: 'show', pptm: 'presentation with macros', potm: 'template with macros', ppsm: 'show with macros' };
 /** The bytes of a presentation as a PowerPoint file of a kind. */
-export function bytesOf(doc, kind = doc.kind) {
+export function bytesOf(doc, kind = doc.kind, thumbnail = null) {
   emit('commit-text');
-  return writePptx(doc.deck, { kind });
+  return writePptx(doc.deck, { kind, thumbnail });
+}
+/** The small picture of the first slide that file managers show for the file. Saving goes on without one when it cannot be made. */
+async function thumbnailOf(doc) {
+  emit('commit-text');
+  const id = doc.deck.order.find((s) => !doc.deck.slides[s].hidden) || doc.deck.order[0];
+  if (!id) return null;
+  try { return await slideImage(doc, id, { width: 256, type: 'image/jpeg', quality: 0.8 }); } catch (err) { console.warn(err); return null; }
 }
 /**
  * Save the presentation. `as` asks for a place; `kind` saves another kind of file (a template or
@@ -168,10 +176,11 @@ export async function save(doc = app.doc, { as = false, kind = null } = {}) {
   if (!kind && hadMacros && !isMacroKind(target)) target = { pptx: 'pptm', potx: 'potm', ppsx: 'ppsm' }[target] || target;
   const other = !!kind && kind !== doc.kind;
   const path = !as && !other && doc.path && KIND_OF_EXT[extOf(doc.path)] === target ? doc.path : null;
-  let done = null;
+  let done = null, thumb = null;
   try {
     await busy('Saving…', async () => {
-      const data = bytesOf(doc, target);
+      thumb = await thumbnailOf(doc);
+      const data = bytesOf(doc, target, thumb);
       done = await saveFile({ data, path, defaultName: `${stem(doc.name)}.${target}`, kind: target, title: other ? `Save a ${KIND_NAMES[target]}` : 'Save the presentation', recent: !other });
     });
   } catch (err) {
@@ -185,7 +194,7 @@ export async function save(doc = app.doc, { as = false, kind = null } = {}) {
   const typed = KIND_OF_EXT[extOf(done.name)];
   if (typed && typed !== target && native) {
     // written as `target` under another ending: write it again as what the ending says
-    try { await native.writeFile(done.path, bytesOf(doc, typed), { recent: true }); target = typed; } catch (err) { console.error(err); }
+    try { await native.writeFile(done.path, bytesOf(doc, typed, thumb), { recent: true }); target = typed; } catch (err) { console.error(err); }
   }
   if (hadMacros && !isMacroKind(target)) toast('Macros are not kept in this kind of file. Save as .pptm to keep them.', { ms: 8000 });
   doc.path = done.path; doc.name = done.name; doc.kind = target;
