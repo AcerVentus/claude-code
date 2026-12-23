@@ -164,6 +164,7 @@ async function show(id, { play = true } = {}) {
   clearTimeout(S.auto);
   const s = S;
   s.at = id;
+  if (id) s.last = id;
   s.zoom = null; s.zoomPick = false; s.stroke = null;
   s.typed = '';
   const slide = id ? s.doc.deck.slides[id] : null;
@@ -610,7 +611,8 @@ export function stop() {
   if (s.full === 'native' && native && !s.wasFull) native.setFullScreen(false);
   else if (s.full === 'web' && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   // the editor opens the slide the show ended on
-  if (app.doc === s.doc && s.at && s.doc.deck.slides[s.at] && s.doc.view.mode !== 'master' && app.goToSlide) app.goToSlide(s.at);
+  const end = s.at || s.last;
+  if (app.doc === s.doc && end && s.doc.deck.slides[end] && s.doc.view.mode !== 'master' && app.goToSlide) app.goToSlide(end);
   refresh();
   const vp = $('viewport');
   if (vp) vp.focus({ preventScroll: true });

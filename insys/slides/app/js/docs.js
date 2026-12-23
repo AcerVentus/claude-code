@@ -101,7 +101,9 @@ export function stepTab(by) {
 export function newPresentation(opts = {}) {
   const deck = newDeck({ theme: opts.theme || app.settings.newTheme || 'paper', variant: opts.variant || 0, fonts: opts.fonts || null, size: opts.size || null });
   if (app.settings.author) deck.meta.author = app.settings.author;
-  return addDoc(makeDoc(deck));
+  const doc = makeDoc(deck);
+  doc.fresh = true;      // new and, until its first change, of no use to anyone
+  return addDoc(doc);
 }
 /** Open a presentation from bytes. Returns the open presentation, or null when the file could not be read (the user is told why). */
 export async function openBytes(file, { recovered = false } = {}) {
@@ -128,7 +130,8 @@ export async function openBytes(file, { recovered = false } = {}) {
     return null;
   }
   // an untouched new presentation gives its tab to the file that was opened
-  const only = app.docs.length === 1 && !isDirty(app.docs[0]) && !app.docs[0].path ? app.docs[0] : null;
+  const first = app.docs[0];
+  const only = app.docs.length === 1 && first.fresh && !isDirty(first) && !first.path && !first.history.done.length && !first.history.undone.length ? first : null;
   addDoc(doc);
   if (only) dropDoc(only);
   return doc;

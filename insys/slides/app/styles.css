@@ -34,8 +34,8 @@ kbd { font: inherit; font-size: 11.5px; border: 1px solid var(--line-strong); bo
 #presentBar .present .tb.car svg { width: 12px; height: 12px; }
 #zoomSelect { width: 76px; flex: none; }
 /* On a narrow window the words beside the pictures go first; what still does not fit moves under "More tools". */
-@media (max-width: 1240px) { #mainbar .tb[data-action="open"] > span, #mainbar .tb[data-action="save"] > span, #btnSorter > span, #btnNotes > span, #btnPanel > span { display: none; } }
-@media (max-width: 1040px) { #mainbar .ix-mark > span, #btnNewSlide > span, #btnLayout > span, #btnTheme > span { display: none; } #mainbar .ix-mark { padding-right: 4px; } }
+@media (max-width: 1240px) { #mainbar .tb[data-action="open"] > span, #mainbar .tb[data-action="save"] > span, #mainbar #btnSorter > span, #mainbar #btnNotes > span, #mainbar #btnPanel > span { display: none; } }
+@media (max-width: 1040px) { #mainbar .ix-mark > span, #mainbar #btnNewSlide > span, #mainbar #btnLayout > span, #mainbar #btnTheme > span { display: none; } #mainbar .ix-mark { padding-right: 4px; } }
 
 /* ---- menus and pickers ---------------------------------------------------------------------------- */
 .menu .tick { width: 14px; flex: none; color: var(--accent); font-weight: 700; }
