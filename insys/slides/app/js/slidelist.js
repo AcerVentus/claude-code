@@ -6,7 +6,7 @@ import { h, showMenu } from './ui.js';
 import { iconEl } from './icons.js';
 import { slideSvg } from './render/slide.js';
 import { lineRatio, onFontsChanged } from './fonts.js';
-import { titleOf, plainPara, isTitleType, para } from './core/model.js';
+import { titleOf, plainPara, isTitleType, para, slideNo } from './core/model.js';
 import { moveSlides, setNotes } from './core/ops.js';
 import { fitShapes } from './textedit.js';
 import { run, goToSlide, inMaster, can } from './actions.js';
@@ -89,7 +89,7 @@ function slideRows(doc) {
     return {
       key: slideKey(id), drag: true, label: String(i + 1), flags, title: titleOf(s) || `Slide ${i + 1}`,
       cls: `${id === doc.view.slideId ? 'cur ' : ''}${doc.selSlides.has(id) ? 'sel ' : ''}${s.hidden ? 'hiddenslide' : ''}`,
-      container: () => doc.deck.slides[id] || null, number: () => doc.deck.order.indexOf(id) + 1,
+      container: () => doc.deck.slides[id] || null, number: () => slideNo(doc.deck, id),
     };
   });
 }

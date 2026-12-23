@@ -237,6 +237,8 @@ export const plainPara = (p) => p.runs.map((r) => (r.t === 'br' ? '\n' : r.text 
 export const plainText = (body) => (body ? body.paras.map(plainPara).join('\n') : '');
 export const isEmptyText = (body) => !body || body.paras.every((p) => !p.runs.some((r) => r.t === 'br' || (r.text && r.text.length)));
 /** The first title of a slide as plain text, or ''. */
+/** The number a slide shows in a slide-number field: its place, counted from the presentation's first number. */
+export const slideNo = (deck, id) => deck.order.indexOf(id) + (deck.meta.firstSlideNum ?? 1);
 export function titleOf(slide) {
   let t = '';
   walkShapes(slide.shapes, (s) => { if (s.ph && isTitleType(s.ph.type) && s.text) { t = plainText(s.text).replace(/\s+/g, ' ').trim(); return false; } return true; });

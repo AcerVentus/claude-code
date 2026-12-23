@@ -22,6 +22,7 @@ import { shapeName } from './pickers.js';
 import { formatLength } from './core/units.js';
 import { findShape, boxOf } from './core/model.js';
 import { sniff, canDraw } from './core/media.js';
+import { stop as stopShow, openOutside } from './show.js';
 
 const $ = (id) => document.getElementById(id);
 const dialogOpen = () => $('dialogs').childElementCount > 0;
@@ -376,11 +377,21 @@ async function boot() {
   on('refresh', drawState);
   on('doc', () => { if (!app.doc) drawWelcome(); app.tool = 'select'; app.painter = null; closeFind(); });
   on('saved', () => drawWelcome());
+  // Ctrl+click on a link while editing: go where it leads
+  app.followLink = (link) => {
+    const doc = app.doc;
+    if (!doc || !link) return;
+    const order = doc.deck.order;
+    if (link.slide) { if (doc.deck.slides[link.slide] && !inMaster()) app.goToSlide(link.slide); }
+    else if (link.action) { const act = { nextslide: 'slide-next', previousslide: 'slide-prev', firstslide: 'slide-first', lastslide: 'slide-last' }[link.action]; if (act && order.length) run(act); }
+    else openOutside(doc, link);
+  };
   window.insysContext = () => { try { return contextItems().filter((it) => it === '-' || it.role || it.action !== 'open-panel'); } catch { return []; } };
 
   if (native) {
     native.onMenu((name) => {
-      if (showing()) return;
+      // the window is being closed while the show runs: the show ends first
+      if (showing()) { if (name === 'close-window') stopShow(); else return; }
       if (dialogOpen() && name !== 'close-window') return;
       if (lastKey.name === name && performance.now() - lastKey.at < 400) return;
       closeMenu();

@@ -5,7 +5,7 @@ import { mediaUrl } from './docs.js';
 import { slideSvg, tableGrid } from './render/slide.js';
 import { installTextCss } from './render/css.js';
 import { placed, corners, apply, invert, mul, frame, parentMatrix, bounds } from './core/transform.js';
-import { findShape, walkShapes, lookOf, isEmptyText, kindOf } from './core/model.js';
+import { findShape, walkShapes, lookOf, isEmptyText, kindOf, slideNo } from './core/model.js';
 import { adjustHandles, isConnectorPreset } from './core/geometry.js';
 import { EMU_PX } from './core/units.js';
 import { lineRatio } from './fonts.js';
@@ -69,7 +69,7 @@ export function draw() {
   if (!doc || !c) { slide.textContent = ''; $('overlay').textContent = ''; return; }
   const ed = editing();
   const opts = {
-    url: (id) => mediaUrl(doc, id), id: 'st', prompts: true, ratio: lineRatio, number: slideNumber(doc) || 1, now: new Date(),
+    url: (id) => mediaUrl(doc, id), id: 'st', prompts: true, ratio: lineRatio, number: doc.view.mode !== 'master' ? slideNo(doc.deck, doc.view.slideId) : 1, now: new Date(),
     editing: ed && !ed.cell ? new Set([ed.shapeId]) : null,
     editingCell: ed && ed.cell ? { id: ed.shapeId, r: ed.cell.r, c: ed.cell.c } : null,
   };

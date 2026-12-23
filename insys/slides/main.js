@@ -490,6 +490,7 @@ function registerIpc() {
     let target = path.join(folder, base);
     for (let i = 2; fs.existsSync(target); i++) target = path.join(folder, `${stem} (${i})${ext}`);
     await fsp.writeFile(target, toBuffer(data));
+    stateOf(e.sender).allowed.add(target);     // so that "Show in folder" may point at it
     return target;
   });
 
@@ -553,6 +554,7 @@ function registerIpc() {
     // the page sizes come from the sheets themselves (an @page rule); the size here is what a viewer is told
     const pdf = await e.sender.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 }, pageSize: { width: size.width / 25400, height: size.height / 25400 } });
     await writeAtomic(res.filePath, pdf);
+    stateOf(e.sender).allowed.add(res.filePath);
     return { path: res.filePath, name: path.basename(res.filePath) };
   });
 
@@ -563,7 +565,14 @@ function registerIpc() {
     const primary = screen.getPrimaryDisplay().id;
     return screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || `Screen ${i + 1}`, width: d.size.width, height: d.size.height, primary: d.id === primary, here: d.id === here }));
   });
-  ipcMain.handle('set-full-screen', (e, on) => { const win = winOf(e); if (win && known(e)) win.setFullScreen(!!on); });
+  // Full screen for the show. Answers whether the window was full screen already, so that the end of the show leaves it as it was.
+  ipcMain.handle('set-full-screen', (e, on) => {
+    const win = winOf(e);
+    if (!win || !known(e)) return false;
+    const was = win.isFullScreen();
+    if (was !== !!on) win.setFullScreen(!!on);
+    return was;
+  });
 
   // The spelling checker follows the language of the presentation where the system lets an app choose (not on a Mac).
   ipcMain.handle('set-spell-language', (e, lang) => {

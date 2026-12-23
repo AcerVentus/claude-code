@@ -4,7 +4,7 @@ import { app, containerNow, partNow, refresh, saveSettings, isMac, modKey } from
 import { h, dialog, formDialog, toast, busy } from './ui.js';
 import { native } from './platform.js';
 import { mediaUrl } from './docs.js';
-import { SLIDE_SIZES, MIN_SIZE, MAX_SIZE, findShape, titleOf, walkShapes, plainPara } from './core/model.js';
+import { SLIDE_SIZES, MIN_SIZE, MAX_SIZE, findShape, titleOf, walkShapes, plainPara, slideNo } from './core/model.js';
 import { resizeDeck } from './core/ops.js';
 import { parseLength, formatLength } from './core/units.js';
 import { addMedia } from './core/media.js';
@@ -94,7 +94,7 @@ const SIDES = [['left', 'From the right'], ['right', 'From the left'], ['up', 'F
 const DIRS = {
   push: SIDES, wipe: SIDES, cover: SIDES, uncover: [['left', 'To the left'], ['right', 'To the right'], ['up', 'To the top'], ['down', 'To the bottom']],
   split: [['horz-out', 'Across, opening'], ['horz-in', 'Across, closing'], ['vert-out', 'Up and down, opening'], ['vert-in', 'Up and down, closing']],
-  zoom: [['in', 'In'], ['out', 'Out']], fade: [['smooth', 'Smoothly'], ['black', 'Through black']],
+  zoom: [['out', 'A box opening from the middle'], ['in', 'A box closing on the middle']], fade: [['smooth', 'Smoothly'], ['black', 'Through black']],
 };
 const SPEEDS = [['fast', 'Fast (half a second)', 0.5], ['med', 'Medium (three quarters of a second)', 0.75], ['slow', 'Slow (a second)', 1]];
 export const transitionSeconds = (t) => (t && t.dur != null ? t.dur : (SPEEDS.find((s) => s[0] === ((t && t.speed) || 'fast')) || SPEEDS[0])[2]);
@@ -188,7 +188,7 @@ export async function link() {
     else if (st.kind === 'file') body.replaceChildren(file, h('p', { class: 'hintline' }, 'In the show, Slides shows the file in its folder. It never opens or runs a file by itself.'));
     else if (st.kind === 'action') body.replaceChildren(actionSel);
     else {
-      pickGrid.replaceChildren(...deck.order.map((id, i) => { const pic = h('span', { class: 'pic' }); pic.innerHTML = slideSvg(deck, deck.slides[id], { url: (m) => mediaUrl(doc, m), id: `lk${++pickN}`, ratio: lineRatio, number: i + 1 }); return h('button', { type: 'button', class: st.slide === id ? 'on' : '', dataset: { slide: id }, title: titleOf(deck.slides[id]) || `Slide ${i + 1}`, onclick: () => { st.slide = id; draw(); } }, pic, `${i + 1}`); }));
+      pickGrid.replaceChildren(...deck.order.map((id, i) => { const pic = h('span', { class: 'pic' }); pic.innerHTML = slideSvg(deck, deck.slides[id], { url: (m) => mediaUrl(doc, m), id: `lk${++pickN}`, ratio: lineRatio, number: slideNo(deck, id) }); return h('button', { type: 'button', class: st.slide === id ? 'on' : '', dataset: { slide: id }, title: titleOf(deck.slides[id]) || `Slide ${i + 1}`, onclick: () => { st.slide = id; draw(); } }, pic, `${i + 1}`); }));
       body.replaceChildren(pickGrid);
     }
   };
