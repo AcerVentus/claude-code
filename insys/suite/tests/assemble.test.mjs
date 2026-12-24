@@ -66,7 +66,8 @@ test('an app is measured only once its whole packed file is on the disk, however
     const asar = require('@electron/asar');
     const listed = asar.listPackage(file).map((f) => f.split(path.sep).join('/'));
     for (const name of ['/main.js', '/app/index.html', '/app/js/part5.js']) assert.ok(listed.includes(name), `${name} is in the archive`);
-    assert.deepEqual(asar.extractFile(file, 'app/js/part5.js'), fs.readFileSync(path.join(folder, 'app', 'js', 'part5.js')));
+    // (the library wants a name inside an archive spelled the way this system spells paths)
+    assert.deepEqual(asar.extractFile(file, path.join('app', 'js', 'part5.js')), fs.readFileSync(path.join(folder, 'app', 'js', 'part5.js')));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
