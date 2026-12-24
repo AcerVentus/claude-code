@@ -75,6 +75,28 @@ for (const how of ['flag', 'env']) for (const withFile of [false, true]) if (!wi
 for (const id of only) if (id !== first && FILES[id]) cases.push({ id, how: 'env', withFile: true });
 
 const withLimit = (promise, ms, what) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error(`${what}: no answer within ${ms / 1000} s`)), ms))]);
+/**
+ * On a Mac a window that is given its file (`setRepresentedFilename`) and the list of recent
+ * documents both ask the system's icon service for the file's icon, and wait for the answer on
+ * the main thread. On GitHub's Intel machine with macOS 26 that service never answered (December
+ * 2026), and an app stood still as soon as it opened a file. So the same question is put here by
+ * a program of the system itself, outside the suite: it tells a fault of the machine from a fault
+ * of the apps.
+ */
+function macIconService(when) {
+  if (process.platform !== 'darwin') return;
+  const ask = "ObjC.import('AppKit'); var i = $.NSWorkspace.sharedWorkspace.iconForFile('/etc/hosts'); String(i.TIFFRepresentation.length)";
+  const t0 = Date.now();
+  const r = spawnSync('osascript', ['-l', 'JavaScript', '-e', ask], { timeout: 40000, encoding: 'utf8' });
+  const took = `${((Date.now() - t0) / 1000).toFixed(1)} s`;
+  const answer = String(r.stdout || '').trim();
+  if (r.status === 0 && Number(answer) > 0) console.log(`This Mac's icon service, asked outside the suite ${when}: answered after ${took} (an icon of ${answer} bytes).`);
+  else if (r.error && r.error.code === 'ETIMEDOUT') console.log(`This Mac's icon service, asked outside the suite ${when}: NO ANSWER within 40 s. Any program that shows a file's icon in its title bar stands still on this machine.`);
+  else console.log(`This Mac's icon service, asked outside the suite ${when}: the question itself failed after ${took} (${String(r.stderr || (r.error && r.error.message) || `exit ${r.status}`).trim().split('\n')[0].slice(0, 300)}).`);
+  const running = spawnSync('pgrep', ['-fl', 'iconservices'], { timeout: 10000, encoding: 'utf8' });
+  console.log(`  its programs running: ${String(running.stdout || '').trim().split('\n').filter(Boolean).map((l) => l.replace(/^\d+\s+/, '').split(' ')[0]).join(', ') || 'none'}`);
+}
+
 const tryTo = async (what, fn, ms = 8000) => { try { return await withLimit(fn(), ms, what); } catch (err) { return `(${String(err && err.message || err).split('\n')[0]})`; } };
 function picture(name, base64) {
   console.log(`PICTURE-BEGIN ${name}`);
@@ -98,6 +120,7 @@ function whereItStands(pid, dir) {
   console.log(`  what the program is doing (sample, the main thread first):\n${lines.slice(from, from + 110).map((l) => `    ${l.slice(0, 220)}`).join('\n')}`);
 }
 
+macIconService('before any app was started');
 let n = 0, failed = 0;
 for (const c of cases) {
   const label = `${c.id}, named by ${c.how === 'flag' ? 'the flag' : 'the environment'}, ${c.withFile ? 'with a file to open' : 'with no file'}`;
@@ -201,5 +224,6 @@ for (const c of cases) {
   }
 }
 fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+if (failed) macIconService('after the starts');
 console.log(failed ? `\n${failed} of ${cases.length} ways of starting an app did not end with a window that is ready.` : `\nEvery way of starting an app ends with a window that is ready (${cases.length} starts).`);
 process.exit(failed ? 1 : 0);

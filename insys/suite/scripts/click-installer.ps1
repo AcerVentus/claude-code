@@ -112,6 +112,23 @@ function Wait-Control($kind, $pattern, $seconds = 30) {
   }
   return $null
 }
+# What the installer's page says now, and a wait for the next page after Next was pressed: a new
+# page that has stood still for half a second. (A fixed wait was too short once on GitHub's Windows
+# machine: the page with the apps came a moment later, was taken for one more page before it, and
+# the Next button that was looked for is called Install there.)
+function Page-Text { return ((@('text', 'choice', 'tick box') | ForEach-Object { Get-Controls $_ } | ForEach-Object { $_.Name }) -join '|') }
+function Wait-NextPage($before, $seconds = 20) {
+  $last = $null; $same = 0
+  for ($i = 0; $i -lt $seconds * 4; $i++) {
+    Start-Sleep -Milliseconds 250
+    if ($script:running.HasExited) { return $false }
+    $now = Page-Text
+    if (-not $now -or $now -eq $before) { $last = $null; $same = 0; continue }
+    if ($now -eq $last) { $same++ } else { $last = $now; $same = 0 }
+    if ($same -ge 2) { return $true }
+  }
+  return $false
+}
 function Press($button) {
   if (-not $button) { throw 'The button to press is not there.' }
   [InSys.Win]::Press($button.Handle)
@@ -181,8 +198,9 @@ try {
     $mine = Find-Control 'choice' '(?i)only for me'
     if ($mine -and -not (Is-Ticked $mine)) { [InSys.Win]::Click($mine.Handle); Start-Sleep -Milliseconds 300 }
     Take-Picture "before-the-apps-$step"
+    $page = Page-Text
     Press (Find-Control 'button' '^Next')
-    Start-Sleep -Milliseconds 800
+    if (-not (Wait-NextPage $page)) { throw "After Next the installer stayed on the same page (step $step)." }
   }
 
   # The page: a tick box for each app of the suite, all ticked on a computer that has none yet.
