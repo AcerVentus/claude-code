@@ -129,6 +129,7 @@ others with it, and the apps' code needs no change to live in the suite.
 | `scripts/check-dependencies.mjs` | Checks every lockfile and what was installed from npm (see "Where the code comes from"). |
 | `scripts/check-hardened.mjs` | Runs a build as it ships, without a debugger: the home window, every installed app, and each locked door. |
 | `scripts/test-apps.mjs` | Runs every app's own desktop tests against the suite's program. |
+| `scripts/probe-start.mjs` | Starts apps each way they are started (by the flag or the environment, with and without a file to open) and checks that the window gets ready. Where one does not, it prints what the windows show, what the page and the program wrote, and pictures of the window and the screen. `test-apps.mjs` runs it first. |
 | `scripts/check-install.ps1` | Windows: installs the suite with a choice of apps, checks files, shortcuts, icons and file types, and removes it again. |
 | `scripts/check-pkg.mjs` | Mac: the same for the installer package, including the program's seal. |
 

@@ -4,7 +4,8 @@
 //   node scripts/test-apps.mjs --exe "dist/mac/InSys Suite.app/Contents/MacOS/InSys Suite"
 //   node scripts/test-apps.mjs --exe dist/win-unpacked/"InSys Suite.exe" --only sheets,writer
 //
-// Needs what those tests need: `npm ci` in each app, Playwright, and the Python packages in the
+// Needs what those tests need: `npm ci` in each app, Playwright (here in the suite's folder too,
+// for scripts/probe-start.mjs, which runs first), and the Python packages in the
 // tests/requirements.txt of the PDF Editor, Sheets, Photo and Slides. On Linux run it under xvfb-run.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -32,6 +33,12 @@ if (!exe || !fs.existsSync(exe)) { console.error(`--exe must name the suite's pr
 const only = value('--only') ? value('--only').split(',') : APP_IDS;
 for (const id of only) if (!PACKED_TESTS[id]) { console.error(`"${id}" is not an app of the suite`); process.exit(2); }
 for (const id of APP_IDS) if (!PACKED_TESTS[id]) { console.error(`scripts/test-apps.mjs has no tests listed for ${id}`); process.exit(2); }
+
+// First, once: does an app of the suite start at all on this computer, each way it is started?
+// Where it does not, every test below would wait for its window in turn (minutes for each app);
+// the probe says what it found and the run ends there.
+const probe = spawnSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), 'probe-start.mjs'), '--exe', exe, '--only', only.join(',')], { stdio: 'inherit' });
+if (probe.status !== 0) { console.error('\nThe apps\' own tests were not run: see above for the start that did not end with a ready window.'); process.exit(1); }
 
 const failed = [];
 for (const id of only) {
