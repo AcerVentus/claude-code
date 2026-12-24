@@ -21,7 +21,7 @@ const insys = path.join(suite, '..');
 const design = path.join(insys, 'design');
 
 /** The apps, in the order the home window shows them. A new app is added here and nowhere else. */
-export const APP_IDS = ['pdf-editor', 'sheets', 'photo', 'tracker', 'writer', 'projects', 'video'];
+export const APP_IDS = ['pdf-editor', 'sheets', 'photo', 'tracker', 'writer', 'projects', 'video', 'slides'];
 
 const say = (m) => console.log(`[suite] ${m}`);
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));

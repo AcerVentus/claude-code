@@ -500,8 +500,76 @@ async function video() {
   return s;
 }
 
+// ---- InSys Slides -------------------------------------------------------------------
+/** A short deck, made with the app's own engine and opened as a PowerPoint file. */
+async function slidesDeck() {
+  const at = (file) => import(pathToFileURL(join(apps, 'slides', 'app', 'js', 'core', file)).href);
+  const [{ newDeck }, O, { newShape, newConnector, newTable, textBody, para }, { writePptx }] = await Promise.all([at('themes.js'), at('ops.js'), at('model.js'), at('pptx-write.js')]);
+  const IN = 914400;
+  const deck = newDeck({ theme: 'marigold' });
+  const layout = (name) => Object.values(deck.layouts).find((l) => l.name === name).id;
+  const text = (lines) => textBody(lines.map((l) => (typeof l === 'string' ? para(l) : { ...para(l[0]), pr: { lvl: 1 } })));
+  const put = (slide, i, lines) => { slide.shapes[i].text = text(lines); };
+  const first = deck.slides[deck.order[0]];
+  put(first, 0, ['Longer opening hours']);
+  put(first, 1, ['What 340 readers told us']);
+  const asked = deck.slides[O.addSlide(deck, layout('Title and Content'))];
+  put(asked, 0, ['What readers asked for']);
+  put(asked, 1, ['Evenings until nine on three weekdays', ['Tuesday, Wednesday, Thursday'], 'Sunday afternoons', 'The reading room open through lunch']);
+  const way = deck.slides[O.addSlide(deck, layout('Title Only'))];
+  put(way, 0, ['From survey to decision']);
+  const size = deck.meta.size, w = 2.6 * IN, h = 1.3 * IN, gap = (size.w - 3 * w) / 4, y = 2.9 * IN;
+  const steps = ['Survey', 'Trial', 'Decision'].map((label, i) => {
+    const s = newShape(20 + i, 'roundRect', Math.round(gap + i * (w + gap)), y, w, h);
+    s.text = textBody([para(label)], { anchor: 'ctr' });
+    s.text.paras[0].pr = { algn: 'ctr' };
+    s.fill = { t: 'solid', c: { t: 'scheme', v: `accent${i + 1}` } };
+    // the middle box is dark in this theme: its word is written in the light colour
+    s.text.paras[0].runs[0].rp = { fill: { t: 'solid', c: { t: 'scheme', v: i === 1 ? 'bg1' : 'tx1' } } };
+    return s;
+  });
+  const joins = [0, 1].map((i) => { const c = newConnector(30 + i, 'straightConnector1', 0, 0, IN, 0); c.st = { id: 20 + i, idx: 3 }; c.end = { id: 21 + i, idx: 1 }; c.line = { ...c.line, w: 28575, tail: { type: 'triangle', w: 'med', len: 'med' } }; return c; });
+  const when = ['340 readers, spring', 'Twelve weeks, from September', 'Board meeting, January'].map((label, i) => {
+    const s = newShape(40 + i, 'rect', Math.round(gap + i * (w + gap)), y + h + 0.25 * IN, w, 0.5 * IN);
+    s.fill = { t: 'none' }; s.line = { fill: { t: 'none' } };
+    s.text = textBody([para(label)], { anchor: 't' });
+    s.text.paras[0].pr = { algn: 'ctr' };
+    s.text.paras[0].runs[0].rp = { sz: 16, fill: { t: 'solid', c: { t: 'scheme', v: 'tx1' } } };
+    return s;
+  });
+  O.addShapes(way, [...steps, ...joins, ...when]);
+  O.reroute(deck, way);
+  O.setNotes(way, 'The trial only runs if the board agrees to the two extra posts.');
+  const visits = deck.slides[O.addSlide(deck, layout('Title Only'))];
+  put(visits, 0, ['Visits in the trial weeks']);
+  const table = newTable(50, Math.round(size.w * 0.12), 2.2 * IN, Math.round(size.w * 0.76), 2.8 * IN, 4, 3);
+  [['Day', 'Before', 'In the trial'], ['Tuesday evening', '0', '212'], ['Thursday evening', '0', '187'], ['Sunday afternoon', '0', '304']].forEach((row, r) => row.forEach((v, c) => { table.rows[r].cells[c].text = textBody([para(v)]); }));
+  O.addShapes(visits, [table]);
+  const next = deck.slides[O.addSlide(deck, layout('Section Header'))];
+  put(next, 0, ['Next steps']);
+  put(next, 1, ['Board paper by 10 January']);
+  return writePptx(deck, { now: new Date('2026-12-01T09:00:00Z') });
+}
+async function slides() {
+  const s = await open('slides', () => document.body.dataset.ready === '1');
+  const { page } = s;
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.evaluate(() => { window.insys.run('open'); })]);
+  await chooser.setFiles([{ name: 'Opening hours.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buffer: Buffer.from(await slidesDeck()) }]);
+  await page.waitForFunction(() => window.insys.app.docs.length === 1 && document.getElementById('busy').hidden);
+  await frame(page);
+  // the third slide, with its speaker notes open and the middle step selected
+  await page.locator('#thumbs .thumb').nth(2).click();
+  await frame(page);
+  await page.click('#btnNotes');
+  await frame(page);
+  await page.evaluate(() => { window.insys.stage.select([21]); });
+  await page.evaluate(() => document.fonts.ready);
+  await frame(page);
+  return s;
+}
+
 // ---- run ------------------------------------------------------------------------------
-const SHOTS = { 'pdf-editor': pdfEditor, sheets, photo, tracker, writer, projects, video };
+const SHOTS = { 'pdf-editor': pdfEditor, sheets, photo, tracker, writer, projects, video, slides };
 
 browser = await chromium.launch();
 mkdirSync(outDir, { recursive: true });

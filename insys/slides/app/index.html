@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InSys Slides</title>
+<link rel="icon" type="image/svg+xml" href="vendor/suite/icon-small.svg">
+<link rel="stylesheet" href="vendor/prosemirror.css">
+<link rel="stylesheet" href="vendor/suite/suite.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="ix-app">
+<header id="topbar" class="ix-top">
+  <div class="ix-doctabs" id="doctabs" hidden>
+    <div class="list" id="doctabList" role="tablist" aria-label="Open presentations"></div>
+    <button class="tb" data-menu="newMenu" data-icon="plus" id="doctabAdd" title="New presentation, or open another one" aria-label="New presentation, or open another one"></button>
+  </div>
+  <div id="barrow">
+  <div class="ix-bar" id="mainbar">
+    <span class="ix-mark" title="InSys Slides"><img src="vendor/suite/icon-small.svg" alt=""><span>Slides</span></span>
+    <span class="sep"></span>
+    <button class="tb needs-doc" data-action="toggle-sidebar" data-icon="sidebar" title="Show or hide the slide list"></button>
+    <span class="sep"></span>
+    <button class="tb" data-action="open" data-icon="open" title="Open a presentation"><span>Open</span></button>
+    <button class="tb needs-doc" data-action="save" data-icon="save" title="Save"><span>Save</span></button>
+    <button class="tb needs-doc" data-action="print" data-icon="print" title="Print, or export a PDF"></button>
+    <span class="sep"></span>
+    <button class="tb needs-doc" data-action="undo" data-icon="undo" title="Undo" id="btnUndo"></button>
+    <button class="tb needs-doc" data-action="redo" data-icon="redo" title="Redo" id="btnRedo"></button>
+    <span class="sep"></span>
+    <button class="tb needs-doc" data-action="new-slide" data-icon="newslide" title="Add a slide after this one" id="btnNewSlide"><span>New slide</span></button>
+    <button class="tb needs-doc" data-action="layout" data-icon="layout" title="Choose the layout of this slide" id="btnLayout"><span>Layout</span></button>
+    <button class="tb needs-doc" data-action="theme" data-icon="palette" title="Choose the theme, its colours and its fonts" id="btnTheme"><span>Theme</span></button>
+    <span class="sep"></span>
+    <button class="tb needs-doc" data-action="zoom-out" data-icon="minus" title="Zoom out"></button>
+    <select id="zoomSelect" class="needs-doc" aria-label="Zoom">
+      <option value="fit">Fit</option>
+      <option value="0.25">25%</option>
+      <option value="0.5">50%</option>
+      <option value="0.75">75%</option>
+      <option value="1">100%</option>
+      <option value="1.5">150%</option>
+      <option value="2">200%</option>
+      <option value="4">400%</option>
+      <option value="custom" hidden></option>
+    </select>
+    <button class="tb needs-doc" data-action="zoom-in" data-icon="plus" title="Zoom in"></button>
+    <span class="grow"></span>
+    <button class="tb needs-doc" data-action="find" data-icon="search" title="Find and replace"></button>
+    <button class="tb needs-doc toggle" data-action="view-sorter" data-icon="sorter" title="See all slides at once" id="btnSorter"><span>All slides</span></button>
+    <button class="tb needs-doc toggle" data-action="toggle-notes" data-icon="notes" title="Speaker notes for this slide" id="btnNotes"><span>Notes</span></button>
+    <button class="tb needs-doc toggle" data-action="toggle-panel" data-icon="format" title="Every setting of the selected item" id="btnPanel"><span>Format</span></button>
+    <button class="tb" data-menu="moreMenu" data-icon="settings" title="Save as, export, slide size, grid and guides, and the window's settings" id="btnMore"><span>More</span></button>
+    <button class="tb" id="mainMore" data-icon="more" title="The tools that do not fit in the window" aria-label="More tools" hidden></button>
+  </div>
+  <div class="ix-bar" id="presentBar">
+    <span class="present needs-doc">
+      <button class="tb primary" data-action="show-start" data-icon="play" title="Start the show from the first slide (F5)" id="btnPresent"><span>Present</span></button>
+      <button class="tb primary car" data-menu="showMenu" data-icon="caret" title="Ways to present" id="btnPresentMore" aria-label="Ways to present"></button>
+    </span>
+  </div>
+  </div>
+  <div id="notice" class="ix-notice" role="status" hidden>
+    <span id="noticeText"></span>
+    <button class="x" id="noticeClose" data-icon="close" title="Dismiss this message" aria-label="Dismiss this message"></button>
+  </div>
+</header>
+
+<main id="workspace" class="ix-work">
+  <!-- The tools stand in a slim column at the left edge, so they take no height from the slide. -->
+  <nav class="ix-rail needs-doc" id="toolbar" role="toolbar" aria-orientation="vertical" aria-label="Tools">
+    <button class="tool" data-tool="select" data-icon="cursor" title="Select, move and resize (V)"><span>Select</span></button>
+    <button class="tool" data-tool="hand" data-icon="hand" title="Drag to move around the slide (H)"><span>Hand</span></button>
+    <button class="tool grp" data-tool="text" data-icon="text" title="Drag out a text box (T)"><span>Text box</span></button>
+    <button class="tool" data-tool="shape" data-icon="shapes" title="Choose a shape, then drag it out" id="toolShape"><span>Shapes</span></button>
+    <button class="tool" data-tool="line" data-icon="line" title="Lines and arrows" id="toolLine"><span>Line</span></button>
+    <button class="tool" data-tool="connector" data-icon="connector" title="A line that stays attached to the shapes it joins" id="toolConnector"><span>Connector</span></button>
+    <button class="tool grp" data-action="add-picture" data-icon="image" title="Add a picture from a file"><span>Picture</span></button>
+    <button class="tool" data-action="add-table" data-icon="table" title="Add a table" id="toolTable"><span>Table</span></button>
+    <button class="tool" data-action="link" data-icon="link" title="Link the selected text or shape to a slide, a file or a web address"><span>Link</span></button>
+    <button class="tool grp" data-action="painter" data-icon="painter" title="Copy the look of the selected item onto another" id="toolPainter"><span>Format painter</span></button>
+    <button class="tool more" id="railMore" data-icon="more" title="The tools that do not fit in the window" aria-haspopup="menu" hidden><span>More tools</span></button>
+  </nav>
+
+  <aside id="sidebar" class="ix-side" hidden>
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="slides" role="tab">Slides</button>
+      <button class="tab" data-tab="outline" role="tab">Outline</button>
+    </div>
+    <div class="tabpane" id="pane-slides"><div id="thumbs" tabindex="0" role="listbox" aria-label="Slides" aria-multiselectable="true"></div></div>
+    <div class="tabpane" id="pane-outline" hidden><div id="outline" aria-label="Outline"></div></div>
+  </aside>
+
+  <section id="stage" class="ix-stage">
+    <div id="masterbar" hidden>
+      <span id="masterWhat">Editing the master</span>
+      <span class="grow"></span>
+      <button class="tb" data-action="master-add-layout" data-icon="plus" title="Add a layout to this master"><span>New layout</span></button>
+      <button class="tb" data-action="master-rename" title="Rename this layout"><span>Rename</span></button>
+      <button class="tb primary" data-action="view-normal" title="Go back to the slides"><span>Close master view</span></button>
+    </div>
+    <div id="findbar" hidden>
+      <input id="findInput" type="search" placeholder="Find" aria-label="Find">
+      <input id="replaceInput" type="text" placeholder="Replace with" aria-label="Replace with">
+      <span id="findCount"></span>
+      <button class="tb" data-action="find-prev" data-icon="up" title="Previous match"></button>
+      <button class="tb" data-action="find-next" data-icon="down" title="Next match"></button>
+      <button class="tb" data-action="replace-one" title="Replace this match"><span>Replace</span></button>
+      <button class="tb" data-action="replace-all" title="Replace every match"><span>Replace all</span></button>
+      <label><input type="checkbox" id="findCase"> Match case</label>
+      <label><input type="checkbox" id="findWord"> Whole words</label>
+      <button class="tb" data-action="find-close" data-icon="close" title="Close"></button>
+    </div>
+    <div id="viewport" tabindex="0" aria-label="Slide">
+      <div id="canvas">
+        <div id="slide"></div>
+        <div id="textlayer"></div>
+        <svg id="overlay" aria-hidden="true"></svg>
+      </div>
+    </div>
+    <div id="sorter" hidden tabindex="0" role="listbox" aria-label="All slides"></div>
+    <div id="notesPane" hidden>
+      <div id="notesGrip" title="Drag to make the notes taller or shorter"></div>
+      <textarea id="notesText" placeholder="Speaker notes for this slide. Only you see them, in the presenter view." aria-label="Speaker notes" spellcheck="true"></textarea>
+    </div>
+    <div id="welcome">
+      <div class="card">
+        <div class="logo"><img src="vendor/suite/icon.svg" alt=""></div>
+        <h1>InSys Slides</h1>
+        <p>Build a presentation and present it. PowerPoint files open and save as they are. Everything stays on this computer.</p>
+        <div class="row">
+          <button class="primary" data-action="new">New presentation</button>
+          <button data-action="open">Open a presentation…</button>
+        </div>
+        <div id="recentList"></div>
+        <p class="hint">or drop a PowerPoint file anywhere in this window</p>
+      </div>
+    </div>
+    <!-- Options for the tool in use or the selected item. Shown only when there are any. -->
+    <div id="props" class="ix-float" role="group" aria-label="Options for the selected item" hidden></div>
+  </section>
+
+  <aside id="panel" class="ix-side right" hidden aria-label="Format"></aside>
+</main>
+
+<footer id="status" class="ix-status">
+  <span id="statusHint" class="grow">Make a new presentation or open one to begin</span>
+  <span id="statusSel"></span>
+  <span id="statusSlide"></span>
+  <span id="statusSize"></span>
+  <span id="statusZoom"></span>
+</footer>
+
+<div id="showLayer" hidden></div>
+<div id="busy" class="ix-busy" hidden><div class="spinner"></div><div id="busyText">Working…</div></div>
+<div id="toasts" class="ix-toasts" aria-live="polite"></div>
+<div id="menus"></div>
+<div id="dialogs"></div>
+<div id="printArea"></div>
+<div id="measure" aria-hidden="true"></div>
+<input type="file" id="filePicker" hidden>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

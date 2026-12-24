@@ -35,7 +35,7 @@ function sandbox() {
   const env = { ...process.env, INSYS_SUITE_TRACE: path.join(dir, 'trace.jsonl') };
   delete env.INSYS_SUITE_APP;
   // the apps that take a data folder from the environment keep theirs here too
-  for (const name of ['TRACKER', 'WRITER', 'PROJECTS', 'VIDEO']) env[`INSYS_${name}_DATA`] = path.join(dir, name.toLowerCase());
+  for (const name of ['TRACKER', 'WRITER', 'PROJECTS', 'VIDEO', 'SLIDES']) env[`INSYS_${name}_DATA`] = path.join(dir, name.toLowerCase());
   return { dir, env, trace: env.INSYS_SUITE_TRACE, profile: path.join(dir, 'profile') };
 }
 const programArgs = (box, ...more) => [...(EXE ? [] : [root]), '--no-sandbox', `--user-data-dir=${box.profile}`, ...more];
@@ -86,7 +86,7 @@ test('the home window shows every app with its own name and version', { skip }, 
     assert.equal(await win.evaluate(() => typeof window.process), 'undefined');
     assert.deepEqual(await win.evaluate(() => Object.keys(window.insysSuite).sort()), ['apps', 'launch']);
     assert.equal(await win.evaluate(() => window.insysSuite.launch('no-such-app')), false, 'only an app of the suite can be started');
-    assert.equal(await win.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true, 'the seven tiles fit the window without scrolling');
+    assert.equal(await win.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true, 'the tiles of all the apps fit the window without scrolling');
     // arrow keys move between the tiles
     await win.focus('.tile[data-app="pdf-editor"]');
     await win.keyboard.press('ArrowRight');
@@ -103,9 +103,19 @@ test('a click on a tile starts that app as a program of its own, under its own n
     const win = await app.firstWindow();
     await win.waitForSelector('body[data-ready="1"]');
     const tracker = apps.find((a) => a.id === 'tracker');
+    // The second click is made by the page itself the moment the first one arrives, so it lands
+    // while the app is opening however slow the machine is. Two clicks sent from here one after
+    // the other were more than 2.5 seconds apart on a busy Mac build machine, by which time the
+    // tile takes a press again, and the test counted two starts.
+    await win.evaluate(() => {
+      const tile = document.querySelector('.tile[data-app="tracker"]');
+      tile.addEventListener('click', () => {
+        tile.click(); // a second click while it opens starts nothing more
+        window.tileSaid = tile.querySelector('.ver').textContent;
+      }, { once: true });
+    });
     await win.click('.tile[data-app="tracker"]');
-    await win.click('.tile[data-app="tracker"]'); // a second click while it opens starts nothing more
-    assert.equal(await win.textContent('.tile[data-app="tracker"] .ver'), 'Opening…');
+    assert.equal(await win.evaluate(() => window.tileSaid), 'Opening…');
     const opened = await waitForTrace(box, (l) => l.event === 'window' && l.id === 'tracker', 'InSys Tracker opening its window');
     assert.equal(opened.name, tracker.name);
     assert.equal(opened.version, tracker.version, 'the app reports its own version, not the suite\'s');

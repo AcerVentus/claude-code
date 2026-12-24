@@ -1,12 +1,17 @@
 # InSys Suite
 
-Version 1.0.0. One installer for every InSys app, for Mac and Windows: the PDF
-Editor, Sheets, Photo, Tracker, Writer, Projects and Video. It runs entirely on
+Version 1.1.0. One installer for every InSys app, for Mac and Windows: the PDF
+Editor, Sheets, Photo, Tracker, Writer, Projects, Video and Slides. It runs entirely on
 your own computer. Nothing is uploaded, and neither the suite nor any app in it
 makes a network request. For that reason the suite has no updater either: a new
 version is a new installer.
 
 ![The suite icon](../design/icons/suite/icon-512.png)
+
+## New in 1.1
+
+- **InSys Slides 1.0 is in the suite.** It has its tile on the home window,
+  and PowerPoint files (.pptx, .ppsx, .potx, .pptm) open in it.
 
 ## What you get
 
