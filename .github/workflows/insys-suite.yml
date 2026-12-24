@@ -294,30 +294,6 @@ jobs:
         shell: pwsh
         run: ./scripts/check-install.ps1 -Remove
 
-      # The installer's own window, gone through as a person does (the steps
-      # above run it without its questions): the page with a tick box for each
-      # app, its two buttons, the refusal to go on with nothing ticked, and an
-      # installation of the two apps that were ticked. A picture of each step
-      # is kept with the run.
-      - name: Go through the installer's window on Windows and take pictures
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: ./scripts/click-installer.ps1 -Apps sheets,writer -Pictures dist\installer-pictures
-
-      - name: Check what the installer's window installed
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/check-install.ps1 -Check sheets,writer
-
-      - name: Check the installed suite as it ships, as the window installed it
-        if: runner.os == 'Windows'
-        run: node scripts/check-hardened.mjs --exe "$INSYS_SUITE_INSTALLED" --expect sheets,writer
-
-      - name: Uninstall the suite again and check nothing is left
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/check-install.ps1 -Remove
-
       # ---- Mac: the installer package itself --------------------------------
       # Installed the way the Mac's Installer does it (without its window),
       # first with three apps left out, and checked: the program in
@@ -349,23 +325,6 @@ jobs:
       - name: Take the suite off the Mac
         if: runner.os == 'macOS'
         run: node scripts/check-pkg.mjs --remove
-
-      # Pictures of the Mac's Installer with the package open, up to the page
-      # with the tick boxes, for a person to look at. Nothing is installed and
-      # nothing is checked here.
-      - name: Take pictures of the installer package's window on the Mac
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        run: scripts/show-pkg.sh dist/InSys-Suite-*-mac-arm64.pkg dist/installer-pictures
-
-      - name: Keep the pictures of the installer
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: InSys-Suite-installer-pictures-${{ matrix.name }}
-          path: insys/suite/dist/installer-pictures
-          if-no-files-found: warn
-          retention-days: 30
 
       # The test tools come last, so that none of them was on the machine
       # while the installers were built and first tried.
@@ -416,6 +375,47 @@ jobs:
         run: node scripts/test-apps.mjs --exe "${{ matrix.packaged }}"
         env:
           PYTHON: python
+
+      # The installer's own window, gone through as a person does (the steps
+      # above run it without its questions): the page with a tick box for each
+      # app, its two buttons, the refusal to go on with nothing ticked, and an
+      # installation of the two apps that were ticked. A picture of each step
+      # is kept with the run.
+      - name: Go through the installer's window on Windows and take pictures
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: powershell
+        run: ./scripts/click-installer.ps1 -Apps sheets,writer -Pictures dist\installer-pictures
+
+      - name: Check what the installer's window installed
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-install.ps1 -Check sheets,writer
+
+      - name: Check the installed suite as it ships, as the window installed it
+        if: runner.os == 'Windows'
+        run: node scripts/check-hardened.mjs --exe "$INSYS_SUITE_INSTALLED" --expect sheets,writer
+
+      - name: Uninstall the suite again and check nothing is left
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-install.ps1 -Remove
+
+      # Pictures of the Mac's Installer with the package open, up to the page
+      # with the tick boxes, for a person to look at. Nothing is installed and
+      # nothing is checked here.
+      - name: Take pictures of the installer package's window on the Mac
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: scripts/show-pkg.sh dist/InSys-Suite-*-mac-arm64.pkg dist/installer-pictures
+
+      - name: Keep the pictures of the installer
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: InSys-Suite-installer-pictures-${{ matrix.name }}
+          path: insys/suite/dist/installer-pictures
+          if-no-files-found: warn
+          retention-days: 30
 
   # The Intel build of the Mac installers, on an Intel Mac: the installer
   # package the job above uploaded is downloaded, checked against its SHA-256

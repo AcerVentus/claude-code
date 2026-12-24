@@ -35,11 +35,14 @@ $Tree = [System.Windows.Automation.TreeScope]
 $Type = [System.Windows.Automation.ControlType]
 $true_ = [System.Windows.Automation.Condition]::TrueCondition
 
-# Every window of the installer that is on screen: its main window, and a message it shows.
+# Every window of the installer: its main window, and a message it shows. They belong to the
+# program that was started, or carry the installer's title (should it hand over to a copy of itself).
 function Get-Windows {
   $found = @()
   foreach ($w in $AE::RootElement.FindAll($Tree::Children, $true_)) {
-    try { if ($w.Current.ProcessId -eq $script:setupId) { $found += $w } } catch { }
+    try {
+      if ($w.Current.ProcessId -eq $script:setupId -or ($w.Current.ClassName -eq '#32770' -and $w.Current.Name -match '^InSys Suite')) { $found += $w }
+    } catch { }
   }
   return $found
 }
@@ -48,11 +51,13 @@ function Get-Controls($kind) {
   $found = @()
   $condition = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $kind)
   foreach ($w in Get-Windows) {
-    foreach ($c in $w.FindAll($Tree::Descendants, $condition)) { try { if (-not $c.Current.IsOffscreen) { $found += $c } } catch { } }
+    foreach ($c in $w.FindAll($Tree::Descendants, $condition)) { $found += $c }
   }
   return $found
 }
-function Find-Control($kind, $pattern) { Get-Controls $kind | Where-Object { $_.Current.Name -match $pattern } | Select-Object -First 1 }
+# A control's name as a person reads it (without the mark for its keyboard letter).
+function NameOf($control) { return ($control.Current.Name -replace '&', '') }
+function Find-Control($kind, $pattern) { Get-Controls $kind | Where-Object { (NameOf $_) -match $pattern } | Select-Object -First 1 }
 # Waits for a control; $null when it does not come.
 function Wait-Control($kind, $pattern, $seconds = 30) {
   for ($i = 0; $i -lt $seconds * 4; $i++) {
@@ -97,14 +102,24 @@ function Take-Picture($name) {
   $file = Join-Path $Pictures "$name.png"
   $bitmap.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
   $graphics.Dispose(); $bitmap.Dispose()
-  Write-Host "picture: $file"
+  Write-Host "picture: $file ($($right - $left) x $($bottom - $top))"
+  # the picture also goes into the log as text, so that it can be read back where the run's files cannot be fetched
+  $text = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($file))
+  Write-Host "PICTURE-BEGIN $name.png"
+  for ($i = 0; $i -lt $text.Length; $i += 4000) { Write-Host $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+  Write-Host "PICTURE-END $name.png"
 }
 function Say-Screen {
+  Write-Host "  the installer (process $script:setupId) has ended: $($script:running.HasExited)"
+  foreach ($p in Get-Process | Where-Object { $_.ProcessName -match 'InSys|nsis|Setup' }) { Write-Host "  running: $($p.ProcessName) (process $($p.Id))" }
+  foreach ($w in $AE::RootElement.FindAll($Tree::Children, $true_)) {
+    try { Write-Host "  window: '$($w.Current.Name)' class $($w.Current.ClassName) process $($w.Current.ProcessId) at $($w.Current.BoundingRectangle)" } catch { }
+  }
   foreach ($kind in @($Type::Button, $Type::CheckBox, $Type::RadioButton, $Type::Text)) {
-    foreach ($c in Get-Controls $kind) { Write-Host "  on screen: $($kind.ProgrammaticName) '$($c.Current.Name)'" }
+    foreach ($c in Get-Controls $kind) { Write-Host "  in the installer: $($kind.ProgrammaticName) '$($c.Current.Name)' offscreen $($c.Current.IsOffscreen)" }
   }
 }
-function Boxes { $names = @($all | ForEach-Object { $_.name }); return @(Get-Controls $Type::CheckBox | Where-Object { $names -contains $_.Current.Name }) }
+function Boxes { $names = @($all | ForEach-Object { $_.name }); return @(Get-Controls $Type::CheckBox | Where-Object { $names -contains (NameOf $_) }) }
 function Box($app) { $b = Find-Control $Type::CheckBox ('^' + [regex]::Escape($app.name) + '$'); if (-not $b) { throw "There is no tick box for $($app.name)." }; return $b }
 
 $script:running = Start-Process -FilePath $setup.FullName -PassThru
