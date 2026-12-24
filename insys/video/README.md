@@ -1,6 +1,6 @@
 # InSys Video
 
-Version 1.0.1. A video editor for Mac and Windows, part of the InSys suite. You
+Version 1.0.2. A video editor for Mac and Windows, part of the InSys suite. You
 bring in films, sound and pictures, cut them together on a timeline, add titles
 and transitions, and export the result as a film file. It runs entirely on your
 own computer: footage is never uploaded, and the app makes no network requests.
@@ -127,6 +127,20 @@ libraries: [Mediabunny](https://mediabunny.dev) (MPL-2.0), which reads and
 writes the film containers, and [fflate](https://github.com/101arrowz/fflate)
 (MIT), which packs the project file. Their licences are inside the app. No
 FFmpeg, x264 or x265 is included.
+
+**Colours as the file holds them (1.0.2).** A Mac's own decoder hands its
+frames over marked in a way that makes the browser bend their brightness curve
+on the way to RGB (BT.709 read as Apple's gamma 1.96): a film looked lighter
+on such a Mac than elsewhere, and lighter again each time it was exported and
+brought back. On a Mac the engine now copies each frame of ordinary (not HDR)
+film and marks it sRGB first, so only the YUV to RGB step is done, with the
+file's own matrix and range (`ownColours` in `engine/media.js`). AV1 is read
+by the program's own decoder on a Mac: the Mac's decoder gave black frames on
+GitHub's Apple silicon machine. The test "a film marked BT.709 shows the
+colours it holds" checks this on every computer, with HEVC where a computer
+can write and read it, and prints what each decoder gives there. Found when
+the suite was first tested on Apple silicon; 1.0 and 1.0.1 have the fault on
+Macs that decode with their own hardware.
 
 ## Tests
 

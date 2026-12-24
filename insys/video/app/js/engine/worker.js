@@ -8,7 +8,7 @@ import { frameToSample, frameToMicros, fpsOf, SAMPLE_RATE } from '../core/time.j
 import { rgbaToI420, i420Layout, EXPORT_COLOR } from '../core/yuv.js';
 import { GpuRenderer } from './gpu.js';
 import { CpuRenderer } from './cpu.js';
-import { MediaReader, probe, readStill, thumbnail, waveform, BLOCK_SECONDS, plain } from './media.js';
+import { MediaReader, probe, readStill, thumbnail, waveform, BLOCK_SECONDS, plain, ownColours } from './media.js';
 import { drawTitle } from './titles.js';
 
 const CACHE_BYTES = 640 * 1024 * 1024;     // pictures kept ready: frames just shown, stills, titles
@@ -89,7 +89,7 @@ class Stage {
     const key = `frame:${entry.key}@${sample.timestamp}`;
     const have = this.cache.get(key);
     if (have) return have;
-    const frame = sample.toVideoFrame();
+    const frame = await ownColours(sample.toVideoFrame());
     try { return this.cache.put(key, await this.renderer.sourceFromFrame(frame, sample.rotation || 0)); } finally { frame.close(); }
   }
   /** Get a file ready at a moment that is coming up, so a cut to it plays without a pause. */

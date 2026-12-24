@@ -34,9 +34,11 @@ version is a new installer.
 - **Windows: a document with a space in its folder's name opens safely.** The
   command a file type runs is now quoted in full (`"...\InSys Suite.exe" "%1"`).
 - With the apps of this round: PDF Editor 1.6.1, Sheets 1.1.2, Photo 1.0.3,
-  Tracker 1.0.3, Writer 1.1.2, Projects 1.1.2, Video 1.0.1, Slides 1.0.0. In
+  Tracker 1.0.3, Writer 1.1.2, Projects 1.1.2, Video 1.0.2, Slides 1.0.0. In
   every app a link now asks before it leaves the app, and Photo's Export says
-  how large the file will be (see each app's README).
+  how large the file will be (see each app's README). Video 1.0.2 keeps a
+  film's colours as the file holds them on a Mac that decodes with its own
+  hardware.
 
 ## New in 1.1
 
