@@ -38,8 +38,38 @@ function sandbox() {
   for (const name of ['TRACKER', 'WRITER', 'PROJECTS', 'VIDEO', 'SLIDES']) env[`INSYS_${name}_DATA`] = path.join(dir, name.toLowerCase());
   return { dir, env, trace: env.INSYS_SUITE_TRACE, profile: path.join(dir, 'profile') };
 }
+// `at` names another copy of the suite than the one under test: { exe } for a packed copy, { root } for a copy of the source.
 const programArgs = (box, ...more) => [...(EXE ? [] : [root]), '--no-sandbox', `--user-data-dir=${box.profile}`, ...more];
 const launchOptions = (box, ...more) => ({ executablePath: EXE || require('electron'), args: programArgs(box, ...more), env: box.env, ...(EXE ? {} : { cwd: root }) });
+const argsAt = (at, box, ...more) => [...(at.exe ? [] : [at.root]), '--no-sandbox', `--user-data-dir=${box.profile}`, ...more];
+const optionsAt = (at, box, ...more) => ({ executablePath: at.exe || require('electron'), args: argsAt(at, box, ...more), env: box.env, ...(at.exe ? {} : { cwd: at.root }) });
+
+/**
+ * A copy of the suite as the installer leaves it when some apps are not ticked: the same program
+ * with those apps' files taken off. From source the apps are folders; in a packed build each is
+ * one file beside the program (resources/apps/<id>.asar).
+ */
+let copyNo = 0;
+function copyWithout(leftOut) {
+  const to = path.join(tmp, `copy${++copyNo}`);
+  if (!EXE) {
+    fs.mkdirSync(to, { recursive: true });
+    for (const name of ['main.js', 'preload.js', 'registry.cjs', 'package.json']) fs.copyFileSync(path.join(root, name), path.join(to, name));
+    for (const name of ['home', 'icons']) fs.cpSync(path.join(root, name), path.join(to, name), { recursive: true });
+    fs.mkdirSync(path.join(to, 'apps'));
+    fs.copyFileSync(path.join(root, 'apps', 'apps.json'), path.join(to, 'apps', 'apps.json'));
+    for (const a of apps) if (!leftOut.includes(a.id)) fs.cpSync(path.join(root, 'apps', a.id), path.join(to, 'apps', a.id), { recursive: true });
+    return { root: to, appFile: (id) => path.join(to, 'apps', id, 'main.js') };
+  }
+  // the packed program: the folder that holds it, or on a Mac the .app it is inside
+  const mac = /\.app\/Contents\/MacOS\//.test(EXE.split(path.sep).join('/'));
+  const top = mac ? path.resolve(EXE, '..', '..', '..') : path.dirname(EXE);
+  const copy = path.join(to, path.basename(top));
+  fs.cpSync(top, copy, { recursive: true, verbatimSymlinks: true });
+  const resources = mac ? path.join(copy, 'Contents', 'Resources') : path.join(copy, 'resources');
+  for (const id of leftOut) fs.rmSync(path.join(resources, 'apps', `${id}.asar`));
+  return { exe: path.join(copy, path.relative(top, EXE)), appFile: (id) => path.join(resources, 'apps', `${id}.asar`) };
+}
 const readTrace = (box) => { try { return fs.readFileSync(box.trace, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 async function waitForTrace(box, find, what, ms = 60000) {
   const end = Date.now() + ms;
@@ -84,7 +114,9 @@ test('the home window shows every app with its own name and version', { skip }, 
     assert.equal(await win.evaluate(() => location.protocol), 'insys:');
     assert.equal(await win.evaluate(() => typeof window.require), 'undefined', 'the page has no access to Node');
     assert.equal(await win.evaluate(() => typeof window.process), 'undefined');
-    assert.deepEqual(await win.evaluate(() => Object.keys(window.insysSuite).sort()), ['apps', 'launch']);
+    assert.deepEqual(await win.evaluate(() => Object.keys(window.insysSuite).sort()), ['apps', 'launch', 'onNotice']);
+    assert.equal(await win.isVisible('#more'), false, 'every app is here, so nothing is said about apps that were left out');
+    assert.equal(await win.isVisible('#notice'), false);
     assert.equal(await win.evaluate(() => window.insysSuite.launch('no-such-app')), false, 'only an app of the suite can be started');
     assert.equal(await win.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true, 'the tiles of all the apps fit the window without scrolling');
     // arrow keys move between the tiles
@@ -186,6 +218,96 @@ test('a name that is no app of the suite shows the home window', { skip }, async
     await win.waitForSelector('body[data-ready="1"]');
     assert.equal(await win.locator('.tile').count(), apps.length);
   } finally { await close(app); endStarted(box); }
+});
+
+test('a suite installed with some apps left out shows the ones that are here, and says how to get the others', { skip }, async () => {
+  const leftOut = ['photo', 'video'];
+  const copy = copyWithout(leftOut);
+  const here = apps.filter((a) => !leftOut.includes(a.id));
+  const photo = apps.find((a) => a.id === 'photo');
+  {
+    const box = sandbox();
+    const app = await electron.launch(optionsAt(copy, box));
+    try {
+      const win = await app.firstWindow();
+      await win.waitForSelector('body[data-ready="1"]');
+      assert.deepEqual(await win.evaluate(() => [...document.querySelectorAll('.tile')].map((t) => t.dataset.app)), here.map((a) => a.id), 'a tile for each installed app and no other');
+      assert.equal(await win.textContent('#more'), 'Not installed: InSys Photo, InSys Video. Run the InSys Suite installer again to add them.');
+      assert.equal(await win.isVisible('#notice'), false, 'nothing was asked for that is not here');
+      assert.equal(await win.evaluate(() => window.insysSuite.launch('photo')), false, 'an app that was left out cannot be started');
+      assert.equal(readTrace(box).filter((l) => l.event === 'launch').length, 0);
+      const home = readTrace(box).find((l) => l.event === 'home');
+      assert.deepEqual([home.apps, home.missing], [here.map((a) => a.id), leftOut]);
+    } finally { await close(app); endStarted(box); }
+  }
+  // a shortcut or a command that still names the app: the home window opens and says what to do
+  {
+    const box = sandbox();
+    const app = await electron.launch(optionsAt(copy, box, '--insys-app=photo'));
+    try {
+      const win = await app.firstWindow();
+      await win.waitForSelector('body[data-ready="1"]');
+      assert.equal(await app.evaluate(({ app }) => app.getName()), 'InSys Suite');
+      assert.equal(await win.textContent('#notice span'), 'InSys Photo is not installed on this computer. Run the InSys Suite installer again to add it.');
+      await win.click('#notice .close');
+      assert.equal(await win.isVisible('#notice'), false, 'the message can be closed');
+    } finally { await close(app); endStarted(box); }
+  }
+  // a file of the app that was left out
+  {
+    const box = sandbox();
+    const file = path.join(box.dir, `A picture.${photo.opens[0]}`);
+    fs.writeFileSync(file, 'not really a picture');
+    const app = await electron.launch(optionsAt(copy, box, file));
+    try {
+      const win = await app.firstWindow();
+      await win.waitForSelector('body[data-ready="1"]');
+      assert.equal(await win.textContent('#notice span'), `A picture.${photo.opens[0]} opens with InSys Photo, which is not installed on this computer. Run the InSys Suite installer again to add it.`);
+      assert.equal(readTrace(box).filter((l) => l.event === 'launch').length, 0, 'no app was started for it');
+      // the same file again, while the home window is open (a second double-click)
+      await win.click('#notice .close');
+      spawnSync(copy.exe || require('electron'), argsAt(copy, box, file), { env: box.env, cwd: copy.exe ? undefined : copy.root, timeout: 60000, stdio: 'ignore' });
+      await win.waitForSelector('#notice:not([hidden])');
+      assert.match(await win.textContent('#notice span'), /^A picture\..* opens with InSys Photo/);
+    } finally { await close(app); endStarted(box); }
+  }
+  // an installed app still runs from that copy, and its files still go to it
+  {
+    const box = sandbox();
+    const app = await electron.launch(optionsAt(copy, box, '--insys-app=sheets'));
+    try {
+      const win = await app.firstWindow();
+      await win.waitForSelector('body[data-ready="1"]');
+      assert.equal(await app.evaluate(({ app }) => app.getName()), 'InSys Sheets');
+    } finally { await close(app); endStarted(box); }
+  }
+});
+
+test('an app whose file was changed after it was installed is not started', { skip: skip || (EXE ? false : 'from source the apps are folders being worked on; the check is for packed builds') }, async () => {
+  const copy = copyWithout([]);
+  const file = copy.appFile('tracker');
+  // one byte in the middle of the app's file is not what it was
+  const fd = fs.openSync(file, 'r+');
+  const at = Math.floor(fs.fstatSync(fd).size / 2);
+  const one = Buffer.alloc(1);
+  fs.readSync(fd, one, 0, 1, at);
+  one[0] ^= 0xff;
+  fs.writeSync(fd, one, 0, 1, at);
+  fs.closeSync(fd);
+  const box = sandbox();
+  const run = spawnSync(copy.exe, argsAt(copy, box, '--insys-app=tracker'), { env: box.env, timeout: 60000, stdio: 'ignore' });
+  try {
+    assert.equal(run.status, 1, 'the suite ended without starting the app');
+    assert.deepEqual(readTrace(box).map((l) => [l.event, l.id]), [['damaged', 'tracker']], 'it says the file is damaged, and opens no window');
+    // the other apps of that copy are untouched and start
+    const box2 = sandbox();
+    const app = await electron.launch(optionsAt(copy, box2, '--insys-app=sheets'));
+    try {
+      const win = await app.firstWindow();
+      await win.waitForSelector('body[data-ready="1"]');
+      assert.equal(await app.evaluate(({ app }) => app.getName()), 'InSys Sheets');
+    } finally { await close(app); endStarted(box2); }
+  } finally { endStarted(box); }
 });
 
 test('the home window asks the internet for nothing', { skip }, async (t) => {

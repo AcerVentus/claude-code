@@ -6,4 +6,7 @@ icons/
 home/vendor/
 build/installer.nsh
 build/doc-*.icns
-build/doc-*.ico
+
+packed/
+dist-test/
+downloaded/

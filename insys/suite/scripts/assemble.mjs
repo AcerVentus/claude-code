@@ -5,16 +5,23 @@
 //
 // It writes, all of it left out of git:
 //   apps/<id>/            each app as its own installer would pack it (the "files" of its package.json)
-//   apps/apps.json        what the suite knows about each app: name, version, description, file types
+//   packed/<id>.asar      the same app as one file: what the installers carry, so that an app can be
+//                         left out or taken off as one piece
+//   apps/apps.json        what the suite knows about each app: name, version, description, file types,
+//                         and the SHA-256 of its packed file (the suite checks it before it starts the app)
 //   icons/                icons the system needs as files of their own (taskbar, Dock, shortcuts)
 //   home/vendor/          the suite stylesheet, the offline rules and the icons the home window shows
-//   build/doc-<id>.*      the icon each app's documents get
-//   build/installer.nsh   Windows: one Start menu shortcut for each app
+//   build/doc-<id>.icns   Mac: the icon each app's documents get
+//   build/installer.nsh   Windows: the page that asks which apps to install, and for each app that
+//                         was chosen a Start menu shortcut and its file types
 //
 // The apps themselves are not changed: the same main.js runs in the suite and in an app's own installer.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { installerScript } from './installer-nsh.mjs';
 
 const suite = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const insys = path.join(suite, '..');
@@ -22,6 +29,11 @@ const design = path.join(insys, 'design');
 
 /** The apps, in the order the home window shows them. A new app is added here and nowhere else. */
 export const APP_IDS = ['pdf-editor', 'sheets', 'photo', 'tracker', 'writer', 'projects', 'video', 'slides'];
+/**
+ * Folders beside the program (in its resources) that belong to one app alone. They are installed
+ * with that app and left out with it. InSys Projects: its file reader and the Java runtime it needs.
+ */
+export const EXTRAS = { projects: ['reader'] };
 
 const say = (m) => console.log(`[suite] ${m}`);
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -57,7 +69,7 @@ export function describe(id) {
     // remove each other's entry.
     types.push({ ext, name: fa.name, winClass: `InSysSuite.${ext[0]}`, role: fa.role || 'Editor', ...(fa.rank ? { rank: fa.rank } : {}), ...(fa.mimeType ? { mimeType: fa.mimeType } : {}) });
   }
-  return { id, dir, pkg, name: pkg.productName, version: pkg.version, description: pkg.description, appId: build.appId, opens, types, files: build.files || [] };
+  return { id, dir, pkg, name: pkg.productName, version: pkg.version, description: pkg.description, appId: build.appId, opens, types, extras: EXTRAS[id] || [], files: build.files || [] };
 }
 
 function assembleApp(app) {
@@ -77,10 +89,18 @@ function assembleApp(app) {
   // suite answers with the app's own (main.js, runApp).
 }
 
-/** Text safe inside an NSIS "..." string. */
-const nsis = (s) => String(s).replace(/\$/g, '$$$$').replace(/"/g, "'").replace(/[\r\n]+/g, ' ');
+/** An app's folder as one file (an asar archive, which the engine reads as if it were the folder). */
+async function packApp(app) {
+  const require = createRequire(import.meta.url);
+  const asar = require('@electron/asar');
+  const file = path.join(suite, 'packed', `${app.id}.asar`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  await asar.createPackage(path.join(suite, 'apps', app.id), file);
+  const bytes = fs.readFileSync(file);
+  return { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+}
 
-function main() {
+async function main() {
   const apps = APP_IDS.map(describe);
   const seen = new Map();
   for (const app of apps) {
@@ -91,13 +111,17 @@ function main() {
     if (!app.appId || !app.name || !app.version) throw new Error(`insys/${app.id}/package.json lacks a name, a version or an appId`);
   }
 
-  for (const gone of ['apps', 'icons', path.join('home', 'vendor')]) fs.rmSync(path.join(suite, gone), { recursive: true, force: true });
+  for (const gone of ['apps', 'packed', 'icons', path.join('home', 'vendor')]) fs.rmSync(path.join(suite, gone), { recursive: true, force: true });
   for (const f of fs.existsSync(path.join(suite, 'build')) ? fs.readdirSync(path.join(suite, 'build')) : []) {
     if (/^doc-.*\.(icns|ico)$/.test(f) || f === 'installer.nsh') fs.rmSync(path.join(suite, 'build', f));
   }
 
-  for (const app of apps) { assembleApp(app); say(`${app.name} ${app.version}`); }
-  fs.writeFileSync(path.join(suite, 'apps', 'apps.json'), `${JSON.stringify(apps.map(({ id, name, version, description, appId, opens, types }) => ({ id, name, version, description, appId, opens, types })), null, 2)}\n`);
+  for (const app of apps) {
+    assembleApp(app);
+    Object.assign(app, await packApp(app));
+    say(`${app.name} ${app.version} (${(app.bytes / 1048576).toFixed(1)} MB, SHA-256 ${app.sha256.slice(0, 12)}…)`);
+  }
+  fs.writeFileSync(path.join(suite, 'apps', 'apps.json'), `${JSON.stringify(apps.map(({ id, name, version, description, appId, opens, types, extras, sha256, bytes }) => ({ id, name, version, description, appId, opens, types, extras, sha256, bytes })), null, 2)}\n`);
 
   // icons: every app's and the suite's own
   const icons = path.join(design, 'icons');
@@ -107,7 +131,6 @@ function main() {
     copyFile(path.join(icons, id, 'icon.svg'), path.join(suite, 'home', 'vendor', 'icons', `${id}.svg`));
     if (id !== 'suite') {
       copyFile(path.join(icons, id, 'icon.icns'), path.join(suite, 'build', `doc-${id}.icns`));
-      copyFile(path.join(icons, id, 'icon.ico'), path.join(suite, 'build', `doc-${id}.ico`));
     }
   }
   copyFile(path.join(icons, 'suite', 'icon-small.svg'), path.join(suite, 'home', 'vendor', 'icons', 'suite-small.svg'));
@@ -117,30 +140,9 @@ function main() {
   copyFile(path.join(design, 'suite.css'), path.join(suite, 'home', 'vendor', 'suite.css'));
   copyFile(path.join(design, 'js', 'offline.cjs'), path.join(suite, 'home', 'vendor', 'offline.cjs'));
 
-  // Windows installer: a Start menu folder with one shortcut for each app. Each shortcut starts
-  // the suite's program as that app and carries the app's own icon and taskbar identity.
-  const folder = '$SMPROGRAMS\\InSys Suite';
-  const link = (app) => `${folder}\\${nsis(app.name)}.lnk`;
-  const lines = [
-    '; Written by scripts/assemble.mjs. Do not edit: change that script.',
-    '!macro customInstall',
-    `  CreateDirectory "${folder}"`,
-    ...apps.flatMap((app) => [
-      `  CreateShortCut "${link(app)}" "$INSTDIR\\\${APP_EXECUTABLE_FILENAME}" "--insys-app=${app.id}" "$INSTDIR\\resources\\icons\\${app.id}.ico" 0 "" "" "${nsis(app.description).slice(0, 250)}"`,
-      `  WinShell::SetLnkAUMI "${link(app)}" "${nsis(app.appId)}"`,
-    ]),
-    '!macroend',
-    '!macro customUnInstall',
-    ...apps.flatMap((app) => [
-      `  WinShell::UninstShortcut "${link(app)}"`,
-      `  Delete "${link(app)}"`,
-    ]),
-    `  RMDir "${folder}"`,
-    '!macroend',
-    '',
-  ];
-  fs.writeFileSync(path.join(suite, 'build', 'installer.nsh'), lines.join('\r\n'));
+  // Windows installer: the page that asks which apps to install, and what follows from the answer.
+  fs.writeFileSync(path.join(suite, 'build', 'installer.nsh'), installerScript(apps));
   say(`${apps.length} apps put together in ${path.relative(process.cwd(), path.join(suite, 'apps')) || '.'}`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

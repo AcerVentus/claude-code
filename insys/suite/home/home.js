@@ -52,14 +52,36 @@ function onKey(e) {
   if (to >= 0 && to < tiles.length) { e.preventDefault(); tiles[to].focus(); }
 }
 
+/** What the suite has to say (an app that was asked for is not installed here), until it is closed. */
+function showNotice(text) {
+  const box = document.getElementById('notice');
+  box.replaceChildren();
+  box.hidden = !text;
+  if (!text) return;
+  const close = el('button', 'close', '\u00d7');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Close this message');
+  close.addEventListener('click', () => showNotice(''));
+  box.append(el('span', null, text), close);
+}
+
 async function main() {
   const box = document.getElementById('apps');
   let info = null;
   try { info = await native.apps(); } catch { info = null; }
   const apps = info && Array.isArray(info.apps) ? info.apps : [];
+  const missing = info && Array.isArray(info.missing) ? info.missing : [];
   if (!apps.length) box.append(el('p', 'empty', 'No apps were found in this copy of the suite. Installing it again puts them back.'));
   for (const app of apps) box.append(tile(app));
+  // the apps that were left out when the suite was installed, and how to get them
+  if (apps.length && missing.length) {
+    const more = document.getElementById('more');
+    more.textContent = `Not installed: ${missing.map((a) => a.name).join(', ')}. Run the InSys Suite installer again to add ${missing.length === 1 ? 'it' : 'them'}.`;
+    more.hidden = false;
+  }
   if (info) document.getElementById('version').textContent = `InSys Suite ${info.version}`;
+  if (info && info.notice) showNotice(info.notice);
+  native.onNotice(showNotice);
   box.addEventListener('keydown', onKey);
   document.body.dataset.ready = '1';
 }
