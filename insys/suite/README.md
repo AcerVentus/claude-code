@@ -136,6 +136,18 @@ others with it, and the apps' code needs no change to live in the suite.
 The folders `apps/`, `packed/`, `icons/` and `home/vendor/` are made by
 `assemble.mjs` and are not kept in the repository.
 
+`assemble.mjs` measures an app's packed file only once the whole file is on the
+disk. The packing library (`@electron/asar` 3.4.1) reports that it is done
+before its last bytes are written; on a slow disk the SHA-256 written into the
+suite was that of a file a few thousand bytes short, and the installed suite
+then called the complete app damaged. That happened once, on GitHub's macOS 26
+Intel machine in December 2026, and the install check stopped the build
+(`check-pkg.mjs`: "the installed file is not the one the suite was built
+with"). The packing step now waits until the file has the size its own table
+of contents gives it, and checks every packed file once more before it writes
+the list. `tests/assemble.test.mjs` slows the disk down the same way and fails
+without the wait.
+
 Installed, each app is the file `resources/apps/<id>.asar` (on a Mac
 `Contents/Resources/apps/<id>.asar`). The list of apps and their checksums is
 inside the program's own archive, which the installer never changes.

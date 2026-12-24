@@ -89,16 +89,49 @@ function assembleApp(app) {
   // suite answers with the app's own (main.js, runApp).
 }
 
-/** An app's folder as one file (an asar archive, which the engine reads as if it were the folder). */
-async function packApp(app) {
+/** The size an archive has once every byte of it is on the disk, worked out from its own table of contents. */
+function sizeWhenWhole(asar, file) {
+  const { header, headerSize } = asar.getRawHeader(file);
+  let end = 0;
+  (function walk(node) {
+    for (const child of Object.values(node.files || {})) {
+      if (child.files) walk(child);
+      else if (!child.link && !child.unpacked) end = Math.max(end, Number(child.offset) + child.size);
+    }
+  })(header);
+  return 8 + headerSize + end; // two sizes of four bytes, the table of contents, then the files end to end
+}
+
+/**
+ * A folder as one file (an asar archive, which the engine reads as if it were the folder), with
+ * the SHA-256 and size of that file.
+ *
+ * The packing library (@electron/asar 3.4.1) says it is done before its last bytes are on the
+ * disk: it ends its stream and does not wait for it. On a slow disk the file read straight
+ * after was a few thousand bytes short, and the SHA-256 written into the suite was that of the
+ * short file, so the installed suite called the complete app damaged (first seen on GitHub's
+ * macOS 26 Intel machine, December 2026; the install checks caught it). So the file is read only
+ * once it has the size its own table of contents gives it.
+ */
+export async function packFolder(folder, file, { patience = 120000 } = {}) {
   const require = createRequire(import.meta.url);
   const asar = require('@electron/asar');
-  const file = path.join(suite, 'packed', `${app.id}.asar`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  await asar.createPackage(path.join(suite, 'apps', app.id), file);
+  fs.rmSync(file, { force: true });
+  await asar.createPackage(folder, file);
+  const until = Date.now() + patience;
+  for (;;) {
+    let want = -1, have = -1;
+    try { have = fs.statSync(file).size; want = sizeWhenWhole(asar, file); } catch { /* its table of contents is not all there yet */ }
+    if (want >= 0 && have === want) break;
+    if (want >= 0 && have > want) throw new Error(`${file} is ${have} bytes; its table of contents accounts for ${want}`);
+    if (Date.now() > until) throw new Error(`${file} was not written out in ${patience / 1000} s (${have} of ${want} bytes)`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
   const bytes = fs.readFileSync(file);
   return { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
 }
+const packApp = (app) => packFolder(path.join(suite, 'apps', app.id), path.join(suite, 'packed', `${app.id}.asar`));
 
 async function main() {
   const apps = APP_IDS.map(describe);
@@ -120,6 +153,12 @@ async function main() {
     assembleApp(app);
     Object.assign(app, await packApp(app));
     say(`${app.name} ${app.version} (${(app.bytes / 1048576).toFixed(1)} MB, SHA-256 ${app.sha256.slice(0, 12)}…)`);
+  }
+  // Once more, now that every app is packed: each file must still be the file that was measured.
+  for (const app of apps) {
+    const bytes = fs.readFileSync(path.join(suite, 'packed', `${app.id}.asar`));
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (sha256 !== app.sha256 || bytes.length !== app.bytes) throw new Error(`${app.name}: packed/${app.id}.asar changed after it was measured (${app.bytes} bytes, SHA-256 ${app.sha256.slice(0, 12)}… then; ${bytes.length} bytes, ${sha256.slice(0, 12)}… now)`);
   }
   fs.writeFileSync(path.join(suite, 'apps', 'apps.json'), `${JSON.stringify(apps.map(({ id, name, version, description, appId, opens, types, extras, sha256, bytes }) => ({ id, name, version, description, appId, opens, types, extras, sha256, bytes })), null, 2)}\n`);
 
