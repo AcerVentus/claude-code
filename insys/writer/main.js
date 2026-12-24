@@ -23,6 +23,8 @@ if (TEST_HOME) app.setPath('userData', path.join(TEST_HOME, 'data'));
 // word lists its spelling checker would otherwise fetch from a Google server (Windows and Linux)
 // come from inside the app: see insys/design/js/offline.cjs.
 const offline = require('./app/vendor/suite/offline.cjs');
+const links = require('./app/vendor/suite/links.cjs');
+const LINKS = { name: 'InSys Writer', schemes: ['http', 'https', 'mailto', 'tel'] }; // what a link in a document may lead to
 offline.beforeReady(app, path.join(APP_DIR, 'vendor', 'dictionaries'));
 
 protocol.registerSchemesAsPrivileged([
@@ -100,9 +102,10 @@ function createWindow(files = []) {
   const w = mainWindow, wc = w.webContents, st = win;
   w.once('ready-to-show', () => w.show());
   w.loadURL('insys://app/index.html');
-  // The page never navigates anywhere; links in a document open in the browser.
+  // The page never navigates anywhere. A link in a document opens in the browser, after the app
+  // has shown where it leads and the person said yes (insys/design/js/links.cjs).
   wc.on('will-navigate', (e) => e.preventDefault());
-  wc.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto|tel):/i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  wc.setWindowOpenHandler(({ url }) => { links.open(w, url, LINKS); return { action: 'deny' }; });
   wc.on('context-menu', (_e, params) => { showContextMenu(w, params).catch(() => {}); });
   // With unsaved changes the page asks, document by document, before the window goes.
   w.on('close', (e) => {
@@ -381,7 +384,7 @@ function registerIpc() {
     if (!fromMain(e) || isMac || typeof lang !== 'string') return false;
     return !!offline.setLanguage(e.sender.session, lang);
   });
-  ipcMain.handle('open-external', (_e, url) => { if (typeof url === 'string' && /^(https?|mailto|tel):/i.test(url)) shell.openExternal(url); });
+  ipcMain.handle('open-external', (e, url) => (fromMain(e) ? links.open(mainWindow, url, LINKS) : false));
 }
 
 // ---- app lifecycle ------------------------------------------------------------

@@ -55,8 +55,10 @@ jobs:
       # have it open the saved Word files.
       - name: Install the app and the test tools
         run: |
-          npm ci
-          npm install --no-save playwright@1.63.0
+          # from the lockfile, and no package may run a script of its own
+          npm ci --ignore-scripts
+          npm run vendor
+          npm install --no-save --ignore-scripts playwright@1.63.0
           npx playwright install --with-deps chromium
           sudo apt-get install -y --no-install-recommends xvfb poppler-utils
           python -m pip install -r tests/requirements.txt
@@ -97,8 +99,10 @@ jobs:
 
       - name: Install the app and the test tools
         run: |
-          npm ci
-          npm install --no-save playwright@1.63.0
+          # from the lockfile, and no package may run a script of its own
+          npm ci --ignore-scripts
+          npm run vendor
+          npm install --no-save --ignore-scripts playwright@1.63.0
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 

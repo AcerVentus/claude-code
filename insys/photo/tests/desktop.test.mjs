@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { state, px, flatBitmap, flatHash, drag, tool, colors, zoom, settle, dialogTitle, field, panelApply, waitToast, clearToasts } from './helpers-ui.mjs';
 import { picture, same, oracle } from './helpers-core.mjs';
 import { encodePng, decodePng } from '../app/js/core/png.js';
+import { checkNoPermissions } from '../../design/js/permissions-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -62,7 +63,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the picture named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.doc);
-  assert.equal(await page.evaluate(() => window.insysApp.version), '1.0.2');
+  assert.equal(await page.evaluate(() => window.insysApp.version), '1.0.3');
   const s = await state(page);
   assert.deepEqual([s.w, s.h, s.layers.length, s.dirty, s.file.name, s.file.format], [96, 64, 1, false, 'harbour.png', 'png']);
   assert.equal(await page.evaluate(() => window.insysApp.file.path), docPath);
@@ -209,6 +210,10 @@ test('the page cannot write to a file that was not chosen in a dialog', { skip }
   }, target);
   assert.match(err || '', /not chosen in a file dialog/);
   assert.equal(fs.existsSync(target), false);
+});
+
+test('the page is given nothing of the computer but the files chosen: no camera, microphone, place or notices', { skip }, async () => {
+  await checkNoPermissions(page);
 });
 
 test('pictures go to and come from the system clipboard', { skip }, async () => {

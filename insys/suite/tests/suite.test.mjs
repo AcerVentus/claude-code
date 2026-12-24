@@ -118,7 +118,16 @@ test('the home window shows every app with its own name and version', { skip }, 
     assert.equal(await win.isVisible('#more'), false, 'every app is here, so nothing is said about apps that were left out');
     assert.equal(await win.isVisible('#notice'), false);
     assert.equal(await win.evaluate(() => window.insysSuite.launch('no-such-app')), false, 'only an app of the suite can be started');
-    assert.equal(await win.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true, 'the tiles of all the apps fit the window without scrolling');
+    // The tiles of all the apps fit the window as it opens, without scrolling. What the page needs
+    // is measured apart from the window, because a small screen (some test machines) cuts the window down.
+    const room = await win.evaluate(() => {
+      const home = document.querySelector('.home');
+      home.style.minHeight = '0'; const needs = Math.ceil(home.getBoundingClientRect().height); home.style.minHeight = '';
+      return { needs, window: window.innerHeight, scrolls: document.documentElement.scrollHeight > window.innerHeight };
+    });
+    assert.ok(room.needs <= 720, `the home page needs ${room.needs} pixels of height and the window opens with 720: ${JSON.stringify(room)}`);
+    if (room.window >= 720) assert.equal(room.scrolls, false, `the tiles of all the apps fit the window without scrolling: ${JSON.stringify(room)}`);
+    else assert.equal(room.scrolls, room.needs > room.window, `a window cut down by a small screen scrolls only when it must: ${JSON.stringify(room)}`);
     // arrow keys move between the tiles
     await win.focus('.tile[data-app="pdf-editor"]');
     await win.keyboard.press('ArrowRight');

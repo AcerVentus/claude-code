@@ -1,11 +1,26 @@
 # InSys Sheets
 
-Version 1.1.1. A spreadsheet for Mac and Windows, part of the InSys suite. It
+Version 1.1.2. A spreadsheet for Mac and Windows, part of the InSys suite. It
 opens and saves Excel workbooks (`.xlsx`) and CSV files, and it runs entirely on
 your own computer: files are never uploaded, and the app makes no network
 requests.
 
 ![The icon family](../design/icons/family.png)
+
+## New in 1.1.2
+
+Found by the security check of the whole suite before the consolidated
+installers.
+
+- **A link asks before it leaves the app.** A file from someone else can carry
+  a link whose words say one address while it leads to another. A click on a
+  link now shows the address it really leads to and opens it in your web
+  browser or mail program only when you choose Open. Nothing but web and mail
+  addresses can leave the app at all, and a web address that hides its real
+  site behind a name and password in front of it is refused.
+- **The page is told plainly that it has no camera, microphone, location or
+  notices.** Asking for one was already refused; now the app also answers no
+  when the page merely checks whether it has one.
 
 ## New in 1.1.1
 

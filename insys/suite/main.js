@@ -143,6 +143,7 @@ function runApp(def) {
 }
 
 // ---- the home window --------------------------------------------------------------------
+const HOME_SIZE = { width: 980, height: 720 }; // room for the tiles of every app without scrolling (tests/suite.test.mjs holds it to that)
 function runHome(firstNotice = '') {
   // Windows and Linux name a double-clicked file on the command line. Its app is started and
   // this process ends before it shows anything.
@@ -174,7 +175,8 @@ function runHome(firstNotice = '') {
 
   function createWindow() {
     win = new BrowserWindow({
-      width: 980, height: 700, minWidth: 640, minHeight: 480,
+      // the size of the page itself, so the tiles get the same room under every system's title and menu bars
+      width: HOME_SIZE.width, height: HOME_SIZE.height, useContentSize: true, minWidth: 640, minHeight: 480,
       title: NAME,
       backgroundColor: windowBackground(),
       show: false,

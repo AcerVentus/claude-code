@@ -9,7 +9,7 @@ import { isProject, loadProject, saveProject, PROJECT_EXT } from './core/project
 import { isPsd, readPsdDocument, writePsdDocument } from './core/psd.js';
 import { flatten } from './core/render.js';
 import * as ops from './core/ops.js';
-import { newImageDialog, exportDialog } from './dialogs.js';
+import { newImageDialog, exportDialog, sizeText } from './dialogs.js';
 
 const MAX_SIDE = 16000, MAX_PIXELS = 268000000;
 const extOf = (name) => (/\.([a-z0-9]+)$/i.exec(name || '') || [0, ''])[1].toLowerCase();
@@ -138,14 +138,29 @@ async function canvasBytes(bmp, format, quality) {
   if (!blob) throw new UserError(`The picture could not be written as ${FORMAT_NAMES[format]}. It may be too large for that format.`);
   return new Uint8Array(await blob.arrayBuffer());
 }
-/** The bytes of the picture in a format. Returns { bytes, notes }. */
-export async function encode(doc, format, { quality = 0.92, matte = [255, 255, 255] } = {}) {
+/** The bytes of the picture in a format. Returns { bytes, notes }. `flat` draws the one flat picture (the Export dialog keeps it between tries). */
+export async function encode(doc, format, { quality = 0.92, matte = [255, 255, 255], flat = (opts) => flatten(doc, opts) } = {}) {
   if (format === 'project') return { bytes: saveProject(doc), notes: [] };
   if (format === 'psd') return writePsdDocument(doc, await loadPsdLib());
-  if (format === 'png') return { bytes: encodePng(flatten(doc)), notes: [] };
-  if (format === 'jpeg') return { bytes: await canvasBytes(flatten(doc, { background: matte }), 'jpeg', quality), notes: [] };
-  if (format === 'webp') return { bytes: await canvasBytes(flatten(doc), 'webp', quality), notes: [] };
+  if (format === 'png') return { bytes: encodePng(flat({})), notes: [] };
+  if (format === 'jpeg') return { bytes: await canvasBytes(flat({ background: matte }), 'jpeg', quality), notes: [] };
+  if (format === 'webp') return { bytes: await canvasBytes(flat({}), 'webp', quality), notes: [] };
   throw new Error(`Unknown format ${format}`);
+}
+/**
+ * What the Export dialog asks while it is open: the very file Export would write for the settings
+ * chosen, so the size it shows is the size on disk and not a guess. It goes through encode(), the
+ * same way a save does. The flat picture is drawn once for each background, so a move of the
+ * quality slider costs only the encoding.
+ */
+function exportEncoder(doc) {
+  let kept = null; // { key, bmp }: one at a time, a large picture is large
+  const flat = (opts) => {
+    const key = opts.background ? opts.background.join() : '';
+    if (!kept || kept.key !== key) kept = { key, bmp: flatten(doc, opts) };
+    return kept.bmp;
+  };
+  return (format, { quality, matte }) => encode(doc, format, { quality, matte, flat });
 }
 /** True when saving as a flat picture would lose nothing: one plain layer that fills the canvas. */
 function isFlat(doc) {
@@ -153,10 +168,11 @@ function isFlat(doc) {
   const l = doc.layers[0];
   return l.kind === 'raster' && !l.mask && !l.fx && l.visible && l.opacity === 1 && l.blend === 'normal' && l.x === 0 && l.y === 0 && l.bmp.w === doc.w && l.bmp.h === doc.h;
 }
-async function writeTo(target, format, options) {
+async function writeTo(target, format, options, ready = null) {
   const d = app.doc;
   try {
-    const out = await busy(`Saving ${target.name}…`, () => encode(d, format, options));
+    // `ready`: the file the Export dialog already made for these settings, written as it is
+    const out = ready || await busy(`Saving ${target.name}…`, () => encode(d, format, options));
     await writeFile({ data: out.bytes, path: target.path, name: target.name, kind: format });
     return out;
   } catch (err) {
@@ -220,13 +236,14 @@ export async function saveAs(why = null) {
 export async function exportPicture() {
   const d = app.doc;
   if (!d) return;
-  const o = await exportDialog(['jpeg', 'webp'].includes(app.file.format) ? app.file.format : 'png');
+  const o = await exportDialog(['jpeg', 'webp'].includes(app.file.format) ? app.file.format : 'png', exportEncoder(d));
   if (!o) return;
   const target = await chooseSavePath({ defaultName: `${stem(app.file.name)}.${EXT_OF_FORMAT[o.format]}`, kind: o.format, title: 'Export' });
   if (!target) return;
   const typed = FORMAT_OF_EXT[extOf(target.name)], format = ['png', 'jpeg', 'webp'].includes(typed) ? typed : o.format;
-  const out = await writeTo(target, format, o);
-  if (out) toast(`Exported ${target.name} (${out.bytes.length >= 1e6 ? `${(out.bytes.length / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(out.bytes.length / 1e3))} KB`})`);
+  // the file whose size the dialog showed is the file written, unless another format was typed with the name
+  const out = await writeTo(target, format, o, format === o.format ? o.ready : null);
+  if (out) toast(`Exported ${target.name} (${sizeText(out.bytes.length)})`);
 }
 
 // ---- clipboard --------------------------------------------------------------------------------------

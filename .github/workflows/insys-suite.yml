@@ -238,52 +238,9 @@ jobs:
           retention-days: 30
 
       # From here on the steps run after the upload, so that the installers
-      # can still be downloaded and tried when one of them finds a problem,
-      # and so that no test tool was on the machine while they were built.
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.12"
-
-      # ffmpeg-static is ffmpeg as a ready program, for InSys Video's tests
-      # only: it makes the films they open. Nothing that ships uses it.
-      - name: Install the test tools
-        run: |
-          for app in $INSYS_APPS suite; do
-            (cd "../$app" && npm install --no-save --ignore-scripts playwright@1.63.0)
-          done
-          (cd ../video && npm install --no-save ffmpeg-static@5.3.0)
-          echo "INSYS_FFMPEG=$(cd ../video && node -p "require('ffmpeg-static')")" >> "$GITHUB_ENV"
-          for app in pdf-editor sheets photo slides; do
-            python -m pip install -r "../$app/tests/requirements.txt"
-          done
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-
-      - name: Make the PDF Editor's test PDFs
-        working-directory: insys/pdf-editor
-        run: python tests/make_fixtures.py
-
-      # The tests steer the program through a debugger. They run against a
-      # twin build that still takes one (dist-test, never shipped).
-      - name: Pack the build the tests drive
-        run: npm run dist:test -- ${{ matrix.testflags }}
-        env:
-          CSC_FOR_PULL_REQUEST: "true"
-
-      - name: Test the suite from source on ${{ matrix.name }}
-        run: npm test
-
-      - name: Test the packed suite on ${{ matrix.name }}
-        run: npm test
-        env:
-          INSYS_SUITE_EXE: ${{ github.workspace }}/insys/suite/${{ matrix.packaged }}
-
-      # Each app's own desktop tests, with the suite's program standing in for
-      # the app's: the app must behave in the suite as it does installed alone.
-      - name: Test every app inside the packed suite on ${{ matrix.name }}
-        run: node scripts/test-apps.mjs --exe "${{ matrix.packaged }}"
-        env:
-          PYTHON: python
+      # can still be downloaded and tried when one of them finds a problem.
+      # The installers themselves are tried first: these steps need nothing
+      # that was not on the machine when the installers were built.
 
       # ---- Windows: the Setup program itself ------------------------------
       # Runs it as a person's computer would (without its questions), first
@@ -357,6 +314,56 @@ jobs:
         if: runner.os == 'macOS'
         run: node scripts/check-pkg.mjs --remove
 
+      # The test tools come last, so that none of them was on the machine
+      # while the installers were built and first tried.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      # ffmpeg-static is ffmpeg as a ready program, for InSys Video's tests
+      # only: it makes the films they open. Nothing that ships uses it.
+      - name: Install the test tools
+        run: |
+          for app in $INSYS_APPS suite; do
+            (cd "../$app" && npm install --no-save --ignore-scripts playwright@1.63.0)
+          done
+          # both of Video's tools in one go: a second "npm install --no-save"
+          # takes away what the first one added
+          (cd ../video && npm install --no-save playwright@1.63.0 ffmpeg-static@5.3.0)
+          (cd ../video && node -e "require('playwright')")
+          echo "INSYS_FFMPEG=$(cd ../video && node -p "require('ffmpeg-static')")" >> "$GITHUB_ENV"
+          for app in pdf-editor sheets photo slides; do
+            python -m pip install -r "../$app/tests/requirements.txt"
+          done
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+      - name: Make the PDF Editor's test PDFs
+        working-directory: insys/pdf-editor
+        run: python tests/make_fixtures.py
+
+      # The tests steer the program through a debugger. They run against a
+      # twin build that still takes one (dist-test, never shipped).
+      - name: Pack the build the tests drive
+        run: npm run dist:test -- ${{ matrix.testflags }}
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+
+      - name: Test the suite from source on ${{ matrix.name }}
+        run: npm test
+
+      - name: Test the packed suite on ${{ matrix.name }}
+        run: npm test
+        env:
+          INSYS_SUITE_EXE: ${{ github.workspace }}/insys/suite/${{ matrix.packaged }}
+
+      # Each app's own desktop tests, with the suite's program standing in for
+      # the app's: the app must behave in the suite as it does installed alone.
+      - name: Test every app inside the packed suite on ${{ matrix.name }}
+        run: node scripts/test-apps.mjs --exe "${{ matrix.packaged }}"
+        env:
+          PYTHON: python
+
   # The Intel build of the Mac installers, on an Intel Mac: the installer
   # package the job above uploaded is downloaded, checked against its SHA-256
   # and installed; the tests run against a twin build made here.
@@ -410,7 +417,10 @@ jobs:
           for app in $INSYS_APPS suite; do
             (cd "../$app" && npm install --no-save --ignore-scripts playwright@1.63.0)
           done
-          (cd ../video && npm install --no-save ffmpeg-static@5.3.0)
+          # both of Video's tools in one go: a second "npm install --no-save"
+          # takes away what the first one added
+          (cd ../video && npm install --no-save playwright@1.63.0 ffmpeg-static@5.3.0)
+          (cd ../video && node -e "require('playwright')")
           echo "INSYS_FFMPEG=$(cd ../video && node -p "require('ffmpeg-static')")" >> "$GITHUB_ENV"
           for app in pdf-editor sheets photo slides; do
             python -m pip install -r "../$app/tests/requirements.txt"

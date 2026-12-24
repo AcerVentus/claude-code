@@ -12,6 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { checkOffline } from '../../design/js/offline-check.mjs';
+import { checkLinks } from '../../design/js/links-check.mjs';
+import { checkNoPermissions } from '../../design/js/permissions-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -58,7 +60,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts on the welcome card, sandboxed, and reports its version', { skip }, async () => {
   assert.equal(await page.isVisible('#welcome .card'), true);
-  assert.equal(await state(() => window.insysApp.app.version), '1.0.2');
+  assert.equal(await state(() => window.insysApp.app.version), '1.0.3');
   assert.equal(await page.evaluate(() => location.protocol), 'insys:');
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined', 'the page has no access to Node');
   assert.equal(await page.evaluate(() => typeof window.process), 'undefined');
@@ -161,11 +163,17 @@ test('the page may only write files the user chose', { skip }, async () => {
   const err = await state(async (p) => { try { await window.insysNative.writeFile(p, new TextEncoder().encode('x'), {}); return null; } catch (e) { return String(e.message || e); } }, sneaky);
   assert.match(err, /not chosen in a file dialog/);
   assert.equal(fs.existsSync(sneaky), false);
-  // links: only web and mail addresses leave the app
-  const opened = await app.evaluate(({ shell }) => { globalThis.__opened = []; shell.openExternal = async (u) => { globalThis.__opened.push(u); }; return true; });
-  assert.ok(opened);
-  await state(async () => { await window.insysNative.openExternal('file:///etc/passwd'); await window.insysNative.openExternal('javascript:alert(1)'); await window.insysNative.openExternal('https://example.com/a'); });
-  assert.deepEqual(await app.evaluate(() => globalThis.__opened), ['https://example.com/a']);
+});
+
+test('the page is given nothing of the computer but the files chosen: no camera, microphone, place or notices', { skip }, async () => {
+  await checkNoPermissions(page);
+});
+
+test('a link in a task leaves the app only after the person said yes, and only a web or mail address can', { skip }, async () => {
+  // the way a click on a link goes, and the way a page that opens a window itself would go
+  await checkLinks(app, { name: 'InSys Tracker', follow: (url) => page.evaluate((u) => { window.insysNative.openExternal(u); }, url) });
+  await checkLinks(app, { name: 'InSys Tracker', follow: (url) => page.evaluate((u) => { window.open(u, '_blank', 'noopener'); }, url) });
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
 });
 
 test('Save a Copy and exports go through the system dialog to disk', { skip }, async () => {

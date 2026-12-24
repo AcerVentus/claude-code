@@ -1,11 +1,25 @@
 # InSys Photo
 
-Version 1.0.2. A photo editor with layers for Mac and Windows, part of the InSys
+Version 1.0.3. A photo editor with layers for Mac and Windows, part of the InSys
 suite. It opens and saves PNG, JPEG, WebP and Photoshop (`.psd`) files and its
 own project files, and it runs entirely on your own computer: pictures are
 never uploaded, and the app makes no network requests.
 
 ![The icon family](../design/icons/family.png)
+
+## New in 1.0.3
+
+Found by the security check of the whole suite before the consolidated
+installers.
+
+- **Export says how large the file will be.** The Export dialog now shows the
+  expected size for the format, quality and background chosen, a moment after
+  each change. It is the size of the real file, not a guess: the dialog makes
+  the file, and Export writes that very file. (The PDF Editor's Compress has
+  shown its expected size since 1.6; this brings Photo in line.)
+- **The page is told plainly that it has no camera, microphone, location or
+  notices.** Asking for one was already refused; now the app also answers no
+  when the page merely checks whether it has one.
 
 ## New in 1.0.2
 

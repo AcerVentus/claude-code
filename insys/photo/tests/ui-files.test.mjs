@@ -131,6 +131,28 @@ test('Export: PNG, JPEG with quality and a colour behind see-through parts, WebP
   await more('export'); await waitDialog('Export'); await field(page, 'format').selectOption('jpeg'); await field(page, 'quality').fill('20'); await field(page, 'quality').dispatchEvent('change');
   dl = await downloadOf(page, () => page.click('#dialogs .dlg button.primary')); await waitToast(page, /Exported/); await clearToasts(page);
   assert.ok(dl.bytes.length < big * 0.7, `${dl.bytes.length} against ${big}`); info = oracle('imginfo', write('card-small.jpg', dl.bytes)); assert.equal(info.format, 'JPEG');
+  // the dialog says how large the file will be, for the settings chosen, and the file written is exactly that large
+  const expected = async () => { await page.waitForSelector('#dialogs .dlg .export-size[data-bytes]'); return page.$eval('#dialogs .dlg .export-size', (el) => ({ bytes: Number(el.dataset.bytes), text: el.textContent })); };
+  const said = (n) => `Expected size: ${n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`}`;
+  await more('export'); await waitDialog('Export');
+  const asPng = await expected(); assert.equal(asPng.text, said(asPng.bytes));
+  await field(page, 'format').selectOption('jpeg'); await field(page, 'matte').selectOption('black'); await field(page, 'quality').fill('95'); await field(page, 'quality').dispatchEvent('change');
+  assert.equal(await page.$eval('#dialogs .dlg .export-size', (el) => el.textContent), 'Working out the size…', 'a size that belongs to other settings is not left on screen');
+  const fine = await expected(); assert.equal(fine.bytes, big, 'the size shown for 95% on black is the size of the file exported that way above');
+  await field(page, 'quality').fill('20'); await field(page, 'quality').dispatchEvent('change');
+  const coarse = await expected(); assert.ok(coarse.bytes < fine.bytes * 0.7, `${coarse.bytes} against ${fine.bytes}`); assert.equal(coarse.text, said(coarse.bytes));
+  await field(page, 'matte').selectOption('white'); // the colour behind changes the file, so the size is worked out again
+  assert.equal(await page.$eval('#dialogs .dlg .export-size', (el) => el.dataset.bytes || ''), '');
+  const onWhite = await expected();
+  dl = await downloadOf(page, () => page.click('#dialogs .dlg button.primary')); await waitToast(page, /Exported Card\.jpg/); await clearToasts(page);
+  assert.equal(dl.bytes.length, onWhite.bytes, 'the file written is as large as the dialog said');
+  assert.equal(oracle('imginfo', write('card-said.jpg', dl.bytes)).format, 'JPEG');
+  // Export pressed before the size is worked out still writes the file for the settings on screen
+  await more('export'); await waitDialog('Export'); await field(page, 'format').selectOption('webp'); await field(page, 'quality').fill('35'); await field(page, 'quality').dispatchEvent('change');
+  dl = await downloadOf(page, () => page.click('#dialogs .dlg button.primary')); await waitToast(page, /Exported Card\.webp/); await clearToasts(page);
+  const early = dl.bytes.length; assert.equal(oracle('imginfo', write('card-early.webp', dl.bytes)).format, 'WEBP');
+  await more('export'); await waitDialog('Export'); await field(page, 'format').selectOption('webp'); await field(page, 'quality').fill('35'); await field(page, 'quality').dispatchEvent('change');
+  assert.equal((await expected()).bytes, early); await dialogButton(page, 'false'); await dialogGone(page);
   // WebP keeps the hole
   await more('export'); await waitDialog('Export'); await field(page, 'format').selectOption('webp'); await field(page, 'quality').fill('100'); await field(page, 'quality').dispatchEvent('change');
   dl = await downloadOf(page, () => page.click('#dialogs .dlg button.primary')); await waitToast(page, /Exported Card\.webp/); await clearToasts(page);

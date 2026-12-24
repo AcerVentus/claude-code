@@ -1,6 +1,6 @@
 # InSys PDF Editor
 
-Version 1.6. A PDF viewer and editor for Mac and Windows, part of the InSys
+Version 1.6.1. A PDF viewer and editor for Mac and Windows, part of the InSys
 suite. It runs entirely on your own computer: files are never uploaded, and the
 app makes no network requests.
 
@@ -112,6 +112,11 @@ Safety rules the shell enforces: the page can only write to a file or folder
 you picked in a file dialog; files are written to a temporary file first and
 then swapped in, so a crash cannot leave half a PDF; the page cannot navigate
 away or open windows; requests for camera, microphone and the like are refused.
+A link in a PDF never opens by itself (since 1.6.1): a click shows the address
+the link really leads to, which can differ from the words on the page, and
+hands it to your web browser or mail program only when you choose Open. Only
+web and mail addresses can leave the app, and a web address that hides its real
+site behind a name and password in front of it is refused.
 The app asks the internet for nothing: requests to web addresses are cancelled,
 the app is started with no way to look up a server by name, and the spelling
 checker is kept from downloading a dictionary. A desktop test reads the app's

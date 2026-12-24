@@ -474,5 +474,7 @@ if (!app.requestSingleInstanceLock()) {
   // No page in this app may ask for camera, microphone, location and so on.
   app.on('web-contents-created', (_e, contents) => {
     contents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    // and none may be told it already has one (devices, sensors, screens): asked or not, the answer is no
+    contents.session.setPermissionCheckHandler(() => false);
   });
 }

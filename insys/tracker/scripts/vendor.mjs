@@ -28,6 +28,8 @@ cpSync(join(design, 'js', 'overflow.js'), join(out, 'suite', 'overflow.js'));
 // Kept off the internet, with spelling word lists inside the app: the suite's script for the main
 // process, and the word lists themselves (see insys/design/dictionaries/README.md).
 cpSync(join(design, 'js', 'offline.cjs'), join(out, 'suite', 'offline.cjs'));
+// and a link in a task leaves the app only after the person said yes
+cpSync(join(design, 'js', 'links.cjs'), join(out, 'suite', 'links.cjs'));
 mkdirSync(join(out, 'dictionaries'), { recursive: true });
 for (const f of ['en-US-10-2.bdic', 'en-GB-10-2.bdic', 'LICENSE']) cpSync(join(design, 'dictionaries', f), join(out, 'dictionaries', f));
 console.log('vendor: copied libraries and the suite look to app/vendor');
