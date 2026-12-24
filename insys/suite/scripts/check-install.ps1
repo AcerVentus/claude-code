@@ -9,8 +9,11 @@
 #   ./scripts/check-install.ps1 -Apps all            every app, whatever was installed before
 #   ./scripts/check-install.ps1 -Keep sheets,writer  no option given to the installer; it must keep
 #                                                    the choice of the installation that is there
+#   ./scripts/check-install.ps1 -Check sheets,writer does not run the installer: checks that what is
+#                                                    installed now is exactly these apps (after
+#                                                    click-installer.ps1 went through its window)
 #   ./scripts/check-install.ps1 -Remove
-param([string[]]$Apps = @(), [string[]]$Keep = @(), [switch]$Remove)
+param([string[]]$Apps = @(), [string[]]$Keep = @(), [string[]]$Check = @(), [switch]$Remove)
 $ErrorActionPreference = 'Stop'
 
 $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\InSys Suite'
@@ -37,12 +40,15 @@ if (-not $Remove) {
   $arguments = @('/S', '/currentuser')
   $Apps = @($Apps | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
   $Keep = @($Keep | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+  $Check = @($Check | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
   if ($Apps.Count) { $arguments += "/APPS=$($Apps -join ',')" }
-  $run = Start-Process -FilePath $setup.FullName -ArgumentList $arguments -Wait -PassThru
-  if ($run.ExitCode -ne 0) { throw "The installer ended with code $($run.ExitCode)." }
+  if (-not $Check.Count) {
+    $run = Start-Process -FilePath $setup.FullName -ArgumentList $arguments -Wait -PassThru
+    if ($run.ExitCode -ne 0) { throw "The installer ended with code $($run.ExitCode)." }
+  }
 
   # the apps that must be there now
-  $chosen = if ($Apps.Count -and $Apps[0] -ne 'all') { $Apps } elseif ($Keep.Count) { $Keep } else { @($all | ForEach-Object { $_.id }) }
+  $chosen = if ($Check.Count) { $Check } elseif ($Apps.Count -and $Apps[0] -ne 'all') { $Apps } elseif ($Keep.Count) { $Keep } else { @($all | ForEach-Object { $_.id }) }
   foreach ($id in $chosen) { if (-not ($all | Where-Object { $_.id -eq $id })) { throw "'$id' is not an app of the suite." } }
 
   $main = Join-Path $menu 'InSys Suite.lnk'
