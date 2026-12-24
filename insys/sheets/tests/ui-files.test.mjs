@@ -302,6 +302,22 @@ test('the same workbook written by LibreOffice opens too', async () => {
   assert.equal(await page.locator('#chartLayer .chartbox').count(), 3);
 });
 
+test('a cell can be asked where it is the moment the app says it is ready, before the first frame is drawn', async () => {
+  // Asked from inside the page at the very moment the ready mark is set: nothing has been drawn yet.
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (window.__early || !document.body || document.body.dataset.ready !== '1') return;
+      try { const b = window.insysApp.grid.cellBox(2, 1); window.__early = { width: b.width, height: b.height, x: b.x, y: b.y }; } catch (e) { window.__early = { error: String(e) }; }
+    }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-ready'] });
+  });
+  await fresh();
+  const early = await state(() => window.__early);
+  await painted(page);
+  const later = await state(() => { const b = window.insysApp.grid.cellBox(2, 1); return { width: b.width, height: b.height, x: b.x, y: b.y }; });
+  assert.deepEqual(early, later, 'the answer before the first frame is the answer after it');
+  assert.equal(later.width, 88);
+});
+
 test('zoom from the status bar and with Ctrl and the wheel', async () => {
   await fresh();
   const width = () => state(() => window.insysApp.grid.cellBox(0, 0).width);

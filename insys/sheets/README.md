@@ -22,6 +22,11 @@ installers.
   notices.** Asking for one was already refused; now the app also answers no
   when the page merely checks whether it has one.
 
+- **Asking where a cell is before the first frame is drawn no longer fails.**
+  The app said it was ready a moment before it had drawn the grid, and in that
+  moment the grid could not say where a cell was. Found by a test that asked
+  at just that moment on one of GitHub's machines.
+
 ## New in 1.1.1
 
 Found by the check of the whole suite before the installers.
