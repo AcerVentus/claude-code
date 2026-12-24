@@ -25,13 +25,14 @@ const plain = (err) => String((err && err.message) || err || 'unknown problem');
 
 // ---- colours as the file holds them --------------------------------------------------------------
 // A Mac's own decoder (VideoToolbox: H.264 and HEVC, and whatever else the Mac decodes itself) hands
-// its frames over marked in a way that makes the browser bend their brightness curve when it turns
-// them to RGB: "BT.709" is read as Apple's gamma 1.96 and converted to sRGB. A mid orange stored as
-// 162, 122, 40 arrives as 172, 133, 45, and a film exported and brought back grows lighter each time.
-// Frames from the program's own decoders are not bent, so the same file would look different from
-// one computer to the next. An editor has to show and export the numbers the file holds. So on a
-// Mac a frame of ordinary (not HDR) film is copied once and marked sRGB instead: the YUV to RGB step
-// stays, with the file's own matrix and range, and nothing else is done to it.
+// its frames over marked in a way that bends their brightness curve when such a frame goes straight
+// to the graphics card: "BT.709" is read as Apple's gamma 1.96 and converted to sRGB. A mid orange
+// stored as 162, 122, 40 arrives as 172, 133, 45, and a film exported and brought back grows lighter
+// each time. (Measured on an Apple silicon Mac: the same frame read as bytes is not bent, and neither
+// is a frame from the program's own decoders.) An editor has to show and export the numbers the
+// file holds, the same on every computer. So on a Mac a frame of ordinary (not HDR) film is copied
+// once and marked sRGB instead: the YUV to RGB step stays, with the file's own matrix and range,
+// and nothing else is done to it.
 const ON_MAC = typeof navigator !== 'undefined' && /mac/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
 const PLAIN_FORMATS = new Set(['I420', 'I420A', 'I422', 'I444', 'NV12']);     // eight bits a sample
 const BENT_CURVES = new Set(['bt709', 'smpte170m']);
@@ -63,8 +64,8 @@ export async function ownColours(frame, always = ON_MAC) {
 
 /**
  * How a film's picture is decoded. On a Mac, AV1 goes to the program's own decoder where there is
- * one: on an Apple silicon Mac whose own decoder said it could read AV1, every AV1 frame came out
- * black (GitHub's macos-15 machine, December 2026).
+ * one: on an Apple silicon Mac whose own decoder said it could read AV1, that decoder failed on
+ * every frame ("Decoding error") and the film showed black (GitHub's macos-15 machine, December 2026).
  */
 async function decoderOptions(track) {
   if (!ON_MAC) return {};

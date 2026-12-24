@@ -129,18 +129,27 @@ writes the film containers, and [fflate](https://github.com/101arrowz/fflate)
 FFmpeg, x264 or x265 is included.
 
 **Colours as the file holds them (1.0.2).** A Mac's own decoder hands its
-frames over marked in a way that makes the browser bend their brightness curve
-on the way to RGB (BT.709 read as Apple's gamma 1.96): a film looked lighter
-on such a Mac than elsewhere, and lighter again each time it was exported and
-brought back. On a Mac the engine now copies each frame of ordinary (not HDR)
-film and marks it sRGB first, so only the YUV to RGB step is done, with the
-file's own matrix and range (`ownColours` in `engine/media.js`). AV1 is read
-by the program's own decoder on a Mac: the Mac's decoder gave black frames on
-GitHub's Apple silicon machine. The test "a film marked BT.709 shows the
-colours it holds" checks this on every computer, with HEVC where a computer
-can write and read it, and prints what each decoder gives there. Found when
-the suite was first tested on Apple silicon; 1.0 and 1.0.1 have the fault on
-Macs that decode with their own hardware.
+frames over marked in a way that bends their brightness curve when a frame
+goes straight to the graphics card (BT.709 read as Apple's gamma 1.96): a
+film looked lighter on such a Mac than elsewhere, and lighter again each time
+it was exported and brought back. On a Mac the engine now copies each frame of
+ordinary (not HDR) film and marks it sRGB first, so only the YUV to RGB step
+is done, with the file's own matrix and range (`ownColours` in
+`engine/media.js`). AV1 is read by the program's own decoder on a Mac: the
+Mac's decoder failed on every frame on GitHub's Apple silicon machine and the
+film showed black. An export, and a frame drawn to order, now take every frame
+of film as bytes even on a computer whose viewer sends frames straight to the
+graphics card, so an exported film is the same film on every computer; the
+viewer keeps the fast way, which can differ from the export along sharp colour
+edges and by a few levels of 255 in a flat colour (up to five in the test
+films, in blue; of the two, the graphics card's figure was the closer one, so
+the exact way is the same everywhere but not yet the last word in accuracy).
+The test "a film
+marked BT.709 shows the colours it holds" checks the colours on every
+computer, with HEVC where a computer can write and read it, and prints what
+each decoder gives there. Found when the suite was first tested on Apple
+silicon; 1.0 and 1.0.1 have these faults on Macs that decode with their own
+hardware.
 
 ## Tests
 

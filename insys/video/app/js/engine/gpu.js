@@ -183,11 +183,17 @@ export class GpuRenderer {
     return { w, h, turn, tex, shrunk: new Map(), bytes: w * h * 4 };
   }
 
-  /** A picture from a decoded frame of film. The frame is not closed here. */
-  async sourceFromFrame(frame, turn = 0) {
+  /**
+   * A picture from a decoded frame of film. The frame is not closed here. `exact` takes the frame
+   * as bytes, the way the drawing without a graphics card does, even where frames can go straight
+   * to the card: the two ways turn YUV into RGB a little differently (colour at half size is
+   * spread differently along sharp edges, and a flat colour came out up to five levels apart in tests),
+   * and an exported film has to be the same film on every computer.
+   */
+  async sourceFromFrame(frame, turn = 0, { exact = false } = {}) {
     const rect = frame.visibleRect || { width: frame.codedWidth, height: frame.codedHeight };
     const w = rect.width, h = rect.height;
-    if (this.upload === 'external') {
+    if (this.upload === 'external' && !exact) {
       const tex = this.#texture(w, h, 'rgba8unorm');
       try {
         const check = this.checks > 0;

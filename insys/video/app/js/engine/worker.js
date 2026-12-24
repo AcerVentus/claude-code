@@ -40,8 +40,9 @@ class PictureCache {
 
 /** Everything one stream of drawing needs: the renderer, its ready pictures and its open files. */
 class Stage {
-  constructor(owner, { proxies = false, budget = CACHE_BYTES } = {}) {
+  constructor(owner, { proxies = false, budget = CACHE_BYTES, exact = false } = {}) {
     this.renderer = owner; this.proxies = proxies;
+    this.exact = exact;           // frames of film are taken the exact way (see sourceFromFrame in gpu.js)
     this.cache = new PictureCache(owner, budget);
     this.readers = new Map();     // media id (+ "#proxy") -> [MediaReader]
     this.clock = 0;
@@ -90,7 +91,7 @@ class Stage {
     const have = this.cache.get(key);
     if (have) return have;
     const frame = await ownColours(sample.toVideoFrame());
-    try { return this.cache.put(key, await this.renderer.sourceFromFrame(frame, sample.rotation || 0)); } finally { frame.close(); }
+    try { return this.cache.put(key, await this.renderer.sourceFromFrame(frame, sample.rotation || 0, { exact: this.exact })); } finally { frame.close(); }
   }
   /** Get a file ready at a moment that is coming up, so a cut to it plays without a pause. */
   warm(part) {
@@ -266,7 +267,7 @@ async function exportFilm(job, stream) {
     output.addAudioTrack(audioSource);
   }
   // an export reads the original files with readers of its own, in order, and never a proxy
-  const own = new Stage(renderer || cpu, { proxies: false, budget: 256 * 1024 * 1024 });
+  const own = new Stage(renderer || cpu, { proxies: false, budget: 256 * 1024 * 1024, exact: true });
   const ownSound = new Map();
   const started = performance.now();
   try {
@@ -401,8 +402,9 @@ const handlers = {
   async exact({ frame, plan, width, height, backend, view = 'timeline' }) {
     const target = backend === 'cpu' ? cpu : backend === 'gpu' ? renderer : renderer || cpu;
     if (!target) throw new Error('This computer has no graphics card the app can draw on.');
-    // always from the original files, as an export is: the viewer's own stage is used only while it is not on proxies
-    const temp = target === stage.renderer && !stage.proxies ? null : new Stage(target, { proxies: false, budget: 128 * 1024 * 1024 });
+    // always from the original files and with frames taken the exact way, as an export is: the viewer's own
+    // stage is used only while it is not on proxies and does not send frames straight to the graphics card
+    const temp = target === stage.renderer && !stage.proxies && target.upload !== 'external' ? null : new Stage(target, { proxies: false, budget: 128 * 1024 * 1024, exact: true });
     try {
       const pixels = await inTurn(() => (temp || stage).draw(plan || planFrame(projects.get(view), frame), width, height));
       return transfer(pixels, [pixels.buffer]);
