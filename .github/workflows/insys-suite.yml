@@ -172,24 +172,38 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The Mac job runs on an Apple silicon Mac. It builds the installers
-          # for both kinds of Mac and runs the tests against the Apple silicon
-          # build. The Intel build is tested by the job below, on an Intel Mac.
+          # The Mac job runs on an Apple silicon Mac (or, started by hand, on
+          # the Mac that was asked for). It builds the installers for both
+          # kinds of Mac, then installs and tests the build for its own kind.
+          # The build for the other kind is tested by the job below.
           - name: Mac
             os: ${{ inputs.mac_runner || 'macos-15' }}
             script: dist:mac
-            testflags: --arm64
-            packaged: dist-test/mac-arm64/InSys Suite.app/Contents/MacOS/InSys Suite
           - name: Windows
             os: windows-latest
             script: dist:win
-            testflags: ""
-            packaged: dist-test/win-unpacked/InSys Suite.exe
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false
+
+      # HOST_ARCH is this machine's kind as the installers' names spell it,
+      # TEST_FLAGS and PACKED_SUITE are the twin build the tests drive here.
+      - name: Note which kind of machine this is
+        run: |
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            macOS-ARM64) arch=arm64; flags=--arm64; packed="dist-test/mac-arm64/InSys Suite.app/Contents/MacOS/InSys Suite" ;;
+            macOS-X64) arch=x64; flags=--x64; packed="dist-test/mac/InSys Suite.app/Contents/MacOS/InSys Suite" ;;
+            Windows-X64) arch=x64; flags=; packed="dist-test/win-unpacked/InSys Suite.exe" ;;
+            *) echo "This job does not know a $RUNNER_OS machine of kind $RUNNER_ARCH"; exit 1 ;;
+          esac
+          {
+            echo "HOST_ARCH=$arch"
+            echo "TEST_FLAGS=$flags"
+            echo "PACKED_SUITE=$packed"
+          } >> "$GITHUB_ENV"
+          echo "$RUNNER_OS $RUNNER_ARCH: installers for $arch, tests against $packed"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -308,7 +322,7 @@ jobs:
       # /Applications, sealed, with exactly the chosen apps.
       - name: Install on the Mac with three apps left out and check
         if: runner.os == 'macOS'
-        run: node scripts/check-pkg.mjs --pkg dist/InSys-Suite-*-mac-arm64.pkg --leave-out photo,video,projects
+        run: node scripts/check-pkg.mjs --pkg dist/InSys-Suite-*-mac-"$HOST_ARCH".pkg --leave-out photo,video,projects
 
       - name: Check the installed suite as it ships, with five apps
         if: runner.os == 'macOS'
@@ -316,11 +330,11 @@ jobs:
 
       - name: Install again and check the choice of apps was kept
         if: runner.os == 'macOS'
-        run: node scripts/check-pkg.mjs --pkg dist/InSys-Suite-*-mac-arm64.pkg --keep pdf-editor,sheets,tracker,writer,slides
+        run: node scripts/check-pkg.mjs --pkg dist/InSys-Suite-*-mac-"$HOST_ARCH".pkg --keep pdf-editor,sheets,tracker,writer,slides
 
       - name: Install every app on the Mac and check
         if: runner.os == 'macOS'
-        run: node scripts/check-pkg.mjs --pkg dist/InSys-Suite-*-mac-arm64.pkg --all
+        run: node scripts/check-pkg.mjs --pkg dist/InSys-Suite-*-mac-"$HOST_ARCH".pkg --all
 
       - name: Check the installed suite as it ships, with every app
         if: runner.os == 'macOS'
@@ -328,7 +342,7 @@ jobs:
 
       - name: Take two apps off again and check they are gone
         if: runner.os == 'macOS'
-        run: node scripts/check-pkg.mjs --pkg dist/InSys-Suite-*-mac-arm64.pkg --leave-out photo,video
+        run: node scripts/check-pkg.mjs --pkg dist/InSys-Suite-*-mac-"$HOST_ARCH".pkg --leave-out photo,video
 
       - name: Take the suite off the Mac
         if: runner.os == 'macOS'
@@ -365,7 +379,7 @@ jobs:
       # The tests steer the program through a debugger. They run against a
       # twin build that still takes one (dist-test, never shipped).
       - name: Pack the build the tests drive
-        run: npm run dist:test -- ${{ matrix.testflags }}
+        run: npm run dist:test -- $TEST_FLAGS
         env:
           CSC_FOR_PULL_REQUEST: "true"
 
@@ -375,12 +389,12 @@ jobs:
       - name: Test the packed suite on ${{ matrix.name }}
         run: npm test
         env:
-          INSYS_SUITE_EXE: ${{ github.workspace }}/insys/suite/${{ matrix.packaged }}
+          INSYS_SUITE_EXE: ${{ github.workspace }}/insys/suite/${{ env.PACKED_SUITE }}
 
       # Each app's own desktop tests, with the suite's program standing in for
       # the app's: the app must behave in the suite as it does installed alone.
       - name: Test every app inside the packed suite on ${{ matrix.name }}
-        run: node scripts/test-apps.mjs --exe "${{ matrix.packaged }}"
+        run: node scripts/test-apps.mjs --exe "$PACKED_SUITE"
         env:
           PYTHON: python
 
@@ -412,9 +426,9 @@ jobs:
       # with the tick boxes, for a person to look at. Nothing is installed and
       # nothing is checked here.
       - name: Take pictures of the installer package's window on the Mac
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         continue-on-error: true
-        run: scripts/show-pkg.sh dist/InSys-Suite-*-mac-arm64.pkg dist/installer-pictures
+        run: scripts/show-pkg.sh dist/InSys-Suite-*-mac-"$HOST_ARCH".pkg dist/installer-pictures
 
       - name: Keep the pictures of the installer
         if: ${{ !cancelled() }}
@@ -425,20 +439,37 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # The Intel build of the Mac installers, on an Intel Mac: the installer
-  # package the job above uploaded is downloaded, checked against its SHA-256
-  # and installed; the tests run against a twin build made here.
+  # The Mac installers for the other kind of Mac, on such a Mac (an Intel one,
+  # unless a run started by hand built on Intel): the installer package the
+  # job above uploaded is downloaded, checked against its SHA-256 and
+  # installed; the tests run against a twin build made here. Not started when
+  # GitHub gave the build above no machine: there is nothing to test then.
   mac-intel:
-    name: Test (Mac, Intel)
+    name: Test (Mac, ${{ contains(inputs.mac_runner, 'intel') && 'Apple silicon' || 'Intel' }})
     needs: package
-    if: ${{ !cancelled() }}
-    runs-on: macos-15-intel
+    if: ${{ !cancelled() && needs.package.result != 'cancelled' }}
+    runs-on: ${{ contains(inputs.mac_runner, 'intel') && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 100
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false
+
+      # HOST_ARCH is this Mac's kind as the installers' names spell it,
+      # MAC_DIR the folder the builder gives a build for it.
+      - name: Note which kind of Mac this is
+        run: |
+          case "$RUNNER_ARCH" in
+            ARM64) arch=arm64; dir=mac-arm64 ;;
+            X64) arch=x64; dir=mac ;;
+            *) echo "This job does not know a Mac of kind $RUNNER_ARCH"; exit 1 ;;
+          esac
+          {
+            echo "HOST_ARCH=$arch"
+            echo "MAC_DIR=$dir"
+          } >> "$GITHUB_ENV"
+          echo "$RUNNER_ARCH: installers for $arch, tests against dist-test/$dir"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -463,9 +494,9 @@ jobs:
       # The twin build the tests drive, for this kind of Mac.
       - name: Put the suite together and pack the build the tests drive
         run: |
-          node ../projects/scripts/reader.mjs --targets mac-x64
+          node ../projects/scripts/reader.mjs --targets "mac-$HOST_ARCH"
           node scripts/assemble.mjs
-          npm run dist:test -- --x64
+          npm run dist:test -- "--$HOST_ARCH"
         env:
           CSC_FOR_PULL_REQUEST: "true"
 
@@ -494,13 +525,13 @@ jobs:
         run: python tests/make_fixtures.py
 
       - name: Install the downloaded package with three apps left out and check
-        run: node scripts/check-pkg.mjs --pkg downloaded/InSys-Suite-*-mac-x64.pkg --leave-out photo,video,projects
+        run: node scripts/check-pkg.mjs --pkg downloaded/InSys-Suite-*-mac-"$HOST_ARCH".pkg --leave-out photo,video,projects
 
       - name: Check the installed suite as it ships, with five apps
         run: node scripts/check-hardened.mjs --exe "/Applications/InSys Suite.app/Contents/MacOS/InSys Suite" --expect pdf-editor,sheets,tracker,writer,slides
 
       - name: Install every app and check
-        run: node scripts/check-pkg.mjs --pkg downloaded/InSys-Suite-*-mac-x64.pkg --all
+        run: node scripts/check-pkg.mjs --pkg downloaded/InSys-Suite-*-mac-"$HOST_ARCH".pkg --all
 
       - name: Check the installed suite as it ships, with every app
         run: node scripts/check-hardened.mjs --exe "/Applications/InSys Suite.app/Contents/MacOS/InSys Suite"
@@ -508,15 +539,15 @@ jobs:
       - name: Take the suite off the Mac
         run: node scripts/check-pkg.mjs --remove
 
-      - name: Test the suite from source on an Intel Mac
+      - name: Test the suite from source on this kind of Mac
         run: npm test
 
-      - name: Test the packed suite on an Intel Mac
+      - name: Test the packed suite on this kind of Mac
         run: npm test
         env:
-          INSYS_SUITE_EXE: ${{ github.workspace }}/insys/suite/dist-test/mac/InSys Suite.app/Contents/MacOS/InSys Suite
+          INSYS_SUITE_EXE: ${{ github.workspace }}/insys/suite/dist-test/${{ env.MAC_DIR }}/InSys Suite.app/Contents/MacOS/InSys Suite
 
-      - name: Test every app inside the packed suite on an Intel Mac
-        run: node scripts/test-apps.mjs --exe "dist-test/mac/InSys Suite.app/Contents/MacOS/InSys Suite"
+      - name: Test every app inside the packed suite on this kind of Mac
+        run: node scripts/test-apps.mjs --exe "dist-test/$MAC_DIR/InSys Suite.app/Contents/MacOS/InSys Suite"
         env:
           PYTHON: python

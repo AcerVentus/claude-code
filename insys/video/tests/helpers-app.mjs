@@ -41,6 +41,7 @@ export async function launch({ files = [], gpu = 'auto', tmp = null, env = {} } 
     // The tests work the window at one size. On a small screen (GitHub's Windows machines have 1024 × 768)
     // the system opens the window smaller than the app asks for, and clips on the timeline are then out of
     // the mouse's reach. A size set after the window is open is honoured, so it is set here every time.
+    // (On a Mac it is honoured only because the app, given a test home, allows a window larger than the screen.)
     await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), WINDOW);
     await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, WINDOW, { timeout: 15000 }).catch(async () => {
       const got = await page.evaluate(() => `${window.innerWidth} × ${window.innerHeight}`);

@@ -134,6 +134,9 @@ function createWindow(fileToOpen) {
     title: NAME,
     backgroundColor: windowBackground(),
     show: false,
+    // A Mac makes no window taller than its screen unless the app allows it. The tests work the window at
+    // one size on any screen (a Mac of GitHub's can have a screen 720 high), so with a test home it is allowed.
+    enableLargerThanScreen: Boolean(TEST_HOME),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true, backgroundThrottling: false },
   });
   const w = mainWindow, wc = w.webContents, st = win;
