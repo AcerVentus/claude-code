@@ -33,13 +33,21 @@ on:
     paths:
       - "insys/**"
       - ".github/workflows/insys-suite.yml"
+  # Started by hand, the Mac build can be sent to another kind of Apple
+  # silicon machine: on days when GitHub has too few of one kind, a job waits
+  # and is then given up on.
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: "The Apple silicon machine to build on (GitHub's label)"
+        type: string
+        default: macos-15
 
 permissions:
   contents: read
 
 concurrency:
-  group: insys-suite-${{ github.ref }}
+  group: insys-suite-${{ github.ref }}-${{ inputs.mac_runner || 'usual' }}
   cancel-in-progress: true
 
 defaults:
@@ -168,7 +176,7 @@ jobs:
           # for both kinds of Mac and runs the tests against the Apple silicon
           # build. The Intel build is tested by the job below, on an Intel Mac.
           - name: Mac
-            os: macos-15
+            os: ${{ inputs.mac_runner || 'macos-15' }}
             script: dist:mac
             testflags: --arm64
             packaged: dist-test/mac-arm64/InSys Suite.app/Contents/MacOS/InSys Suite
