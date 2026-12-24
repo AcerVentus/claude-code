@@ -82,6 +82,22 @@ function picture(name, base64) {
   console.log(`PICTURE-END ${name}`);
 }
 
+/**
+ * On a Mac, where a program that does not answer is standing: the system's own `sample` looks at
+ * it for two seconds and prints what each thread is doing. The main thread comes first.
+ */
+function whereItStands(pid, dir) {
+  if (process.platform !== 'darwin' || !pid) return;
+  const file = path.join(dir, 'sample.txt');
+  spawnSync('sample', [String(pid), '2', '-mayDie', '-file', file], { timeout: 60000, stdio: 'ignore' });
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch { /* no sample */ }
+  if (!text) { console.log('  no sample of the program could be taken'); return; }
+  const lines = text.split('\n');
+  const from = Math.max(0, lines.findIndex((l) => l.startsWith('Call graph:')));
+  console.log(`  what the program is doing (sample, the main thread first):\n${lines.slice(from, from + 110).map((l) => `    ${l.slice(0, 220)}`).join('\n')}`);
+}
+
 let n = 0, failed = 0;
 for (const c of cases) {
   const label = `${c.id}, named by ${c.how === 'flag' ? 'the flag' : 'the environment'}, ${c.withFile ? 'with a file to open' : 'with no file'}`;
@@ -126,9 +142,14 @@ for (const c of cases) {
     hook(page);
     const windowAt = since();
     await page.waitForSelector(READY[c.id] || 'body[data-ready="1"]', { timeout: READY_MS });
+    const readyAt = since();
+    // ready is not the end of it: a file is opened after the page is ready in some apps, and a
+    // program that stops answering while it opens one has not started
+    await new Promise((r) => setTimeout(r, 3000));
+    const count = await withLimit(app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 10000, 'the program, three seconds after its window was ready');
+    const title = file ? await withLimit(app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle()).join(' | ')), 10000, 'asking for the window titles') : '';
     ok = true;
-    const count = await tryTo('counting windows', () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length));
-    console.log(`ok      ${label}: first window after ${windowAt}, ready after ${since()}, ${count} window${count === 1 ? '' : 's'}`);
+    console.log(`ok      ${label}: first window after ${windowAt}, ready after ${readyAt}, still answering three seconds later, ${count} window${count === 1 ? '' : 's'}${title ? ` ("${title}")` : ''}`);
   } catch (err) { why = String(err && err.message || err).split('\n')[0]; }
 
   if (!ok) {
@@ -159,6 +180,7 @@ for (const c of cases) {
       }), 12000);
       if (shot && !shot.startsWith('(')) picture(`probe-${n}-${c.id}-window.jpg`, shot); else console.log(`  no picture of the window ${shot}`);
     }
+    if (app) whereItStands(app.process().pid, dir);
     if (process.platform === 'darwin') {
       // the whole screen: a question from the system would be in front of the window
       const png = path.join(dir, 'screen.png'), jpg = path.join(dir, 'screen.jpg');
