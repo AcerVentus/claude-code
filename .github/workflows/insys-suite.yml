@@ -92,6 +92,11 @@ jobs:
           node scripts/check-dependencies.mjs --audit
           # When the registry itself does not answer properly the question is
           # asked again; any other failure is a finding and stops the build.
+          # EMISSINGSIGNATUREKEY is asked again too: npm says it when it could
+          # not fetch the list of keys that sign provenance (it then checks
+          # with the registry's shorter list). It passes only on a try where
+          # every signature checked out; a key that is truly missing stays
+          # missing on all five tries and stops the build.
           for app in $INSYS_APPS suite; do
             echo "== $app"
             for try in 1 2 3 4 5; do
@@ -99,7 +104,7 @@ jobs:
                 cat "$RUNNER_TEMP/signatures.log"; break
               fi
               cat "$RUNNER_TEMP/signatures.log"
-              if [ "$try" = 5 ] || ! grep -qE "FETCH_ERROR|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|E429|E50[0-9]" "$RUNNER_TEMP/signatures.log"; then
+              if [ "$try" = 5 ] || ! grep -qE "FETCH_ERROR|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|E429|E50[0-9]|EMISSINGSIGNATUREKEY" "$RUNNER_TEMP/signatures.log"; then
                 exit 1
               fi
               sleep $((try * 20))
