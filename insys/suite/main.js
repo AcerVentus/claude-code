@@ -9,12 +9,26 @@
 //
 // Each app runs in a process of its own. They share this program (one copy of the engine on
 // the disk), nothing else.
+//
+// Which apps are here is decided when the suite is installed (the installer asks). Each app is
+// one file beside the program; before the suite starts an app it checks that file against the
+// SHA-256 it was built with, and does not start one that was damaged or changed.
 'use strict';
 const { app } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const registry = require('./registry.cjs');
+
+// An installed copy takes no debugger. The engine's own switches for one (--inspect and its
+// kin, ELECTRON_RUN_AS_NODE, NODE_OPTIONS) are turned off in the program itself when it is built
+// (builder.config.cjs, electronFuses); the browser side's remote-debugging switches are taken
+// off here, before the engine reads them. Run from source, and in the build the tests drive
+// (which is never shipped, and says so in its package.json), they are left alone.
+const TESTABLE = !app.isPackaged || require('./package.json').insysTestable === true;
+if (!TESTABLE) {
+  for (const name of ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address', 'remote-allow-origins']) app.commandLine.removeSwitch(name);
+}
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -74,12 +88,28 @@ function openFiles(files) {
   return n;
 }
 
+/** What the home window says about an app the suite knows but that was not installed here. */
+const leftOutText = (def, file) => (file
+  ? `${path.basename(file)} opens with ${def.name}, which is not installed on this computer. Run the InSys Suite installer again to add it.`
+  : `${def.name} is not installed on this computer. Run the InSys Suite installer again to add it.`);
+
 const named = (argv.find((a) => a.startsWith(APP_FLAG)) || '').slice(APP_FLAG.length) || process.env.INSYS_SUITE_APP || '';
 const chosen = registry.byId(named);
-if (chosen) runApp(chosen); else runHome();
+if (chosen) runApp(chosen);
+else {
+  const leftOut = registry.knownById(named);
+  runHome(leftOut ? leftOutText(leftOut) : '');
+}
 
 // ---- one of the apps ------------------------------------------------------------------
 function runApp(def) {
+  if (!registry.intact(def)) {
+    trace({ event: 'damaged', id: def.id });
+    // a test follows the trace; a person gets the message
+    if (!TRACE) require('electron').dialog.showErrorBox(def.name, `${def.name} was not started: its program file is damaged or was changed after it was installed.\n\nInstall InSys Suite again to repair it.`);
+    app.exit(1);
+    return;
+  }
   // The app's own name decides its data folder (the same one it uses when installed by itself),
   // and with that its single-instance lock: one running copy of each app, not of the suite.
   app.setName(def.name);
@@ -109,15 +139,21 @@ function runApp(def) {
   };
   app.on = app.addListener = (name, listener) => on(name, name === 'open-file' ? guard(listener) : listener);
 
-  require(path.join(__dirname, 'apps', def.id, 'main.js'));
+  require(path.join(registry.rootOf(def), 'main.js'));
 }
 
 // ---- the home window --------------------------------------------------------------------
-function runHome() {
+const HOME_SIZE = { width: 980, height: 720 }; // room for the tiles of every app without scrolling (tests/suite.test.mjs holds it to that)
+function runHome(firstNotice = '') {
   // Windows and Linux name a double-clicked file on the command line. Its app is started and
   // this process ends before it shows anything.
   const given = filesIn(argv);
   if (given.length && openFiles(given)) { app.exit(0); return; }
+  // What the home window has to say when it opens: an app that was asked for, or the app of a
+  // file that was opened, is not installed here.
+  let notice = firstNotice;
+  const noticeFor = (files) => { for (const f of files) { const def = registry.leftOutFor(f); if (def) return leftOutText(def, f); } return ''; };
+  if (!notice) notice = noticeFor(given);
 
   const { BrowserWindow, Menu, ipcMain, protocol, net, nativeTheme, session } = require('electron');
   const { pathToFileURL } = require('node:url');
@@ -139,7 +175,8 @@ function runHome() {
 
   function createWindow() {
     win = new BrowserWindow({
-      width: 980, height: 700, minWidth: 640, minHeight: 480,
+      // the size of the page itself, so the tiles get the same room under every system's title and menu bars
+      width: HOME_SIZE.width, height: HOME_SIZE.height, useContentSize: true, minWidth: 640, minHeight: 480,
       title: NAME,
       backgroundColor: windowBackground(),
       show: false,
@@ -147,6 +184,7 @@ function runHome() {
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
     });
     const w = win;
+    trace({ event: 'home', apps: registry.apps().map((x) => x.id), missing: registry.missing().map((x) => x.id), notice });
     w.once('ready-to-show', () => w.show());
     w.loadURL('insys://suite/index.html');
     w.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -158,6 +196,13 @@ function runHome() {
     const w = win || createWindow();
     if (w.isMinimized()) w.restore();
     w.focus();
+  }
+  /** Says something in the home window, now if it is open and has loaded, else when it asks. */
+  function say(text) {
+    if (!text) return;
+    notice = text;
+    showWindow();
+    if (win && !win.webContents.isLoading()) win.webContents.send('notice', text);
   }
 
   function buildMenu() {
@@ -176,20 +221,27 @@ function runHome() {
   const queued = [];
   app.on('open-file', (e, file) => {
     e.preventDefault();
-    if (app.isReady()) openFiles([file]); else queued.push(file);
+    if (!app.isReady()) queued.push(file);
+    else if (!openFiles([file])) say(noticeFor([file]));
   });
 
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
   app.on('second-instance', (_e, args, cwd) => {
     const files = filesIn(args.slice(app.isPackaged ? 1 : 2), cwd);
-    if (!(files.length && openFiles(files))) showWindow();
+    if (files.length && openFiles(files)) return;
+    const asked = (args.find((a) => a.startsWith(APP_FLAG)) || '').slice(APP_FLAG.length);
+    const leftOut = asked && !registry.byId(asked) ? registry.knownById(asked) : null;
+    const text = leftOut ? leftOutText(leftOut) : noticeFor(files);
+    if (text) say(text); else showWindow();
   });
 
   app.whenReady().then(() => {
     offline.whenReady(app, session.defaultSession);
     session.defaultSession.setSpellCheckerEnabled(false);
     // Started by a double-clicked file (macOS): the file's app takes over and this process ends.
-    if (queued.length && openFiles(queued.splice(0))) { app.quit(); return; }
+    const first = queued.splice(0);
+    if (first.length && openFiles(first)) { app.quit(); return; }
+    if (!notice) notice = noticeFor(first);
 
     protocol.handle('insys', (request) => {
       const url = new URL(request.url);
@@ -209,7 +261,13 @@ function runHome() {
     }
 
     const fromHome = (e) => win && !win.isDestroyed() && e.sender === win.webContents;
-    ipcMain.handle('apps', (e) => (fromHome(e) ? { version: app.getVersion(), platform: process.platform, apps: registry.apps().map(({ id, name, version, description }) => ({ id, name, version, description })) } : null));
+    const brief = ({ id, name, version, description }) => ({ id, name, version, description });
+    ipcMain.handle('apps', (e) => {
+      if (!fromHome(e)) return null;
+      const said = notice;
+      notice = ''; // said once
+      return { version: app.getVersion(), platform: process.platform, apps: registry.apps().map(brief), missing: registry.missing().map(brief), notice: said };
+    });
     ipcMain.handle('launch', (e, id) => (fromHome(e) && typeof id === 'string' ? launch(id) : false));
 
     buildMenu();

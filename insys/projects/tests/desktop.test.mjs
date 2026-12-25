@@ -15,6 +15,8 @@ import { createRequire } from 'node:module';
 
 import { readerSkip, sampleFile } from './helpers-reader.mjs';
 import { checkOffline } from '../../design/js/offline-check.mjs';
+import { checkLinks } from '../../design/js/links-check.mjs';
+import { checkNoPermissions } from '../../design/js/permissions-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -148,6 +150,15 @@ test('the page can only write a file that was chosen in a dialog', opts, async (
   assert.equal(fs.existsSync(sneaky), false);
   // nor show a folder it was not given
   await page.evaluate((p) => window.insysNative.showInFolder(p), os.homedir());
+});
+
+test('the page is given nothing of the computer but the files chosen: no camera, microphone, place or notices', opts, async () => {
+  await checkNoPermissions(page);
+});
+
+test('a link leaves the app only after the person said yes, and only a web or mail address can', opts, async () => {
+  await checkLinks(app, { name: 'InSys Projects', follow: (url) => page.evaluate((u) => { window.open(u, '_blank', 'noopener'); }, url) });
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
 });
 
 test('the menu bar drives the window', opts, async () => {

@@ -12,6 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { checkOffline } from '../../design/js/offline-check.mjs';
+import { checkLinks } from '../../design/js/links-check.mjs';
+import { checkNoPermissions } from '../../design/js/permissions-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -59,7 +61,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the workbook named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.state.path);
-  assert.equal(await state(() => window.insysApp.version), '1.1.1');
+  assert.equal(await state(() => window.insysApp.version), '1.1.2');
   assert.equal(await state(() => window.insysApp.state.path), docPath);
   assert.deepEqual(await state(() => window.insysApp.wb().sheets.map((s) => s.name)), ['Sales', 'Notes & more']);
   assert.equal(await cell('A1'), 74.25);
@@ -175,6 +177,10 @@ test('the page cannot write to a file that was not chosen in a dialog', { skip }
   assert.equal(fs.existsSync(target), false);
 });
 
+test('the page is given nothing of the computer but the files chosen: no camera, microphone, place or notices', { skip }, async () => {
+  await checkNoPermissions(page);
+});
+
 test('copy puts the cells on the system clipboard, and text from another program can be pasted', { skip }, async () => {
   await state(() => { const a = window.insysApp; a.grid.selectRange({ r1: 0, c1: 0, r2: 1, c2: 1 }); a.focusGrid(); });
   const edit = (what) => app.evaluate(({ BrowserWindow }, what) => BrowserWindow.getAllWindows()[0].webContents[what](), what); // what Edit, Copy and Edit, Paste do
@@ -195,11 +201,8 @@ test('File, New opens a second window with an empty workbook, and links open out
   assert.equal(await second.evaluate(() => window.insysApp.state.path), null);
   assert.equal(await second.evaluate(() => window.insysApp.wb().sheets.length), 1);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2);
-  // a link in a cell is handed to the system, never loaded inside the app
-  await app.evaluate(({ shell }) => { global.opened = []; shell.openExternal = async (url) => { global.opened.push(url); }; });
-  await second.evaluate(() => { window.open('https://example.com/prices', '_blank', 'noopener'); window.open('file:///etc/passwd', '_blank'); });
-  await second.waitForTimeout(300);
-  assert.deepEqual(await app.evaluate(() => global.opened), ['https://example.com/prices']);
+  // a link in a cell is never loaded inside the app, and leaves it only after the person said yes
+  await checkLinks(app, { name: 'InSys Sheets', follow: (url) => second.evaluate((u) => { window.open(u, '_blank', 'noopener'); }, url) });
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2);
   await second.close();
   await page.waitForTimeout(200);

@@ -16,6 +16,7 @@ import { exportDocx } from '../app/js/core/docx-export.js';
 import { importDocx } from '../app/js/core/docx-import.js';
 import { emptyDoc, para, text, plainText } from '../app/js/core/model.js';
 import { checkOffline } from '../../design/js/offline-check.mjs';
+import { checkLinks } from '../../design/js/links-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -167,6 +168,13 @@ test('the page can only write files that were chosen in a dialog', opts, async (
   assert.equal(fs.existsSync(sneaky), false);
   const read = await state(async (p) => { try { const r = await window.insysNative.openPath(p); return r ? 'opened' : 'refused'; } catch (e) { return 'refused'; } }, path.join(tmp, 'Second.docx'));
   assert.equal(read, 'refused', 'nor read a file that is not in the list of recent documents');
+});
+
+test('a link in a document leaves the app only after the person said yes, and only a web, mail or telephone address can', opts, async () => {
+  // the way a click on a link goes, and the way a page that opens a window itself would go
+  await checkLinks(app, { name: 'InSys Writer', tel: true, follow: (url) => page.evaluate((u) => { window.insysNative.openExternal(u); }, url) });
+  await checkLinks(app, { name: 'InSys Writer', tel: true, follow: (url) => page.evaluate((u) => { window.open(u, '_blank', 'noopener'); }, url) });
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
 });
 
 test('File > Open reads a Word file from disk into a new tab', opts, async () => {

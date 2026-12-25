@@ -1,11 +1,23 @@
 # InSys Writer
 
-Version 1.1.1. A word processor for Mac and Windows, part of the InSys suite:
+Version 1.1.2. A word processor for Mac and Windows, part of the InSys suite:
 letters, reports and long documents on real pages, with Word files (.docx) in
 and out. It runs entirely on your own computer: a document is one file, nothing
 is uploaded, and the app makes no network requests.
 
 ![The Writer icon](../design/icons/writer/icon-512.png)
+
+## New in 1.1.2
+
+Found by the security check of the whole suite before the consolidated
+installers.
+
+- **A link asks before it leaves the app.** A file from someone else can carry
+  a link whose words say one address while it leads to another. A click on a
+  link now shows the address it really leads to and opens it in your web
+  browser or mail program only when you choose Open. Nothing but web and mail
+  addresses (and telephone numbers) can leave the app at all, and a web address that hides its real
+  site behind a name and password in front of it is refused.
 
 ## New in 1.1.1
 

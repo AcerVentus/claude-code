@@ -1,12 +1,27 @@
 # InSys Tracker
 
-Version 1.0.2. A project and task tracker for Mac and Windows, part of the InSys
+Version 1.0.3. A project and task tracker for Mac and Windows, part of the InSys
 suite: lists, boards, a timeline with dependencies and a critical path, a
 calendar, sprints, workload and reports. It runs entirely on your own computer:
 a workspace is one file, nothing is uploaded, and the app makes no network
 requests.
 
 ![The Tracker icon](../design/icons/tracker/icon-512.png)
+
+## New in 1.0.3
+
+Found by the security check of the whole suite before the consolidated
+installers.
+
+- **A link asks before it leaves the app.** A file from someone else can carry
+  a link whose words say one address while it leads to another. A click on a
+  link now shows the address it really leads to and opens it in your web
+  browser or mail program only when you choose Open. Nothing but web and mail
+  addresses can leave the app at all, and a web address that hides its real
+  site behind a name and password in front of it is refused.
+- **The page is told plainly that it has no camera, microphone, location or
+  notices.** Asking for one was already refused; now the app also answers no
+  when the page merely checks whether it has one.
 
 ## New in 1.0.2
 

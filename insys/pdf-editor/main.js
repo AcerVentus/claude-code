@@ -9,6 +9,7 @@ const fsp = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 
 const APP_DIR = path.join(__dirname, 'app');
+const links = require('./app/vendor/suite/links.cjs');
 const isMac = process.platform === 'darwin';
 const MAX_RECENT = 12;
 
@@ -95,10 +96,11 @@ function createWindow(filesToOpen = [], { docs = [], at = null } = {}) {
   win.once('ready-to-show', () => win.show());
   win.loadURL('insys://app/index.html');
 
-  // The page never navigates anywhere; links inside PDFs open in the browser.
+  // The page never navigates anywhere. A link inside a PDF opens in the browser, after the app
+  // has shown where it leads and the person said yes (insys/design/js/links.cjs).
   wc.on('will-navigate', (e) => e.preventDefault());
   wc.setWindowOpenHandler(({ url }) => {
-    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+    links.open(win, url, { name: 'InSys PDF Editor' });
     return { action: 'deny' };
   });
 

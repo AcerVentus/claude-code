@@ -111,8 +111,14 @@ export class Grid {
     this.pageCols = Math.max(1, cols.filter((o) => !o.frozen && o.x + o.w <= this.w).length);
     this.updateBars();
   }
+  /**
+   * Where things are is worked out when a frame is drawn. A place can be asked for before the
+   * first frame (the app is ready a moment before it has drawn anything); then it is worked out now.
+   */
+  placed() { if (!this.colAt) this.layout(); }
   /** The left edge of a column, also when it is scrolled out of view (then it lies outside the canvas). */
   posX(c) {
+    this.placed();
     const o = this.colAt.get(c);
     if (o) return o.x;
     if (c < this.sheet.freeze.cols) { let x = this.headerW; for (let i = 0; i < c; i++) x += this.colW(i); return x; }
@@ -122,6 +128,7 @@ export class Grid {
     return x;
   }
   posY(r) {
+    this.placed();
     const o = this.rowAt.get(r);
     if (o) return o.y;
     if (r < this.sheet.freeze.rows) { let y = this.headH; for (let i = 0; i < r; i++) y += this.rowH(i); return y; }

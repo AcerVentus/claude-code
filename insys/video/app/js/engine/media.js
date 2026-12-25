@@ -23,6 +23,60 @@ async function blobOf(source) {
 }
 const plain = (err) => String((err && err.message) || err || 'unknown problem');
 
+// ---- colours as the file holds them --------------------------------------------------------------
+// A Mac's own decoder (VideoToolbox: H.264 and HEVC, and whatever else the Mac decodes itself) hands
+// its frames over marked in a way that bends their brightness curve when such a frame goes straight
+// to the graphics card: "BT.709" is read as Apple's gamma 1.96 and converted to sRGB. A mid orange
+// stored as 162, 122, 40 arrives as 172, 133, 45, and a film exported and brought back grows lighter
+// each time. (Measured on an Apple silicon Mac: the same frame read as bytes is not bent, and neither
+// is a frame from the program's own decoders.) An editor has to show and export the numbers the
+// file holds, the same on every computer. So on a Mac a frame of ordinary (not HDR) film is copied
+// once and marked sRGB instead: the YUV to RGB step stays, with the file's own matrix and range,
+// and nothing else is done to it.
+const ON_MAC = typeof navigator !== 'undefined' && /mac/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
+const PLAIN_FORMATS = new Set(['I420', 'I420A', 'I422', 'I444', 'NV12']);     // eight bits a sample
+const BENT_CURVES = new Set(['bt709', 'smpte170m']);
+
+/**
+ * The frame with its colours left as the file holds them (see above). Gives back the frame itself
+ * when there is nothing to do or it cannot be done; otherwise a copy, and the frame is closed.
+ * `always` is for tests: it does the same on a computer that is not a Mac.
+ */
+export async function ownColours(frame, always = ON_MAC) {
+  const cs = frame.colorSpace;
+  if (!always || !cs || !PLAIN_FORMATS.has(frame.format) || !BENT_CURVES.has(cs.transfer) || !cs.matrix || !cs.primaries) return frame;
+  let copy;
+  try {
+    const rect = frame.visibleRect;
+    const bytes = new Uint8Array(frame.allocationSize());
+    const layout = await frame.copyTo(bytes);
+    copy = new VideoFrame(bytes, {
+      format: frame.format, codedWidth: rect.width, codedHeight: rect.height, layout,
+      displayWidth: frame.displayWidth, displayHeight: frame.displayHeight,
+      timestamp: frame.timestamp, duration: frame.duration ?? undefined,
+      colorSpace: { primaries: cs.primaries, matrix: cs.matrix, fullRange: !!cs.fullRange, transfer: 'iec61966-2-1' },
+      transfer: [bytes.buffer],
+    });
+  } catch { return frame; }
+  frame.close();
+  return copy;
+}
+
+/**
+ * How a film's picture is decoded. On a Mac, AV1 goes to the program's own decoder where there is
+ * one: on an Apple silicon Mac whose own decoder said it could read AV1, that decoder failed on
+ * every frame ("Decoding error") and the film showed black (GitHub's macos-15 machine, December 2026).
+ */
+async function decoderOptions(track) {
+  if (!ON_MAC) return {};
+  try {
+    if ((await track.getCodec()) !== 'av1') return {};
+    const config = await track.getDecoderConfig();
+    const own = config && (await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration: 'prefer-software' })).supported;
+    return own ? { hardwareAcceleration: 'prefer-software' } : {};
+  } catch { return {}; }
+}
+
 /** What a file holds, in the words the project keeps: { kind, duration, video, audio, problems }. */
 export async function probe(source, hint) {
   if (hint === 'image') {
@@ -133,7 +187,7 @@ export class MediaReader {
     this.input = openInput(this.source);
     const vt = this.info.video ? await this.input.getPrimaryVideoTrack() : null;
     const at = this.info.audio ? await this.input.getPrimaryAudioTrack() : null;
-    if (vt) this.videoSink = new VideoSampleSink(vt);
+    if (vt) this.videoSink = new VideoSampleSink(vt, await decoderOptions(vt));
     if (at) this.audioSink = new AudioSampleSink(at);
     // where this file's clock is at the moment the app calls 0 (see probe)
     this.origin = Number(this.info.start) || 0;
@@ -315,7 +369,7 @@ export async function thumbnail(source, info, width = 320) {
     const input = openInput(source);
     try {
       const vt = await input.getPrimaryVideoTrack();
-      const sink = new VideoSampleSink(vt);
+      const sink = new VideoSampleSink(vt, await decoderOptions(vt));
       const first = await vt.getFirstTimestamp();
       // a moment a little way in is more telling than the very first frame, which is often black
       const sample = (await sink.getSample(first + Math.min(1, info.duration * 0.1))) || (await sink.getSample(first));

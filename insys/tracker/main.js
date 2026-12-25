@@ -24,6 +24,7 @@ if (TEST_HOME) app.setPath('userData', path.join(TEST_HOME, 'data'));
 // word lists its spelling checker would otherwise fetch from a Google server (Windows and Linux)
 // come from inside the app: see insys/design/js/offline.cjs.
 const offline = require('./app/vendor/suite/offline.cjs');
+const links = require('./app/vendor/suite/links.cjs');
 offline.beforeReady(app, path.join(APP_DIR, 'vendor', 'dictionaries'));
 
 protocol.registerSchemesAsPrivileged([
@@ -82,9 +83,10 @@ function createWindow(fileToOpen) {
   const w = mainWindow, wc = w.webContents, st = win;
   w.once('ready-to-show', () => w.show());
   w.loadURL('insys://app/index.html');
-  // The page never navigates anywhere; links in tasks open in the browser.
+  // The page never navigates anywhere. A link in a task opens in the browser, after the app has
+  // shown where it leads and the person said yes (insys/design/js/links.cjs).
   wc.on('will-navigate', (e) => e.preventDefault());
-  wc.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  wc.setWindowOpenHandler(({ url }) => { links.open(w, url, { name: 'InSys Tracker' }); return { action: 'deny' }; });
   // The workspace saves itself. If a change is still on its way to disk when the window
   // closes, wait for it (a few seconds at most) instead of asking.
   w.on('close', (e) => {
@@ -352,7 +354,7 @@ function registerIpc() {
   ipcMain.handle('user-name', () => {
     try { const n = os.userInfo().username || ''; return n ? n[0].toUpperCase() + n.slice(1, 40) : ''; } catch { return ''; }
   });
-  ipcMain.handle('open-external', (_e, url) => { if (typeof url === 'string' && /^(https?|mailto):/i.test(url)) shell.openExternal(url); });
+  ipcMain.handle('open-external', (e, url) => (fromMain(e) ? links.open(mainWindow, url, { name: 'InSys Tracker' }) : false));
 }
 
 // ---- app lifecycle ------------------------------------------------------------
@@ -398,5 +400,7 @@ if (!app.requestSingleInstanceLock()) {
   // No page in this app may ask for camera, microphone, location and so on.
   app.on('web-contents-created', (_e, contents) => {
     contents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    // and none may be told it already has one (devices, sensors, screens): asked or not, the answer is no
+    contents.session.setPermissionCheckHandler(() => false);
   });
 }

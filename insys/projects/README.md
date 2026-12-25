@@ -1,6 +1,6 @@
 # InSys Projects
 
-Version 1.1.1. Project scheduling for Mac and Windows, part of the InSys suite:
+Version 1.1.2. Project scheduling for Mac and Windows, part of the InSys suite:
 an outline of tasks with a Gantt chart, links with lags, constraints and
 calendars, the critical path with slack, resources with leveling, costs,
 baselines and earned value. It is the suite's answer to Microsoft Project and
@@ -16,6 +16,21 @@ InSys Tracker is for a team's day-to-day tasks (boards, sprints, who does what
 this week). InSys Projects is for the schedule itself: what depends on what,
 what drives the end date, who is overloaded, what it costs and how far the
 plan has drifted from what was agreed.
+
+## New in 1.1.2
+
+Found by the security check of the whole suite before the consolidated
+installers.
+
+- **A link asks before it leaves the app.** A file from someone else can carry
+  a link whose words say one address while it leads to another. A click on a
+  link now shows the address it really leads to and opens it in your web
+  browser or mail program only when you choose Open. Nothing but web and mail
+  addresses can leave the app at all, and a web address that hides its real
+  site behind a name and password in front of it is refused.
+- **The page is told plainly that it has no camera, microphone, location or
+  notices.** Asking for one was already refused; now the app also answers no
+  when the page merely checks whether it has one.
 
 ## New in 1.1.1
 

@@ -1,7 +1,7 @@
 {
   "name": "insys-suite",
   "productName": "InSys Suite",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "InSys Suite: every InSys app in one program, with a home window that starts them, on your own computer.",
   "author": "InSys",
   "license": "MIT",
@@ -12,7 +12,10 @@
     "start": "electron .",
     "test": "node --test --test-concurrency=1 --test-timeout=300000 \"tests/*.test.mjs\"",
     "test:apps": "node scripts/test-apps.mjs",
-    "dist:mac": "node ../projects/scripts/reader.mjs --targets mac-x64,mac-arm64 && node scripts/assemble.mjs && electron-builder --mac --config builder.config.cjs",
+    "check:deps": "node scripts/check-dependencies.mjs",
+    "check:shipped": "node scripts/check-hardened.mjs",
+    "dist:test": "electron-builder --dir --config builder.config.cjs",
+    "dist:mac": "node ../projects/scripts/reader.mjs --targets mac-x64,mac-arm64 && node scripts/assemble.mjs && electron-builder --mac --config builder.config.cjs && node scripts/make-pkg.mjs",
     "dist:win": "node ../projects/scripts/reader.mjs --targets win-x64 && node scripts/assemble.mjs && electron-builder --win --config builder.config.cjs",
     "dist:linux": "node ../projects/scripts/reader.mjs --targets linux-x64 && node scripts/assemble.mjs && electron-builder --linux dir --config builder.config.cjs"
   },

@@ -556,21 +556,59 @@ export async function canvasSizeDialog() {
 
 // ---- export ------------------------------------------------------------------------------------------------------------
 /** Ask how to export. Resolves with { format, quality, matte } or null. */
-export async function exportDialog(start = 'png') {
+/** A file size in words, as the Export dialog and its notice say it. */
+export const sizeText = (bytes) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
+
+/**
+ * The Export dialog. `measure(format, { quality, matte })` makes the file Export would write; the
+ * dialog runs it a moment after every change and shows the size of the result ("Expected size").
+ * The answer carries that file as `ready` when it belongs to the settings chosen, so what is
+ * written is the file whose size was shown.
+ */
+export async function exportDialog(start = 'png', measure = null) {
   const format = h('select', { name: 'format' }, [['png', 'PNG (exact, keeps transparency)'], ['jpeg', 'JPEG (small, for photos, no transparency)'], ['webp', 'WebP (small, keeps transparency)']].map((o) => h('option', { value: o[0], selected: o[0] === start }, o[1])));
   let quality = 90;
-  const q = slider({ label: 'Quality', min: 1, max: 100, value: quality, unit: '%', name: 'quality', onInput: (v) => { quality = v; } });
+  const q = slider({ label: 'Quality', min: 1, max: 100, value: quality, unit: '%', name: 'quality', onInput: (v) => { quality = v; estimate(); } });
   const matte = h('select', { name: 'matte' }, [['white', 'White'], ['black', 'Black'], ['bg', 'The background colour']].map((o) => h('option', { value: o[0] }, o[1])));
   const matteRow = h('label', { class: 'field' }, h('span', {}, 'Colour behind transparent parts'), matte);
+  const chosen = () => ({ format: format.value, quality: quality / 100, matte: { white: [255, 255, 255], black: [0, 0, 0], bg: app.bg }[matte.value] });
+  // what the size depends on: PNG has no settings, only JPEG has a colour behind
+  const keyOf = (o) => (o.format === 'png' ? 'png' : o.format === 'jpeg' ? `jpeg ${o.quality} ${o.matte.join()}` : `webp ${o.quality}`);
+  const size = h('p', { class: 'export-size', role: 'status' });
+  let ready = null, turn = 0, timer = 0, open = true;
+  const show = () => { size.textContent = `Expected size: ${sizeText(ready.out.bytes.length)}`; size.dataset.bytes = String(ready.out.bytes.length); };
+  const work = async () => {
+    const o = chosen(), key = keyOf(o), mine = ++turn;
+    try {
+      const out = await measure(o.format, o);
+      if (!open || mine !== turn) return; // closed, or changed again meanwhile
+      ready = { key, out };
+      show();
+    } catch {
+      if (open && mine === turn) { ready = null; size.textContent = 'The size could not be worked out. Export will say why.'; }
+    }
+  };
+  function estimate() {
+    if (!measure) return;
+    turn++; clearTimeout(timer);
+    if (ready && ready.key === keyOf(chosen())) { show(); return; }
+    delete size.dataset.bytes;
+    size.textContent = 'Working out the size…';
+    timer = setTimeout(work, 300); // a moment after the last change, so a slider being dragged is not followed step by step
+  }
   const sync = () => { q.hidden = format.value === 'png'; matteRow.hidden = format.value !== 'jpeg'; };
-  format.addEventListener('change', sync); sync();
+  format.addEventListener('change', () => { sync(); estimate(); }); sync();
+  matte.addEventListener('change', estimate);
+  estimate();
   const ok = await dialog({
     title: 'Export',
-    content: h('div', {}, h('p', {}, 'Exporting saves one flat picture of what you see. Your layers stay in the open picture; save a project to keep them.'), h('label', { class: 'field' }, h('span', {}, 'Format'), format), q, matteRow),
+    content: h('div', {}, h('p', {}, 'Exporting saves one flat picture of what you see. Your layers stay in the open picture; save a project to keep them.'), h('label', { class: 'field' }, h('span', {}, 'Format'), format), q, matteRow, measure ? size : null),
     buttons: [{ label: 'Cancel', value: false }, { label: 'Export', value: true, primary: true }],
   });
+  open = false; clearTimeout(timer);
   if (!ok) return null;
-  return { format: format.value, quality: quality / 100, matte: { white: [255, 255, 255], black: [0, 0, 0], bg: app.bg }[matte.value] };
+  const o = chosen();
+  return { ...o, ready: ready && ready.key === keyOf(o) ? ready.out : null };
 }
 
 // ---- small questions ---------------------------------------------------------------------------------------------------

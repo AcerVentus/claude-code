@@ -15,6 +15,7 @@ const isMac = process.platform === 'darwin';
 // word lists its spelling checker would otherwise fetch from a Google server (Windows and Linux)
 // come from inside the app: see insys/design/js/offline.cjs.
 const offline = require('./app/vendor/suite/offline.cjs');
+const links = require('./app/vendor/suite/links.cjs');
 offline.beforeReady(app, path.join(APP_DIR, 'vendor', 'dictionaries'));
 const MAX_RECENT = 12;
 
@@ -78,10 +79,11 @@ function createWindow(fileToOpen) {
   win.once('ready-to-show', () => win.show());
   win.loadURL('insys://app/index.html');
 
-  // The page never navigates anywhere; links in cells open in the browser.
+  // The page never navigates anywhere. A link in a cell opens in the browser, after the app has
+  // shown where it leads and the person said yes (insys/design/js/links.cjs).
   wc.on('will-navigate', (e) => e.preventDefault());
   wc.setWindowOpenHandler(({ url }) => {
-    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+    links.open(win, url, { name: 'InSys Sheets' });
     return { action: 'deny' };
   });
 
@@ -419,5 +421,7 @@ if (!app.requestSingleInstanceLock()) {
   // No page in this app may ask for camera, microphone, location and so on.
   app.on('web-contents-created', (_e, contents) => {
     contents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    // and none may be told it already has one (devices, sensors, screens): asked or not, the answer is no
+    contents.session.setPermissionCheckHandler(() => false);
   });
 }

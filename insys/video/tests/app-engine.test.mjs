@@ -5,7 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, skip, filmColour } from './helpers-app.mjs';
+import { launch, skip, filmColour, decodersInPage } from './helpers-app.mjs';
 
 let s, page, ids, about;
 const near = (a, b, tol, what) => assert.ok(a.slice(0, 3).every((v, i) => Math.abs(v - b[i]) <= tol), `${what}: got ${a.slice(0, 3)}, expected about ${b}`);
@@ -206,6 +206,36 @@ test('a proxy is made beside the settings, plays in place of the film, and never
   // an exact frame (what an export draws) still comes from the original file
   assert.equal((await s.exact(33)).number, 33);
   await s.state(() => window.insysApp.files.setProxies(false));
+});
+
+test('a film marked BT.709 shows the colours it holds, whichever decoder reads it', { skip }, async () => {
+  // Export marks its films BT.709, as cameras and phones do. A Mac's own decoder hands such frames over
+  // with a bent brightness curve (frame 10, stored as 162,122,40, came back as 172,133,45); the engine
+  // undoes that marking before it turns a frame to RGB. H.264 is read by a Mac's own decoder where it
+  // has one, HEVC by nothing else anywhere, so HEVC joins in wherever a computer can write and read it.
+  const kinds = [['avc', 'marked.mp4']];
+  if (about.abilities.encodeVideo.hevc && about.abilities.decode.hevc) kinds.push(['hevc', 'marked-hevc.mp4']);
+  const files = [];
+  for (const [codec, name] of kinds) files.push(await s.film(name, { n: 30, codec, marked: true, sound: false }));
+  // for the notes: what each way of decoding gives on this computer, for these films and the three above
+  const all = [...files, path.join(s.dir, 'one.mp4'), path.join(s.dir, 'two.webm'), path.join(s.dir, 'three.mp4')];
+  const rows = await s.state(decodersInPage, { films: all.map((f) => ({ name: path.basename(f), b64: fs.readFileSync(f).toString('base64') })) });
+  for (const row of rows) console.log(`# decoding ${row}`);
+  // in the app: every frame is the frame asked for, in the colour it was given
+  const have = (await s.state(() => window.insysApp.app.project.media.length));
+  const now = await s.importFiles(files);
+  for (const [i, [codec]] of kinds.entries()) {
+    await s.run('bin-select', now[have + i]); await s.run('append');
+    const clip = (await clipsOf('v1')).pop();
+    assert.equal(clip.duration, 30, `the ${codec} film is 30 frames long`);
+    for (const n of [0, 7, 10, 15, 29]) {
+      const shot = await s.exact(clip.start + n);
+      assert.equal(shot.number, n, `${codec}: frame ${n}`);
+      near(shot.centre, filmColour(n), 8, `${codec}: the colour of frame ${n}`);
+      const plainly = await s.exact(clip.start + n, { backend: 'cpu' });
+      near(plainly.centre, filmColour(n), 8, `${codec}: the colour of frame ${n}, drawn without the graphics card`);
+    }
+  }
 });
 
 test('nothing went wrong along the way', { skip }, async () => {

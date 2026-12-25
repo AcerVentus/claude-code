@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { fixture, pdfText, pdfInfo, pdfFonts, pixelAt, clickAt, drag } from './helpers.mjs';
+import { checkLinks } from '../../design/js/links-check.mjs';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -48,7 +49,7 @@ after(async () => { await app?.close().catch(() => {}); fs.rmSync(tmp, { recursi
 
 test('the desktop app starts, reports its version and opens the PDF named on the command line', { skip }, async () => {
   await page.waitForFunction(() => window.insysApp.doc && window.insysApp.viewer.pagesCount === 5);
-  assert.equal(await state(() => window.insysApp.version), '1.6.0');
+  assert.equal(await state(() => window.insysApp.version), '1.6.1');
   assert.equal(await state(() => window.insysApp.doc.path), docPath);
   assert.notEqual(await state(() => window.insysApp.platform), 'web');
   await page.waitForFunction(() => document.querySelectorAll('.page canvas').length > 0);
@@ -227,6 +228,12 @@ test('the page cannot write to a file that was not chosen in a dialog', { skip }
     try { await window.insysNative.writeInFolder(folder, 'x.png', new Uint8Array([1])); return null; } catch (e) { return String(e.message || e); }
   }, tmp);
   assert.match(err2 || '', /not chosen in a folder dialog/);
+});
+
+test('a link in a PDF leaves the app only after the person said yes, and only a web or mail address can', { skip }, async () => {
+  const before = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  await checkLinks(app, { name: 'InSys PDF Editor', follow: (url) => page.evaluate((u) => { window.open(u, '_blank', 'noopener'); }, url) });
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), before);
 });
 
 const secondPath = path.join(tmp, 'second.pdf');

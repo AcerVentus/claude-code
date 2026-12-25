@@ -1065,7 +1065,7 @@ function refreshPivots() {
 }
 async function about() {
   await dialog({ title: 'InSys Sheets', content: h('div', {},
-    h('p', {}, `Version ${app.version || '1.1.1'}. A spreadsheet for Mac and Windows, part of the InSys suite.`),
+    h('p', {}, `Version ${app.version || '1.1.2'}. A spreadsheet for Mac and Windows, part of the InSys suite.`),
     h('p', {}, `${FN_INFO.size} functions, pivot tables, charts, conditional formatting and data validation. Opens and saves Excel workbooks (.xlsx) and CSV files. Everything stays on this computer.`)) });
 }
 function shortcuts() {

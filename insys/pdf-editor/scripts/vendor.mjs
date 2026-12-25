@@ -60,4 +60,6 @@ mkdirSync(join(out, 'suite'), { recursive: true });
 cpSync(join(design, 'suite.css'), join(out, 'suite', 'suite.css'));
 cpSync(join(design, 'icons', 'pdf-editor', 'icon.svg'), join(out, 'suite', 'icon.svg'));
 cpSync(join(design, 'icons', 'pdf-editor', 'icon-small.svg'), join(out, 'suite', 'icon-small.svg'));
+// for the main process: a link in a PDF leaves the app only after the person said yes
+cpSync(join(design, 'js', 'links.cjs'), join(out, 'suite', 'links.cjs'));
 console.log(`vendor: copied libraries, ${fontList.length} font families and the suite look to app/vendor`);

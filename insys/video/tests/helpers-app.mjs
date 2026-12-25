@@ -41,6 +41,7 @@ export async function launch({ files = [], gpu = 'auto', tmp = null, env = {} } 
     // The tests work the window at one size. On a small screen (GitHub's Windows machines have 1024 × 768)
     // the system opens the window smaller than the app asks for, and clips on the timeline are then out of
     // the mouse's reach. A size set after the window is open is honoured, so it is set here every time.
+    // (On a Mac it is honoured only because the app, given a test home, allows a window larger than the screen.)
     await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), WINDOW);
     await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, WINDOW, { timeout: 15000 }).catch(async () => {
       const got = await page.evaluate(() => `${window.innerWidth} × ${window.innerHeight}`);
@@ -127,8 +128,10 @@ export async function launch({ files = [], gpu = 'auto', tmp = null, env = {} } 
  * seconds it is on the left only. `rotation` (90, 180, 270) stores the film turned, as phones
  * do. Returns the file as base64.
  */
-export async function makeFilmInPage({ codec = 'avc', acodec = 'opus', w = 640, h = 360, fps = 30, n = 90, container = 'mp4', hueStep = 4, sound = true, picture = true, key = 15, rotation = 0 } = {}) {
+export async function makeFilmInPage({ codec = 'avc', acodec = 'opus', w = 640, h = 360, fps = 30, n = 90, container = 'mp4', hueStep = 4, sound = true, picture = true, key = 15, rotation = 0, marked = false } = {}) {
   const MB = await import('/vendor/mediabunny.js');
+  // `marked`: the frames go to the encoder the way the app's Export hands them over, as YUV marked BT.709
+  const yuv = marked ? await import('/js/core/yuv.js') : null;
   const SR = 48000;
   const format = container === 'webm' ? new MB.WebMOutputFormat() : container === 'wav' ? new MB.WavOutputFormat() : container === 'mov' ? new MB.MovOutputFormat() : new MB.Mp4OutputFormat();
   const output = new MB.Output({ format, target: new MB.BufferTarget() });
@@ -143,7 +146,11 @@ export async function makeFilmInPage({ codec = 'avc', acodec = 'opus', w = 640, 
       ctx.fillStyle = `hsl(${(i * hueStep) % 360} 60% 40%)`; ctx.fillRect(0, 0, w, h);
       for (let b = 0; b < 16; b++) { ctx.fillStyle = (i >> b) & 1 ? '#fff' : '#000'; ctx.fillRect((16 + b * 24) * k, 16 * k, 24 * k, 24 * k); }
       ctx.fillStyle = '#fff'; ctx.font = `${64 * k}px sans-serif`; ctx.fillText(String(i), 40 * k, 200 * k);
-      const s = new MB.VideoSample(canvas, { timestamp: i / fps, duration: 1 / fps });
+      let s;
+      if (yuv) {
+        const frame = new VideoFrame(yuv.rgbaToI420(ctx.getImageData(0, 0, w, h).data, w, h), { format: 'I420', codedWidth: w, codedHeight: h, layout: yuv.i420Layout(w, h), colorSpace: yuv.EXPORT_COLOR, timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
+        s = new MB.VideoSample(frame);
+      } else s = new MB.VideoSample(canvas, { timestamp: i / fps, duration: 1 / fps });
       await vs.add(s); s.close();
     }
   }
@@ -161,6 +168,68 @@ export async function makeFilmInPage({ codec = 'avc', acodec = 'opus', w = 640, 
   let s = '';
   for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return btoa(s);
+}
+
+/**
+ * Runs in the page. Reads one frame of each film with each way of decoding this computer offers
+ * (its own choice, the computer's decoder, the program's decoder) and says what the frame is
+ * marked as and which colour its middle has: turned to RGB by the browser as it stands, and with
+ * the engine's "own colours" step first (see ownColours in engine/media.js); each also sent through
+ * the graphics card the way the fast drawing does. One line of words for each, for the test's notes.
+ */
+export async function decodersInPage({ films, frame = 4, fps = 30 }) {
+  const MB = await import('/vendor/mediabunny.js');
+  const { ownColours } = await import('/js/engine/media.js');
+  let device = null;
+  try { const adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null; device = adapter ? await adapter.requestDevice() : null; } catch { device = null; }
+  const read = async (f, w, h) => { const out = new Uint8Array(w * h * 4); await f.copyTo(out, { format: 'RGBX' }); return out; };
+  const viaCard = async (f, w, h) => {
+    if (!device) return null;
+    try {
+      const tex = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+      device.queue.copyExternalImageToTexture({ source: f }, { texture: tex, premultipliedAlpha: true }, [w, h]);
+      const row = Math.ceil((w * 4) / 256) * 256;
+      const buffer = device.createBuffer({ size: row * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const enc = device.createCommandEncoder();
+      enc.copyTextureToBuffer({ texture: tex }, { buffer, bytesPerRow: row, rowsPerImage: h }, [w, h]);
+      device.queue.submit([enc.finish()]);
+      await buffer.mapAsync(GPUMapMode.READ);
+      const from = new Uint8Array(buffer.getMappedRange()), out = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) out.set(from.subarray(y * row, y * row + w * 4), y * w * 4);
+      buffer.unmap(); buffer.destroy(); tex.destroy();
+      return out;
+    } catch { return null; }
+  };
+  const middle = (px, w, h) => { if (!px) return 'not possible'; const i = ((h >> 1) * w + (w >> 1)) * 4; return `${px[i]},${px[i + 1]},${px[i + 2]}`; };
+  const apart = (a, b) => {
+    if (!a || !b) return 'not compared';
+    let far = 0, worst = 0;
+    for (let i = 0; i < a.length; i++) { if ((i & 3) === 3) continue; const d = Math.abs(a[i] - b[i]); if (d > worst) worst = d; if (d > 3) far++; }
+    return `${((far / (a.length * 0.75)) * 100).toFixed(2)}% apart by over 3, worst ${worst}`;
+  };
+  const rows = [];
+  for (const { name, b64 } of films) {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    for (const mode of ['no-preference', 'prefer-hardware', 'prefer-software']) {
+      const input = new MB.Input({ formats: MB.ALL_FORMATS, source: new MB.BufferSource(bytes) });
+      try {
+        const vt = await input.getPrimaryVideoTrack();
+        const config = await vt.getDecoderConfig();
+        if (!(await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration: mode })).supported) { rows.push(`${name}, ${mode}: not offered here`); continue; }
+        const sink = new MB.VideoSampleSink(vt, { hardwareAcceleration: mode });
+        const sample = await sink.getSample((await vt.getFirstTimestamp()) + (frame + 0.5) / fps);
+        const f = sample.toVideoFrame();
+        const w = f.visibleRect.width, h = f.visibleRect.height, cs = f.colorSpace;
+        const asIs = await read(f, w, h), asIsCard = await viaCard(f, w, h);
+        const kept = await ownColours(f.clone(), true);
+        const own = await read(kept, w, h), ownCard = await viaCard(kept, w, h);
+        rows.push(`${name}, ${mode}: ${f.format}, marked ${cs.primaries}/${cs.transfer}/${cs.matrix}/${cs.fullRange ? 'full' : 'limited'}; as it stands ${middle(asIs, w, h)} (through the card ${middle(asIsCard, w, h)}, ${apart(asIsCard, asIs)}); with its own colours ${middle(own, w, h)} (through the card ${middle(ownCard, w, h)}, ${apart(ownCard, own)}); the two ${apart(own, asIs)}`);
+        kept.close(); f.close(); sample.close();
+      } catch (err) { rows.push(`${name}, ${mode}: ${String((err && err.message) || err)}`); } finally { input.dispose(); }
+    }
+  }
+  if (device) device.destroy();
+  return rows;
 }
 
 /** The colour the films give frame i, as [r, g, b] (hsl(i × step, 60%, 40%)). */
